@@ -37,7 +37,7 @@ export function JobConfig({ goal, format, provider, mediaSelected, busy, onGoal,
           <span>Provider</span>
           <select value={provider} onChange={(event) => onProvider(event.target.value)}>
             <option value="ollama">Ollama · Local</option>
-            <option value="openai">OpenAI</option>
+            <option value="openai-compatible">OpenAI-compatible · Local/External</option>
           </select>
         </label>
       </div>

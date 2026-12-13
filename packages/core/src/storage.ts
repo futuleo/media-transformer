@@ -1,4 +1,5 @@
 import Database from "better-sqlite3";
+import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type {
@@ -77,6 +78,10 @@ export class SQLiteStore {
         FOREIGN KEY(job_id) REFERENCES jobs(id)
       );
     `);
+    const jobColumns = this.db.prepare("PRAGMA table_info(jobs)").all() as Array<{ name: string }>;
+    if (!jobColumns.some((column) => column.name === "execution_id")) {
+      this.db.exec("ALTER TABLE jobs ADD COLUMN execution_id TEXT NOT NULL DEFAULT ''");
+    }
   }
 
   addMedia(media: Media): void {
@@ -122,10 +127,11 @@ export class SQLiteStore {
   }
 
   addJob(job: Job): void {
+    const executionId = job.executionId ?? randomUUID();
     this.db.prepare(`
       INSERT INTO jobs
-      (id, media_id, status, goal, output_format, provider, progress, error, stages, created_at, updated_at)
-      VALUES (@id, @mediaId, @status, @goal, @outputFormat, @provider, @progress, @error, @stages, @createdAt, @updatedAt)
+      (id, media_id, status, goal, output_format, provider, progress, error, stages, execution_id, created_at, updated_at)
+      VALUES (@id, @mediaId, @status, @goal, @outputFormat, @provider, @progress, @error, @stages, @executionId, @createdAt, @updatedAt)
     `).run({
       id: job.id,
       mediaId: job.mediaId,
@@ -136,6 +142,7 @@ export class SQLiteStore {
       progress: job.progress,
       error: job.error ?? null,
       stages: JSON.stringify(job.stages),
+      executionId,
       createdAt: job.createdAt,
       updatedAt: job.updatedAt,
     });
@@ -166,6 +173,88 @@ export class SQLiteStore {
     fields.push("updated_at = @updatedAt");
     values.updatedAt = new Date().toISOString();
     this.db.prepare(`UPDATE jobs SET ${fields.join(", ")} WHERE id = @id`).run(values);
+  }
+
+  claimJobExecution(id: string, executionId: string): boolean {
+    const result = this.db.prepare(`
+      UPDATE jobs
+      SET execution_id = @executionId,
+          status = 'running',
+          progress = CASE WHEN progress = 0 THEN 0.05 ELSE progress END,
+          updated_at = @updatedAt
+      WHERE id = @id
+        AND (execution_id = '' OR execution_id = @executionId)
+        AND status IN ('queued', 'running')
+    `).run({
+      id,
+      executionId,
+      updatedAt: new Date().toISOString(),
+    });
+    return result.changes === 1;
+  }
+
+  isJobExecutionCurrent(id: string, executionId: string): boolean {
+    const row = this.db.prepare(
+      "SELECT execution_id, status FROM jobs WHERE id = ?",
+    ).get(id) as { execution_id: string; status: string } | undefined;
+    return Boolean(row && row.execution_id === executionId && row.status !== "cancelled");
+  }
+
+  updateJobIfExecution(
+    id: string,
+    executionId: string,
+    update: Partial<Pick<Job, "status" | "progress" | "stages">> & { error?: string | null },
+  ): boolean {
+    const transaction = this.db.transaction(() => {
+      const row = this.db.prepare(
+        "SELECT execution_id, status FROM jobs WHERE id = ?",
+      ).get(id) as { execution_id: string; status: string } | undefined;
+      if (!row || row.execution_id !== executionId || row.status === "cancelled") return false;
+      this.updateJob(id, update);
+      return true;
+    });
+    return transaction();
+  }
+
+  cancelJobIfExecution(id: string, executionId: string): boolean {
+    const result = this.db.prepare(`
+      UPDATE jobs
+      SET status = 'cancelled', error = 'Cancelled by user', updated_at = @updatedAt
+      WHERE id = @id
+        AND execution_id = @executionId
+        AND status IN ('queued', 'running')
+    `).run({
+      id,
+      executionId,
+      updatedAt: new Date().toISOString(),
+    });
+    return result.changes === 1;
+  }
+
+  retryJobWithNewExecution(id: string): string | undefined {
+    const executionId = randomUUID();
+    const transaction = this.db.transaction(() => {
+      const job = this.getJob(id);
+      if (!job || (job.status !== "failed" && job.status !== "cancelled")) return undefined;
+      this.db.prepare(`
+        UPDATE jobs
+        SET status = 'queued',
+            progress = 0,
+            error = NULL,
+            stages = @stages,
+            execution_id = @executionId,
+            updated_at = @updatedAt
+        WHERE id = @id
+      `).run({
+        id,
+        executionId,
+        stages: JSON.stringify({ ingest: { status: "completed" } }),
+        updatedAt: new Date().toISOString(),
+      });
+      this.db.prepare("DELETE FROM output_artifacts WHERE job_id = ?").run(id);
+      return executionId;
+    });
+    return transaction();
   }
 
   getJob(id: string): Job | undefined {
@@ -200,6 +289,15 @@ export class SQLiteStore {
       }
     });
     transaction();
+  }
+
+  replaceSegmentsIfExecution(jobId: string, executionId: string, segments: TranscriptSegment[]): boolean {
+    const transaction = this.db.transaction(() => {
+      if (!this.isJobExecutionCurrent(jobId, executionId)) return false;
+      this.replaceSegments(segments);
+      return true;
+    });
+    return transaction();
   }
 
   listSegments(mediaId: string): TranscriptSegment[] {
@@ -238,6 +336,15 @@ export class SQLiteStore {
     transaction();
   }
 
+  replaceEvidenceIfExecution(jobId: string, executionId: string, items: Evidence[]): boolean {
+    const transaction = this.db.transaction(() => {
+      if (!this.isJobExecutionCurrent(jobId, executionId)) return false;
+      this.replaceEvidence(items);
+      return true;
+    });
+    return transaction();
+  }
+
   listEvidence(mediaId: string): Evidence[] {
     const rows = this.db.prepare(
       "SELECT * FROM evidence WHERE media_id = ? ORDER BY start_seconds",
@@ -269,6 +376,25 @@ export class SQLiteStore {
     transaction();
   }
 
+  completeJobIfExecution(
+    jobId: string,
+    executionId: string,
+    output: OutputArtifact,
+    stages: Job["stages"],
+  ): boolean {
+    const transaction = this.db.transaction(() => {
+      if (!this.isJobExecutionCurrent(jobId, executionId)) return false;
+      this.addOutput(output);
+      this.updateJob(jobId, {
+        status: "completed",
+        progress: 1,
+        stages,
+      });
+      return true;
+    });
+    return transaction();
+  }
+
   getOutput(jobId: string): OutputArtifact | undefined {
     const row = this.db.prepare(
       "SELECT * FROM output_artifacts WHERE job_id = ?",
@@ -290,6 +416,7 @@ export class SQLiteStore {
   private mapJob(row: any): Job {
     return {
       id: row.id,
+      executionId: row.execution_id || undefined,
       mediaId: row.media_id,
       status: row.status,
       goal: row.goal,

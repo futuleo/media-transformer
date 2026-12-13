@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import type { JobDetail, TranscriptSegment } from "../../../shared/types/contracts";
 import { API_URL } from "../../../shared/api/mediaApi";
 import { formatSeconds } from "../../../shared/lib/format";
+import { parseOutputSections } from "../../../shared/lib/output";
 
 export function TranscriptViewer({ detail, onCancel, onRetry, busy }: {
   detail: JobDetail;
@@ -21,10 +22,7 @@ export function TranscriptViewer({ detail, onCancel, onRetry, busy }: {
     }
   }
 
-  const outputSections = detail.output?.sections;
-  const sections = Array.isArray(outputSections)
-    ? outputSections as Array<{ title?: string; content?: string; evidence_ids?: string[] }>
-    : [];
+  const sections = parseOutputSections(detail.output);
 
   return (
     <section className="detail-panel">
@@ -108,6 +106,13 @@ export function TranscriptViewer({ detail, onCancel, onRetry, busy }: {
                   ) : null}
                 </section>
               ))}
+            </div>
+          ) : detail.output ? (
+            <div className="output-sections">
+              <section>
+                <h4>Malformed provider output</h4>
+                <p>The provider response did not contain a valid sections array. Retry the job or reconfigure the provider.</p>
+              </section>
             </div>
           ) : <p className="empty-state">Output will appear when generation completes.</p>}
         </article>

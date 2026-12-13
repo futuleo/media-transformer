@@ -40,11 +40,70 @@ export function formatPrompt(
   ].join("\n");
 }
 
+export interface OutputSection {
+  title: string;
+  content: string;
+  evidence_ids: string[];
+}
+
+export function parseOutputContent(response: string): Record<string, unknown> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(response);
+  } catch {
+    parsed = null;
+  }
+  if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+    const sections = (parsed as Record<string, unknown>).sections;
+    if (Array.isArray(sections)) {
+      const validSections: OutputSection[] = [];
+      let malformed = sections.length === 0;
+      for (const section of sections) {
+        if (!section || typeof section !== "object" || Array.isArray(section)) {
+          malformed = true;
+          break;
+        }
+        const record = section as Record<string, unknown>;
+        if (typeof record.title !== "string" || typeof record.content !== "string") {
+          malformed = true;
+          break;
+        }
+        if (record.evidence_ids !== undefined &&
+          (!Array.isArray(record.evidence_ids) ||
+            record.evidence_ids.some((id) => typeof id !== "string"))) {
+          malformed = true;
+          break;
+        }
+        validSections.push({
+          title: record.title,
+          content: record.content,
+          evidence_ids: record.evidence_ids === undefined
+            ? []
+            : record.evidence_ids as string[],
+        });
+      }
+      if (!malformed) {
+        return { sections: validSections };
+      }
+    }
+  }
+  return {
+    sections: [{
+      title: "Generated output",
+      content: typeof response === "string" && response.trim()
+        ? response
+        : "The provider returned malformed structured output.",
+      evidence_ids: [],
+    }],
+  };
+}
+
 export async function runMediaJob(
   store: SQLiteStore,
   jobId: string,
   transcriber: Transcriber,
   provider: ChatProvider,
+  executionIdArg?: string,
 ): Promise<OutputArtifact> {
   const job = store.getJob(jobId);
   if (!job) throw new Error(`Unknown job: ${jobId}`);
@@ -53,8 +112,12 @@ export async function runMediaJob(
   if (!OUTPUT_FORMATS.includes(job.outputFormat)) {
     throw new Error(`Unsupported output format: ${job.outputFormat}`);
   }
+  const executionId = executionIdArg ?? job.executionId ?? randomUUID();
+  if (!store.claimJobExecution(jobId, executionId)) {
+    throw new Error("Job execution is no longer current");
+  }
 
-  store.updateJob(jobId, {
+  store.updateJobIfExecution(jobId, executionId, {
     status: "running",
     progress: 0.05,
   });
@@ -63,12 +126,13 @@ export async function runMediaJob(
     ingest: { status: "completed" },
     transcribe: { status: "running" },
   };
-  store.updateJob(jobId, { progress: 0.1, stages });
-  const segments = await transcriber.transcribe(media.path, media.id);
-  if (store.getJob(jobId)?.status === "cancelled") {
-    throw new Error("Job cancelled");
+  if (!store.updateJobIfExecution(jobId, executionId, { progress: 0.1, stages })) {
+    throw new Error("Job execution is no longer current");
   }
-  store.replaceSegments(segments);
+  const segments = await transcriber.transcribe(media.path, media.id);
+  if (!store.replaceSegmentsIfExecution(jobId, executionId, segments)) {
+    throw new Error("Job execution is no longer current");
+  }
   stages = {
     ...stages,
     transcribe: { status: "completed", segments: segments.length },
@@ -82,7 +146,9 @@ export async function runMediaJob(
     excerpt: segment.text,
     confidence: 1,
   }));
-  store.replaceEvidence(evidence);
+  if (!store.replaceEvidenceIfExecution(jobId, executionId, evidence)) {
+    throw new Error("Job execution is no longer current");
+  }
 
   const chunks = segments.map((segment, index) =>
     `[ev:${String(index + 1).padStart(5, "0")}] ${segment.startSeconds.toFixed(1)}-` +
@@ -93,27 +159,24 @@ export async function runMediaJob(
     ...stages,
     analyze: { status: "running" },
   };
-  store.updateJob(jobId, { progress: 0.55, stages });
+  if (!store.updateJobIfExecution(jobId, executionId, { progress: 0.55, stages })) {
+    throw new Error("Job execution is no longer current");
+  }
   const response = await provider.complete(formatPrompt(job.goal, job.outputFormat, chunks));
-  if (store.getJob(jobId)?.status === "cancelled") {
-    throw new Error("Job cancelled");
+  if (!store.isJobExecutionCurrent(jobId, executionId)) {
+    throw new Error("Job execution is no longer current");
   }
 
-  let contentJson: Record<string, unknown>;
-  try {
-    contentJson = JSON.parse(response) as Record<string, unknown>;
-  } catch {
-    contentJson = {
-      sections: [{ title: "Generated output", content: response, evidence_ids: [] }],
-    };
-  }
+  const contentJson = parseOutputContent(response);
 
   stages = {
     ...stages,
     analyze: { status: "completed" },
     generate: { status: "completed" },
   };
-  store.updateJob(jobId, { progress: 0.95, stages });
+  if (!store.updateJobIfExecution(jobId, executionId, { progress: 0.95, stages })) {
+    throw new Error("Job execution is no longer current");
+  }
 
   const output: OutputArtifact = {
     id: randomUUID(),
@@ -122,11 +185,13 @@ export async function runMediaJob(
     contentJson,
     createdAt: new Date().toISOString(),
   };
-  store.addOutput(output);
-  store.updateJob(jobId, {
-    status: "completed",
-    progress: 1,
-    stages: { ...stages, render: { status: "completed" } },
-  });
+  if (!store.completeJobIfExecution(
+    jobId,
+    executionId,
+    output,
+    { ...stages, render: { status: "completed" } },
+  )) {
+    throw new Error("Job execution is no longer current");
+  }
   return output;
 }

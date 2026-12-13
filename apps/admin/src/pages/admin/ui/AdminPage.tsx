@@ -97,9 +97,20 @@ export function AdminPage() {
     if (!selectedJobId) return;
     setActionBusy(true);
     try {
-      await (action === "cancel" ? mediaApi.cancelJob(selectedJobId) : mediaApi.retryJob(selectedJobId));
+      if (action === "retry") {
+        if (!detail) throw new Error("Original job details are unavailable");
+        const retried = await mediaApi.createJob({
+          mediaId: detail.mediaId,
+          goal: detail.goal,
+          outputFormat: detail.outputFormat,
+          provider: detail.provider,
+        });
+        setSelectedJobId(retried.id);
+      } else {
+        await mediaApi.cancelJob(selectedJobId);
+      }
       await refreshJobs();
-      setDetail(await mediaApi.getJob(selectedJobId));
+      if (action === "cancel") setDetail(await mediaApi.getJob(selectedJobId));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : `Could not ${action} job`);
     } finally {

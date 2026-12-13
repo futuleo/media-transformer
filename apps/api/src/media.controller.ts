@@ -88,6 +88,10 @@ export class MediaController {
   @Post("jobs")
   async createJob(@Body() dto: JobCreateDto): Promise<{ id: string; status: string }> {
     if (!dto.goal) throw new BadRequestException("Goal is required");
+    const provider = dto.provider ?? "ollama";
+    if (provider !== "ollama" && provider !== "openai-compatible") {
+      throw new BadRequestException("Supported providers: ollama, openai-compatible");
+    }
     const outputFormat = dto.outputFormat ?? "summary";
     if (!OUTPUT_FORMATS.includes(outputFormat)) {
       throw new BadRequestException(
@@ -100,6 +104,7 @@ export class MediaController {
     if (!media) throw new NotFoundException("Media not found");
 
     const id = randomUUID();
+    const executionId = randomUUID();
     const now = new Date().toISOString();
     const job: Job = {
       id,
@@ -107,14 +112,15 @@ export class MediaController {
       status: "queued",
       goal: dto.goal,
       outputFormat,
-      provider: dto.provider ?? "ollama",
+      provider,
+      executionId,
       progress: 0,
       stages: { ingest: { status: "completed" } },
       createdAt: now,
       updatedAt: now,
     };
     store.addJob(job);
-    void this.executeJob(id);
+    void this.executeJob(id, executionId);
     return { id, status: "queued" };
   }
 
@@ -140,10 +146,10 @@ export class MediaController {
   cancelJob(@Param("id") id: string): { id: string; status: string } {
     const job = store.getJob(id);
     if (!job) throw new NotFoundException("Job not found");
-    if (job.status === "completed" || job.status === "failed") {
+    if (!job.executionId) throw new BadRequestException("Job has no execution identity");
+    if (!store.cancelJobIfExecution(id, job.executionId)) {
       throw new BadRequestException("Only queued or running jobs can be cancelled");
     }
-    store.updateJob(id, { status: "cancelled", error: "Cancelled by user" });
     return { id, status: "cancelled" };
   }
 
@@ -154,18 +160,13 @@ export class MediaController {
     if (job.status !== "failed" && job.status !== "cancelled") {
       throw new BadRequestException("Only failed or cancelled jobs can be retried");
     }
-    store.updateJob(id, {
-      status: "queued",
-      progress: 0,
-      error: null,
-      stages: { ingest: { status: "completed" } },
-    });
-    store.clearOutput(id);
-    void this.executeJob(id);
+    const executionId = store.retryJobWithNewExecution(id);
+    if (!executionId) throw new BadRequestException("Only failed or cancelled jobs can be retried");
+    void this.executeJob(id, executionId);
     return { id, status: "queued" };
   }
 
-  private async executeJob(jobId: string): Promise<void> {
+  private async executeJob(jobId: string, executionId: string): Promise<void> {
     const job = store.getJob(jobId);
     if (!job) return;
     try {
@@ -174,10 +175,10 @@ export class MediaController {
         jobId,
         new WhisperCppTranscriber(),
         createChatProvider(job.provider),
+        executionId,
       );
     } catch (error) {
-      if (store.getJob(jobId)?.status === "cancelled") return;
-      store.updateJob(jobId, {
+      store.updateJobIfExecution(jobId, executionId, {
         status: "failed",
         error: error instanceof Error ? error.message : String(error),
       });
