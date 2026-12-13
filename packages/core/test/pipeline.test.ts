@@ -3,7 +3,14 @@ import test from "node:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SQLiteStore, runMediaJob } from "../src/index.js";
+import {
+  SQLiteStore,
+  runMediaJob,
+  parseTypedOutput,
+  formatPrompt,
+  PipelineError,
+  validateEvidence,
+} from "../src/index.js";
 import type { ChatProvider, Job, Media, TranscriptSegment, Transcriber } from "../src/types.js";
 
 function temporaryStore(testName: string): { store: SQLiteStore; directory: string } {
@@ -201,4 +208,83 @@ test("provider failure rejects and leaves job status available for API failure h
   );
   assert.equal(store.getJob("job-failure")?.status, "running");
   store.close();
+});
+
+test("typed output rejects unknown evidence references", () => {
+  assert.throws(
+    () => parseTypedOutput(
+      JSON.stringify({
+        sections: [{
+          title: "Result",
+          content: "Text",
+          evidence_ids: ["ev:99999"],
+        }],
+      }),
+      new Set(["ev:00001"]),
+    ),
+    /unknown evidence/,
+  );
+});
+
+test("typed output rejects empty and evidence-free results", () => {
+  assert.throws(
+    () => parseTypedOutput(JSON.stringify({ sections: [] })),
+    /at least one section/,
+  );
+  assert.throws(
+    () => parseTypedOutput(JSON.stringify({
+      sections: [{
+        title: "Result",
+        content: "No citations",
+        evidence_ids: [],
+      }],
+    })),
+    /link at least one section/,
+  );
+  assert.throws(
+    () => parseTypedOutput(JSON.stringify({
+      sections: [{
+        title: " ",
+        content: "   ",
+        evidence_ids: ["ev:00001"],
+      }],
+    })),
+    /invalid section schema/,
+  );
+});
+
+test("prompt marks partial evidence coverage", () => {
+  const chunks = Array.from(
+    { length: 20 },
+    (_, index) => `evidence-${index}: ${"x".repeat(1000)}`,
+  );
+  const prompt = formatPrompt("Goal", "summary", chunks);
+  assert.match(prompt, /Coverage: partial; omitted \d+ of 20 evidence chunks/);
+  assert.match(
+    formatPrompt("Goal", "summary", ["one"]),
+    /Coverage: complete; 1 evidence chunks/,
+  );
+});
+
+test("invalid provider JSON becomes a typed pipeline error", () => {
+  assert.throws(
+    () => parseTypedOutput("not-json"),
+    (error: unknown) =>
+      error instanceof PipelineError &&
+      error.code === "INVALID_PROVIDER_OUTPUT",
+  );
+});
+
+test("evidence rejects zero-length timestamp ranges", () => {
+  assert.throws(
+    () => validateEvidence({
+      id: "ev:00001",
+      mediaId: "media-1",
+      startSeconds: 12,
+      endSeconds: 12,
+      excerpt: "Text",
+      confidence: 1,
+    }),
+    /invalid timestamp range/,
+  );
 });

@@ -52,10 +52,49 @@ export interface OutputArtifact {
 }
 
 export interface Transcriber {
-  transcribe(mediaPath: string, mediaId: string): Promise<TranscriptSegment[]>;
+  transcribe(
+    mediaPath: string,
+    mediaId: string,
+    options?: TranscriptionOptions,
+  ): Promise<TranscriptSegment[]>;
 }
 
 export interface ChatProvider {
   name: string;
   complete(prompt: string): Promise<string>;
+}
+
+export type TranscriptionChunkStatus =
+  | "queued"
+  | "running"
+  | "completed"
+  | "failed";
+
+export interface TranscriptionChunk {
+  id: string;
+  mediaId: string;
+  chunkIndex: number;
+  startSeconds: number;
+  endSeconds: number;
+  status: TranscriptionChunkStatus;
+  inputHash: string;
+  outputHash?: string;
+  provider: string;
+  modelVersion: string;
+  progress: number;
+  segments: TranscriptSegment[];
+  error?: string;
+  retryable: boolean;
+}
+
+export interface TranscriptionChunkStore {
+  getTranscriptionChunk(mediaId: string, chunkIndex: number): TranscriptionChunk | undefined;
+  listTranscriptionChunks(mediaId: string): TranscriptionChunk[];
+  saveTranscriptionChunk(chunk: TranscriptionChunk): void;
+}
+
+export interface TranscriptionOptions {
+  chunkSeconds?: number;
+  overlapSeconds?: number;
+  chunkStore?: TranscriptionChunkStore;
 }

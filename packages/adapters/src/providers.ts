@@ -1,11 +1,28 @@
 import type { ChatProvider } from "@media-transformer/core";
 
+export type ProviderErrorCode =
+  | "provider_unavailable"
+  | "invalid_provider_response";
+
+export class ChatProviderError extends Error {
+  constructor(
+    readonly code: ProviderErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ChatProviderError";
+  }
+}
+
 export class OllamaProvider implements ChatProvider {
   readonly name = "ollama";
 
   constructor(
     private readonly model = process.env.OLLAMA_MODEL ?? "llama3.1",
-    private readonly endpoint = process.env.OLLAMA_URL ?? "http://127.0.0.1:11434",
+    private readonly endpoint = (
+      process.env.OLLAMA_URL ?? "http://127.0.0.1:11434"
+    ).replace(/\/$/, ""),
+    private readonly timeoutMs = 300_000,
   ) {}
 
   async complete(prompt: string): Promise<string> {
@@ -13,11 +30,26 @@ export class OllamaProvider implements ChatProvider {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ model: this.model, prompt, stream: false }),
-      signal: AbortSignal.timeout(300_000),
+      signal: AbortSignal.timeout(this.timeoutMs),
     });
-    if (!response.ok) throw new Error(`Ollama failed: ${response.status}`);
-    const data = await response.json() as { response: string };
-    return data.response;
+    if (!response.ok) {
+      throw new ChatProviderError(
+        "provider_unavailable",
+        `Ollama request failed with HTTP ${response.status}`,
+      );
+    }
+    const data: unknown = await response.json();
+    if (
+      typeof data !== "object" ||
+      data === null ||
+      typeof (data as { response?: unknown }).response !== "string"
+    ) {
+      throw new ChatProviderError(
+        "invalid_provider_response",
+        "Ollama returned a response without a string response field",
+      );
+    }
+    return (data as { response: string }).response;
   }
 }
 
@@ -29,12 +61,14 @@ export class OpenAICompatibleProvider implements ChatProvider {
     private readonly endpoint = (
       process.env.OPENAI_COMPATIBLE_URL ?? "http://127.0.0.1:1234/v1"
     ).replace(/\/$/, ""),
+    private readonly apiKey = process.env.OPENAI_COMPATIBLE_API_KEY,
+    private readonly timeoutMs = 300_000,
   ) {}
 
   async complete(prompt: string): Promise<string> {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (process.env.OPENAI_COMPATIBLE_API_KEY) {
-      headers.Authorization = `Bearer ${process.env.OPENAI_COMPATIBLE_API_KEY}`;
+    if (this.apiKey) {
+      headers.Authorization = `Bearer ${this.apiKey}`;
     }
     const response = await fetch(`${this.endpoint}/chat/completions`, {
       method: "POST",
@@ -44,14 +78,36 @@ export class OpenAICompatibleProvider implements ChatProvider {
         messages: [{ role: "user", content: prompt }],
         temperature: 0.2,
       }),
-      signal: AbortSignal.timeout(300_000),
+      signal: AbortSignal.timeout(this.timeoutMs),
     });
-    if (!response.ok) throw new Error(`OpenAI-compatible provider failed: ${response.status}`);
-    const data = await response.json() as {
-      choices: Array<{ message: { content: string } }>;
-    };
-    return data.choices[0].message.content;
-}
+    if (!response.ok) {
+      throw new ChatProviderError(
+        "provider_unavailable",
+        `OpenAI-compatible request failed with HTTP ${response.status}`,
+      );
+    }
+    const data: unknown = await response.json();
+    if (
+      typeof data !== "object" ||
+      data === null ||
+      !Array.isArray((data as { choices?: unknown }).choices)
+    ) {
+      throw new ChatProviderError(
+        "invalid_provider_response",
+        "OpenAI-compatible provider returned an invalid choices field",
+      );
+    }
+    const choice = (data as {
+      choices: Array<{ message?: { content?: unknown } }>;
+    }).choices[0];
+    if (typeof choice?.message?.content !== "string") {
+      throw new ChatProviderError(
+        "invalid_provider_response",
+        "OpenAI-compatible provider returned no string message content",
+      );
+    }
+    return choice.message.content;
+  }
 }
 
 export function createChatProvider(name: string): ChatProvider {
