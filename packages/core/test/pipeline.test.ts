@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -156,6 +156,48 @@ test("malformed provider output fails instead of creating an artifact", async ()
   );
   assert.equal(store.getOutput("job-schema"), undefined);
   store.close();
+});
+
+test("workspace sources and timestamped FTS5 search persist", () => {
+  const { store, directory } = temporaryStore("workspace-search");
+  const now = new Date().toISOString();
+  const workspace = store.ensureDefaultWorkspace();
+  store.addMedia({
+    id: "media-workspace",
+    originalName: "meeting.mp4",
+    path: "/tmp/meeting.mp4",
+    sha256: "workspace-sha",
+    createdAt: now,
+  });
+  store.addSource({
+    id: "source-workspace",
+    workspaceId: workspace.id,
+    mediaId: "media-workspace",
+    name: "Weekly meeting",
+    kind: "media",
+    tags: ["meeting", "planning"],
+    createdAt: now,
+    updatedAt: now,
+  });
+  store.replaceSegments([{
+    id: "segment-workspace",
+    mediaId: "media-workspace",
+    startSeconds: 42,
+    endSeconds: 48,
+    text: "The migration will preserve timestamp evidence.",
+  }]);
+
+  assert.deepEqual(
+    store.listSources(workspace.id).map((source) => source.tags),
+    [["meeting", "planning"]],
+  );
+  const results = store.search("timestamp evidence", workspace.id);
+  assert.equal(results.length, 1);
+  assert.equal(results[0].kind, "transcript");
+  assert.equal(results[0].startSeconds, 42);
+  assert.equal(results[0].timestampUrl, "/media/media-workspace/file?t=42");
+  store.close();
+  rmSync(directory, { recursive: true, force: true });
 });
 
 test("cancellation is a persisted compare-and-set", () => {

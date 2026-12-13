@@ -9,4 +9,5 @@ coverage/
 *.db
 data/
 evals/results/
+models/*.bin
 

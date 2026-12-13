@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { randomUUID, createHash } from "node:crypto";
 import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -24,6 +24,12 @@ export class MediaService {
     return this.storage.store.getMedia(id);
   }
 
+  requireFile(id: string): string {
+    const media = this.get(id);
+    if (!media) throw new NotFoundException("Media not found");
+    return media.path;
+  }
+
   upload(file: Express.Multer.File | undefined): MediaDto {
     if (!file) throw new BadRequestException("File is required");
     const id = randomUUID();
@@ -41,6 +47,17 @@ export class MediaService {
     };
     try {
       this.storage.store.addMedia(media);
+      const workspace = this.storage.store.ensureDefaultWorkspace();
+      this.storage.store.addSource({
+        id: `source-${media.id}`,
+        workspaceId: workspace.id,
+        mediaId: media.id,
+        name: media.originalName,
+        kind: "media",
+        tags: [],
+        createdAt: media.createdAt,
+        updatedAt: media.createdAt,
+      });
     } catch (error) {
       unlinkSync(path);
       throw error;

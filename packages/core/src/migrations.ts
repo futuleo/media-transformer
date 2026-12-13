@@ -49,4 +49,47 @@ export const CORE_MIGRATIONS: Migration[] = [
       CREATE UNIQUE INDEX IF NOT EXISTS idx_output_job_unique ON output_artifacts(job_id);
     `,
   },
+  {
+    version: 4,
+    name: "workspace_sources_and_search",
+    sql: `
+      CREATE TABLE IF NOT EXISTS workspaces (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS sources (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL,
+        media_id TEXT,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY(workspace_id) REFERENCES workspaces(id),
+        FOREIGN KEY(media_id) REFERENCES media(id)
+      );
+      CREATE TABLE IF NOT EXISTS source_tags (
+        source_id TEXT NOT NULL,
+        tag TEXT NOT NULL,
+        PRIMARY KEY(source_id, tag),
+        FOREIGN KEY(source_id) REFERENCES sources(id) ON DELETE CASCADE
+      );
+      CREATE INDEX IF NOT EXISTS idx_sources_workspace ON sources(workspace_id);
+      CREATE INDEX IF NOT EXISTS idx_source_tags_tag ON source_tags(tag);
+      CREATE VIRTUAL TABLE IF NOT EXISTS workspace_search USING fts5(
+        document_type,
+        workspace_id UNINDEXED,
+        source_id UNINDEXED,
+        media_id UNINDEXED,
+        job_id UNINDEXED,
+        start_seconds UNINDEXED,
+        end_seconds UNINDEXED,
+        text,
+        tokenize='unicode61'
+      );
+    `,
+  },
 ];

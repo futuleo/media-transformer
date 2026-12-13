@@ -10,6 +10,8 @@ import { ProviderService } from "./provider.service.js";
 import { JobService } from "./job.service.js";
 import { InMemoryJobQueue } from "./job.queue.js";
 import { StructuredErrorsFilter } from "./structured-errors.filter.js";
+import { WorkspaceController, SearchController } from "./workspace.controller.js";
+import { WorkspaceService } from "./workspace.service.js";
 
 @Module({
   controllers: [
@@ -18,6 +20,8 @@ import { StructuredErrorsFilter } from "./structured-errors.filter.js";
     JobController,
     ProviderController,
     ArtifactController,
+    WorkspaceController,
+    SearchController,
   ],
   providers: [
     StorageService,
@@ -26,6 +30,7 @@ import { StructuredErrorsFilter } from "./structured-errors.filter.js";
     JobService,
     InMemoryJobQueue,
     StructuredErrorsFilter,
+    WorkspaceService,
   ],
 })
 export class AppModule {}

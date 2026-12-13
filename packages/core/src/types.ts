@@ -11,6 +11,51 @@ export interface Media {
   createdAt: string;
 }
 
+export interface Workspace {
+  id: string;
+  name: string;
+  description?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type SourceKind = "media" | "document";
+
+export interface Source {
+  id: string;
+  workspaceId: string;
+  mediaId?: string;
+  name: string;
+  kind: SourceKind;
+  tags: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DocumentCollection {
+  id: string;
+  workspaceId: string;
+  name: string;
+  sourceIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type SearchResultKind = "transcript" | "output";
+
+export interface SearchResult {
+  id: string;
+  kind: SearchResultKind;
+  workspaceId?: string;
+  sourceId?: string;
+  mediaId: string;
+  jobId?: string;
+  startSeconds?: number;
+  endSeconds?: number;
+  text: string;
+  timestampUrl?: string;
+}
+
 export interface TranscriptSegment {
   id: string;
   mediaId: string;
@@ -35,6 +80,7 @@ export interface Job {
   id: string;
   executionId?: string;
   mediaId: string;
+  workspaceId?: string;
   status: JobStatus;
   goal: string;
   outputFormat: OutputFormat;

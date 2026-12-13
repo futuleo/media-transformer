@@ -75,9 +75,15 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
 
     const id = randomUUID();
     const now = new Date().toISOString();
+    const workspaceId = dto.workspaceId
+      ?? this.storage.store.ensureDefaultWorkspace().id;
+    if (!this.storage.store.getWorkspace(workspaceId)) {
+      throw new NotFoundException("Workspace not found");
+    }
     const job: Job = {
       id,
       mediaId: media.id,
+      workspaceId,
       status: "queued",
       goal: dto.goal.trim(),
       outputFormat,

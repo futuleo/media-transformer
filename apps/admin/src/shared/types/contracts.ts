@@ -43,6 +43,38 @@ export interface Evidence {
   confidence: number;
 }
 
+export interface Workspace {
+  id: string;
+  name: string;
+  description?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Source {
+  id: string;
+  workspaceId: string;
+  mediaId?: string;
+  name: string;
+  kind: "media" | "document";
+  tags: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SearchResult {
+  id: string;
+  kind: "transcript" | "output";
+  workspaceId?: string;
+  sourceId?: string;
+  mediaId: string;
+  jobId?: string;
+  startSeconds?: number;
+  endSeconds?: number;
+  text: string;
+  timestampUrl?: string;
+}
+
 export interface JobDetail extends Job {
   output: Record<string, unknown> | null;
   segments: TranscriptSegment[];

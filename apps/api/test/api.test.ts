@@ -50,6 +50,37 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
     const media = await upload.json() as { id: string };
     assert.ok(media.id);
 
+    const workspacesResponse = await fetch(`${baseUrl}/workspaces`);
+    assert.equal(workspacesResponse.status, 200);
+    const workspaces = await workspacesResponse.json() as Array<{ id: string; name: string }>;
+    assert.ok(workspaces.length >= 1);
+
+    const workspaceCreated = await fetch(`${baseUrl}/workspaces`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Design Review", description: "Workspace search test" }),
+    });
+    assert.equal(workspaceCreated.status, 201);
+    const workspace = await workspaceCreated.json() as { id: string };
+
+    const sourceCreated = await fetch(`${baseUrl}/workspaces/${workspace.id}/sources`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mediaId: media.id, name: "Sample source", tags: ["demo", "local"] }),
+    });
+    assert.equal(sourceCreated.status, 201);
+    const source = await sourceCreated.json() as { id: string; tags: string[] };
+    assert.ok(source.id);
+    assert.deepEqual(source.tags, ["demo", "local"]);
+
+    const sources = await fetch(`${baseUrl}/sources?workspaceId=${workspace.id}`);
+    assert.equal(sources.status, 200);
+    assert.ok((await sources.json() as Array<{ id: string }>).length >= 1);
+
+    const search = await fetch(`${baseUrl}/search?q=test&workspaceId=${workspace.id}`);
+    assert.equal(search.status, 200);
+    assert.ok(Array.isArray(await search.json()));
+
     const invalidProvider = await fetch(`${baseUrl}/jobs`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -91,8 +122,8 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ reason: "User stopped the job" }),
     });
-    assert.ok(cancelled.status === 200 || cancelled.status === 400);
-    if (cancelled.status === 200) {
+    assert.ok(cancelled.status === 200 || cancelled.status === 201 || cancelled.status === 400);
+    if (cancelled.status === 200 || cancelled.status === 201) {
       const cancelledBody = await cancelled.json() as { status: string };
       assert.equal(cancelledBody.status, "cancelled");
       const detail = await fetch(`${baseUrl}/jobs/${job.id}`);
@@ -100,7 +131,7 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       assert.equal(detailBody.error, "User stopped the job");
     }
 
-    if (cancelled.status === 200) {
+    if (cancelled.status === 200 || cancelled.status === 201) {
       const retried = await fetch(`${baseUrl}/jobs/${job.id}/retry`, {
         method: "POST",
       });

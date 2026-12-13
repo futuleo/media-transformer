@@ -5,9 +5,12 @@ import type {
   Media,
   OutputArtifact,
   OutputFormat,
+  SearchResult,
+  Source,
   TranscriptSegment,
+  Workspace,
 } from "@media-transformer/core";
-import { IsIn, IsNotEmpty, IsOptional, IsString } from "class-validator";
+import { IsArray, IsIn, IsNotEmpty, IsOptional, IsString } from "class-validator";
 
 export class CreateJobDto {
   @IsOptional()
@@ -25,6 +28,35 @@ export class CreateJobDto {
   @IsOptional()
   @IsString()
   provider?: string;
+
+  @IsOptional()
+  @IsString()
+  workspaceId?: string;
+}
+
+export class CreateWorkspaceDto {
+  @IsString()
+  @IsNotEmpty()
+  name!: string;
+
+  @IsOptional()
+  @IsString()
+  description?: string;
+}
+
+export class CreateSourceDto {
+  @IsString()
+  @IsNotEmpty()
+  mediaId!: string;
+
+  @IsOptional()
+  @IsString()
+  name?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  tags?: string[];
 }
 
 export class CancelJobDto {
