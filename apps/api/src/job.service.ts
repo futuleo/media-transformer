@@ -160,6 +160,14 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
     }
     const sourceIds = sources.map((source) => source.id);
     const sourceId = sourceIds[0];
+    const mediaIds = [
+      ...new Set(
+        [...mediaBySource.values(), ...(media ? [media] : [])]
+          .map((item) => item.id)
+          .filter(Boolean),
+      ),
+    ];
+    if (!mediaIds.includes(media.id)) mediaIds.unshift(media.id);
 
     const provider = dto.provider ?? "ollama";
     try {
@@ -186,6 +194,7 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
       workspaceId,
       sourceId,
       sourceIds,
+      mediaIds,
       mediaId: media.id,
       ragMode: dto.ragMode ?? false,
       ragTopK: dto.ragTopK ?? 8,
@@ -212,12 +221,16 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
   get(id: string, workspaceId?: string): JobDetailDto {
     const job = this.requireJob(id, workspaceId);
     const output = this.storage.store.getOutput(id);
+    const evidence = [
+      ...this.storage.store.listEvidenceForJob(job.id),
+      ...this.storage.store.listRagEvidence(job.id),
+    ];
     return {
       ...job,
       output: output?.contentJson,
       artifact: output,
       segments: this.storage.store.listSegmentsForJob(job.id),
-      evidence: this.storage.store.listEvidenceForJob(job.id),
+      evidence,
     };
   }
 

@@ -839,6 +839,21 @@ export class SQLiteStore {
       "INSERT INTO job_sources (job_id, source_id, position) VALUES (?, ?, ?)",
     );
     sourceIds.forEach((sourceId, index) => insertSource.run(job.id, sourceId, index));
+    const mediaIds = [
+      ...new Set(
+        job.mediaIds?.length
+          ? job.mediaIds
+          : sourceIds
+              .map((sourceId) => this.getSource(sourceId)?.mediaId)
+              .filter((mediaId): mediaId is string => Boolean(mediaId)),
+      ),
+    ];
+    if (!mediaIds.includes(job.mediaId)) mediaIds.unshift(job.mediaId);
+    job = { ...job, mediaIds };
+    const insertMedia = this.db.prepare(
+      "INSERT INTO job_media (job_id, media_id, position) VALUES (?, ?, ?)",
+    );
+    mediaIds.forEach((mediaId, index) => insertMedia.run(job.id, mediaId, index));
   }
 
   listJobSourceIds(jobId: string): string[] {
@@ -847,6 +862,16 @@ export class SQLiteStore {
         .prepare("SELECT source_id FROM job_sources WHERE job_id = ? ORDER BY position")
         .all(jobId) as Array<{ source_id: string }>
     ).map((row) => row.source_id);
+  }
+
+  listJobMediaIds(jobId: string): string[] {
+    const rows = this.db
+      .prepare("SELECT media_id FROM job_media WHERE job_id = ? ORDER BY position")
+      .all(jobId) as Array<{ media_id: string }>;
+    const mediaIds = rows.map((row) => row.media_id);
+    if (mediaIds.length) return mediaIds;
+    const job = this.getJob(jobId);
+    return job?.mediaId ? [job.mediaId] : [];
   }
 
   updateJob(
@@ -1043,13 +1068,14 @@ export class SQLiteStore {
       if (items.length === 0) return;
       const insert = this.db.prepare(`
         INSERT INTO evidence
-        (id, media_id, job_id, start_seconds, end_seconds, excerpt, confidence)
-        VALUES (@id, @mediaId, @jobId, @startSeconds, @endSeconds, @excerpt, @confidence)
+        (id, media_id, source_id, job_id, start_seconds, end_seconds, excerpt, confidence)
+        VALUES (@id, @mediaId, @sourceId, @jobId, @startSeconds, @endSeconds, @excerpt, @confidence)
       `);
       for (const item of items)
         insert.run({
           id: item.id,
           mediaId: item.mediaId,
+          sourceId: item.sourceId ?? null,
           jobId: item.jobId ?? jobId ?? null,
           startSeconds: item.startSeconds,
           endSeconds: item.endSeconds,
@@ -1067,12 +1093,12 @@ export class SQLiteStore {
       this.db.prepare("DELETE FROM rag_evidence WHERE job_id = ?").run(jobId);
       const insert = this.db.prepare(`
         INSERT INTO rag_evidence (
-          id, workspace_id, source_id, document_id, chunk_id, job_id,
+          id, workspace_id, source_id, media_id, document_id, chunk_id, job_id,
           offset_start, offset_end, page_start, page_end, start_seconds,
           end_seconds, excerpt, confidence, created_at
         )
         VALUES (
-          @id, @workspaceId, @sourceId, @documentId, @chunkId, @jobId,
+          @id, @workspaceId, @sourceId, @mediaId, @documentId, @chunkId, @jobId,
           @offsetStart, @offsetEnd, @pageStart, @pageEnd, @startSeconds,
           @endSeconds, @excerpt, @confidence, @createdAt
         )
@@ -1159,6 +1185,7 @@ export class SQLiteStore {
           id: item.id,
           workspaceId: job.workspaceId,
           sourceId: item.sourceId,
+          mediaId: item.mediaId ?? null,
           documentId: item.documentId,
           chunkId: item.chunkId,
           jobId,
@@ -1191,6 +1218,7 @@ export class SQLiteStore {
       id: row.id,
       jobId: row.job_id ?? undefined,
       sourceId: row.source_id,
+      mediaId: row.media_id ?? undefined,
       documentId: row.document_id,
       chunkId: row.chunk_id,
       evidenceKind: "text",
@@ -1212,6 +1240,7 @@ export class SQLiteStore {
     return rows.map((row) => ({
       id: row.id,
       mediaId: row.media_id,
+      sourceId: row.source_id ?? undefined,
       startSeconds: row.start_seconds,
       endSeconds: row.end_seconds,
       excerpt: row.excerpt,
@@ -1227,6 +1256,7 @@ export class SQLiteStore {
     return rows.map((row) => ({
       id: row.id,
       mediaId: row.media_id,
+      sourceId: row.source_id ?? undefined,
       jobId: row.job_id ?? undefined,
       startSeconds: row.start_seconds,
       endSeconds: row.end_seconds,
@@ -2045,20 +2075,43 @@ export class SQLiteStore {
         UNION
         SELECT media.id, media.path FROM media JOIN jobs ON jobs.media_id = media.id
         WHERE jobs.source_id = ?
+        UNION
+        SELECT media.id, media.path FROM media JOIN job_media jm ON jm.media_id = media.id
+        JOIN job_sources js ON js.job_id = jm.job_id
+        WHERE js.source_id = ?
       `,
         )
-        .all(id, id) as Array<{ id: string; path: string }>;
+        .all(id, id, id) as Array<{ id: string; path: string }>;
       const mediaIds = affected.map((item) => item.id);
       if (this.hasActiveJobs("source_id", id) || this.hasActiveJobsForMedia(mediaIds)) {
         throw new ResourceInUseError();
       }
       this.db.prepare("UPDATE media SET source_id = NULL WHERE source_id = ?").run(id);
       this.db.prepare("UPDATE jobs SET source_id = NULL WHERE source_id = ?").run(id);
+      this.db.prepare("UPDATE evidence SET source_id = NULL WHERE source_id = ?").run(id);
       this.db.prepare("DELETE FROM source_chunks WHERE source_id = ?").run(id);
       this.db.prepare("DELETE FROM content_search WHERE source_id = ?").run(id);
       const deleted = this.db.prepare("DELETE FROM sources WHERE id = ?").run(id);
+      this.db
+        .prepare(
+          `
+        UPDATE jobs
+        SET source_id = (
+          SELECT js.source_id FROM job_sources js
+          WHERE js.job_id = jobs.id ORDER BY js.position LIMIT 1
+        )
+        WHERE source_id IS NULL
+          AND EXISTS (SELECT 1 FROM job_sources js WHERE js.job_id = jobs.id)
+      `,
+        )
+        .run();
       const unused = affected.filter(
-        (item) => !this.db.prepare("SELECT 1 FROM jobs WHERE media_id = ? LIMIT 1").get(item.id),
+        (item) =>
+          !this.db
+            .prepare(
+              "SELECT 1 FROM jobs WHERE media_id = ? UNION SELECT 1 FROM job_media WHERE media_id = ? LIMIT 1",
+            )
+            .get(item.id, item.id),
       );
       this.purgeMedia(unused.map((item) => item.id));
       removedMedia.push(...unused);
@@ -2416,6 +2469,7 @@ export class SQLiteStore {
       workspaceId: row.workspace_id ?? undefined,
       sourceId: row.source_id ?? undefined,
       sourceIds: this.listJobSourceIds(row.id),
+      mediaIds: this.listJobMediaIds(row.id),
       mediaId: row.media_id,
       ragMode: row.rag_mode === 1,
       ragTopK: row.rag_top_k ?? 8,

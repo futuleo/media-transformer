@@ -708,8 +708,10 @@ test("POST /jobs accepts sourceIds and validates workspace and readiness", async
       sourceId: string;
       sourceIds: string[];
       mediaId: string;
+      mediaIds: string[];
     };
     assert.deepEqual(job.sourceIds, ["s1", "s2"]);
+    assert.deepEqual(job.mediaIds, ["media-s1", "media-s2"]);
     assert.equal(job.sourceId, "s1");
     assert.equal(job.mediaId, "media-s1");
     assert.deepEqual(store.listJobSourceIds((job as unknown as { id: string }).id), ["s1", "s2"]);

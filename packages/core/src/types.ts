@@ -297,6 +297,8 @@ export interface Job {
   sourceId?: SourceId;
   /** Every source selected for the outcome, in selection order. */
   sourceIds: SourceId[];
+  /** Every media backing selected sources, in selection order. */
+  mediaIds?: string[];
   executionId?: string;
   /** Primary media; kept for compatibility. */
   mediaId: string;

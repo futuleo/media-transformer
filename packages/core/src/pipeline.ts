@@ -846,6 +846,7 @@ export async function runMediaJob(
       id: `ev:${jobId}:${String(++evidenceCounter).padStart(5, "0")}`,
       mediaId: target.media.id,
       jobId,
+      sourceId: target.sourceId ?? target.media.sourceId,
       startSeconds: segment.startSeconds,
       endSeconds: segment.endSeconds,
       excerpt: segment.text,
@@ -994,6 +995,9 @@ export async function runMediaJob(
         id: "",
         jobId,
         sourceId: result.chunk.sourceId,
+        mediaId:
+          mediaTargets.find((target) => target.sourceId === result.chunk.sourceId)?.media.id ??
+          documentTargets.find((source) => source.id === result.chunk.sourceId)?.mediaId,
         documentId: result.chunk.documentId,
         chunkId: result.chunk.id,
         evidenceKind: "text",

@@ -1201,6 +1201,7 @@ test("multi-source job persists sourceIds and uses media and document evidence",
     updatedAt: now,
   });
   assert.deepEqual(store.getJob("job-multi")?.sourceIds, ["source-a", "source-b", "source-doc"]);
+  assert.deepEqual(store.getJob("job-multi")?.mediaIds, ["media-a", "media-b", "media-doc"]);
 
   const transcribed: string[] = [];
   let prompt = "";
@@ -1238,6 +1239,7 @@ test("multi-source job persists sourceIds and uses media and document evidence",
   assert.ok(prompt.includes("Spoken in media-b"));
   assert.ok(prompt.includes("vendor contract renews"));
   assert.deepEqual(store.listJobSourceIds("job-multi"), ["source-a", "source-b", "source-doc"]);
+  assert.ok(store.listEvidenceForJob("job-multi").every((item) => item.sourceId && item.mediaId));
   assert.equal(store.searchChunks(workspace.id, "vendor", 5, ["source-doc", "source-a"]).length, 1);
   store.close();
   rmSync(directory, { recursive: true, force: true });
