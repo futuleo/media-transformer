@@ -157,9 +157,10 @@ export class MediaController {
     store.updateJob(id, {
       status: "queued",
       progress: 0,
-      error: undefined,
+      error: null,
       stages: { ingest: { status: "completed" } },
     });
+    store.clearOutput(id);
     void this.executeJob(id);
     return { id, status: "queued" };
   }

@@ -143,7 +143,7 @@ export class SQLiteStore {
 
   updateJob(
     id: string,
-    update: Partial<Pick<Job, "status" | "progress" | "error" | "stages">>,
+    update: Partial<Pick<Job, "status" | "progress" | "stages">> & { error?: string | null },
   ): void {
     const fields: string[] = [];
     const values: Record<string, unknown> = { id };
@@ -155,9 +155,9 @@ export class SQLiteStore {
       fields.push("progress = @progress");
       values.progress = update.progress;
     }
-    if (update.error !== undefined) {
+    if (Object.prototype.hasOwnProperty.call(update, "error")) {
       fields.push("error = @error");
-      values.error = update.error;
+      values.error = update.error ?? null;
     }
     if (update.stages !== undefined) {
       fields.push("stages = @stages");
@@ -253,16 +253,20 @@ export class SQLiteStore {
   }
 
   addOutput(output: OutputArtifact): void {
-    this.db.prepare(`
+    const transaction = this.db.transaction(() => {
+      this.db.prepare("DELETE FROM output_artifacts WHERE job_id = ?").run(output.jobId);
+      this.db.prepare(`
       INSERT INTO output_artifacts (id, job_id, format, content_json, created_at)
       VALUES (@id, @jobId, @format, @contentJson, @createdAt)
-    `).run({
-      id: output.id,
-      jobId: output.jobId,
-      format: output.format,
-      contentJson: JSON.stringify(output.contentJson),
-      createdAt: output.createdAt,
+      `).run({
+        id: output.id,
+        jobId: output.jobId,
+        format: output.format,
+        contentJson: JSON.stringify(output.contentJson),
+        createdAt: output.createdAt,
+      });
     });
+    transaction();
   }
 
   getOutput(jobId: string): OutputArtifact | undefined {
@@ -277,6 +281,10 @@ export class SQLiteStore {
       contentJson: JSON.parse(row.content_json),
       createdAt: row.created_at,
     };
+  }
+
+  clearOutput(jobId: string): void {
+    this.db.prepare("DELETE FROM output_artifacts WHERE job_id = ?").run(jobId);
   }
 
   private mapJob(row: any): Job {
