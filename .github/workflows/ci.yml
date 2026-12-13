@@ -21,6 +21,8 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - name: Environment check
+        run: npm run env:check
       - name: Lint
         run: npm run lint
       - name: Format check

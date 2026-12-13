@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import OllamaProvider from "./ollama.mjs";
 
 const require = createRequire(import.meta.url);
-const assertGroundedOutput = require("../assertions.js");
+const assertGroundedOutput = require("../assertions.cjs");
 
 test("Ollama provider and assertion contracts remain independent", async () => {
   const modelOutput =

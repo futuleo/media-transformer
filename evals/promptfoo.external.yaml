@@ -21,4 +21,4 @@ tests:
     assert:
       - type: is-json
       - type: javascript
-        value: file://assertions.js
+        value: file://assertions.cjs
