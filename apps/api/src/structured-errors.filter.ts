@@ -28,11 +28,18 @@ export class StructuredErrorsFilter {
       if (typeof responseBody === "string") {
         message = responseBody;
       } else if (typeof responseBody === "object") {
-        const body = responseBody as { message?: string | string[]; error?: string };
+        const body = responseBody as {
+          code?: string;
+          message?: string | string[];
+          error?: string;
+          details?: Record<string, unknown>;
+        };
+        if (body.code) code = body.code;
         message = Array.isArray(body.message)
           ? body.message.join(", ")
           : body.message ?? body.error ?? exception.message;
         if (Array.isArray(body.message)) details = { validationErrors: body.message };
+        if (body.details) details = body.details;
       }
     } else if (exception instanceof Error) {
       message = exception.message;

@@ -1,4 +1,5 @@
 import Database from "better-sqlite3";
+import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type {
@@ -105,6 +106,74 @@ export class SQLiteStore {
     this.ensureColumn("transcript_segments", "job_id", "TEXT");
     this.ensureColumn("evidence", "job_id", "TEXT");
     this.runMigrations();
+    this.backfillLegacyWorkspaceData();
+  }
+
+  private backfillLegacyWorkspaceData(): void {
+    const legacyMediaCount = (
+      this.db.prepare("SELECT COUNT(*) AS count FROM media WHERE workspace_id IS NULL").get() as { count: number }
+    ).count;
+    const legacyJobCount = (
+      this.db.prepare("SELECT COUNT(*) AS count FROM jobs WHERE workspace_id IS NULL").get() as { count: number }
+    ).count;
+    if (legacyMediaCount === 0 && legacyJobCount === 0) return;
+
+    let workspace = this.db.prepare(
+      "SELECT id FROM workspaces ORDER BY created_at LIMIT 1",
+    ).get() as { id: string } | undefined;
+    if (!workspace) {
+      const now = new Date().toISOString();
+      const defaultWorkspace: Workspace = {
+        id: "workspace-default",
+        name: "Personal Workspace",
+        description: "Default workspace for local media",
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.createWorkspace(defaultWorkspace);
+      workspace = { id: defaultWorkspace.id };
+    }
+
+    const transaction = this.db.transaction(() => {
+      const mediaRows = this.db.prepare(
+        "SELECT id, original_name, created_at FROM media WHERE workspace_id IS NULL",
+      ).all() as Array<{ id: string; original_name: string; created_at: string }>;
+      const insertSource = this.db.prepare(`
+        INSERT OR IGNORE INTO sources (
+          id, workspace_id, name, source_type, media_id, external_uri,
+          status, created_at, updated_at
+        )
+        VALUES (?, ?, ?, 'media', ?, NULL, 'ready', ?, ?)
+      `);
+      for (const media of mediaRows) {
+        const sourceId = `source-${media.id}`;
+        insertSource.run(
+          sourceId,
+          workspace.id,
+          media.original_name,
+          media.id,
+          media.created_at,
+          media.created_at,
+        );
+        this.db.prepare(`
+          UPDATE media SET workspace_id = ?, source_id = ? WHERE id = ?
+        `).run(workspace.id, sourceId, media.id);
+      }
+      this.db.prepare(`
+        UPDATE jobs
+        SET workspace_id = ?
+        WHERE workspace_id IS NULL
+      `).run(workspace.id);
+      this.db.prepare(`
+        UPDATE jobs
+        SET source_id = COALESCE(
+          source_id,
+          (SELECT source_id FROM media WHERE media.id = jobs.media_id)
+        )
+        WHERE source_id IS NULL
+      `).run();
+    });
+    transaction();
   }
 
   private runMigrations(): void {
@@ -228,6 +297,70 @@ export class SQLiteStore {
       contentType: media.contentType ?? null,
       createdAt: media.createdAt,
     });
+  }
+
+  addUrlImport(
+    media: Media,
+    source: Source,
+    segments: TranscriptSegment[],
+  ): void {
+    const transaction = this.db.transaction(() => {
+      this.db.prepare(`
+        INSERT INTO media (
+          id, workspace_id, source_id, original_name, path, sha256,
+          duration_seconds, content_type, created_at
+        )
+        VALUES (
+          @id, @workspaceId, @sourceId, @originalName, @path, @sha256,
+          @durationSeconds, @contentType, @createdAt
+        )
+      `).run({
+        id: media.id,
+        workspaceId: media.workspaceId ?? null,
+        sourceId: source.id,
+        originalName: media.originalName,
+        path: media.path,
+        sha256: media.sha256,
+        durationSeconds: media.durationSeconds ?? null,
+        contentType: media.contentType ?? null,
+        createdAt: media.createdAt,
+      });
+      this.db.prepare(`
+        INSERT INTO sources (
+          id, workspace_id, name, source_type, media_id, external_uri,
+          status, created_at, updated_at
+        )
+        VALUES (
+          @id, @workspaceId, @name, @sourceType, @mediaId, @externalUri,
+          @status, @createdAt, @updatedAt
+        )
+      `).run({
+        id: source.id,
+        workspaceId: source.workspaceId,
+        name: source.name,
+        sourceType: source.sourceType,
+        mediaId: media.id,
+        externalUri: source.externalUri ?? null,
+        status: source.status,
+        createdAt: source.createdAt,
+        updatedAt: source.updatedAt,
+      });
+      const insertSegment = this.db.prepare(`
+        INSERT INTO transcript_segments
+        (id, media_id, job_id, start_seconds, end_seconds, text, speaker)
+        VALUES (?, ?, NULL, ?, ?, ?, NULL)
+      `);
+      for (const segment of segments) {
+        insertSegment.run(
+          segment.id,
+          segment.mediaId,
+          segment.startSeconds,
+          segment.endSeconds,
+          segment.text,
+        );
+      }
+    });
+    transaction();
   }
 
   listMedia(): Media[] {
@@ -581,6 +714,19 @@ export class SQLiteStore {
     return this.getWorkspace(workspace.id) ?? workspace;
   }
 
+  ensureDefaultWorkspace(): Workspace {
+    const existing = this.listWorkspaces()[0];
+    if (existing) return existing;
+    const now = new Date().toISOString();
+    return this.createWorkspace({
+      id: "workspace-default",
+      name: "Personal Workspace",
+      description: "Default workspace for local media",
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+
   getWorkspace(id: string): Workspace | undefined {
     const row = this.db.prepare("SELECT * FROM workspaces WHERE id = ?").get(id) as any;
     return row ? {
@@ -648,6 +794,52 @@ export class SQLiteStore {
     });
     create();
     return this.getSource(source.id) ?? source;
+  }
+
+  addSource(source: Source & { kind?: "media" | "document"; tags?: string[] }): Source {
+    const created = this.createSource({
+      id: source.id,
+      workspaceId: source.workspaceId,
+      name: source.name,
+      sourceType: source.sourceType ?? (source.kind === "document" ? "text" : "media"),
+      mediaId: source.mediaId,
+      externalUri: source.externalUri,
+      status: source.status ?? "ready",
+      createdAt: source.createdAt,
+      updatedAt: source.updatedAt,
+    });
+    for (const name of source.tags ?? []) {
+      const existing = this.db.prepare(
+        "SELECT id FROM source_tags WHERE workspace_id = ? AND name = ?",
+      ).get(source.workspaceId, name) as { id: string } | undefined;
+      const tagId = existing?.id ?? randomUUID();
+      if (!existing) {
+        this.createSourceTag({
+          id: tagId,
+          workspaceId: source.workspaceId,
+          name,
+          createdAt: source.createdAt,
+        });
+      }
+      this.tagSource(source.id, tagId);
+    }
+    return this.getSource(created.id) ?? created;
+  }
+
+  search(query: string, workspaceId?: string, sourceId?: string): SearchResult[] {
+    return this.searchContent(query, workspaceId, sourceId).map((result) => {
+      const kind = result.entityType;
+      const startSeconds = result.startSeconds;
+      return {
+        ...result,
+        id: result.entityId,
+        kind,
+        text: result.excerpt,
+        timestampUrl: result.mediaId && result.workspaceId && typeof startSeconds === "number"
+          ? `/media/${result.mediaId}/file?workspaceId=${encodeURIComponent(result.workspaceId)}&t=${Math.floor(startSeconds)}`
+          : undefined,
+      };
+    });
   }
 
   private reindexMedia(mediaId: string): void {
@@ -822,6 +1014,13 @@ export class SQLiteStore {
   }
 
   private mapSource(row: any): Source {
+    const tags = this.db.prepare(`
+      SELECT st.name
+      FROM source_tags st
+      JOIN source_tag_assignments sta ON sta.tag_id = st.id
+      WHERE sta.source_id = ?
+      ORDER BY st.name
+    `).all(row.id) as Array<{ name: string }>;
     return {
       id: row.id,
       workspaceId: row.workspace_id,
@@ -830,6 +1029,8 @@ export class SQLiteStore {
       mediaId: row.media_id ?? undefined,
       externalUri: row.external_uri ?? undefined,
       status: row.status,
+      kind: row.source_type === "media" ? "media" : "document",
+      tags: tags.map((tag) => tag.name),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };

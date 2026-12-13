@@ -22,6 +22,8 @@ export interface Source {
   mediaId?: string;
   externalUri?: string;
   status: SourceStatus;
+  kind?: "media" | "document";
+  tags?: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -53,6 +55,10 @@ export interface SearchResult {
   endSeconds?: number;
   excerpt: string;
   rank: number;
+  id?: string;
+  kind?: "transcript" | "output";
+  text?: string;
+  timestampUrl?: string;
 }
 
 export interface Media {

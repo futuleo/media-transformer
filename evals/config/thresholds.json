@@ -1,6 +1,11 @@
 {
-  "version": "1.0.0",
+  "version": "2.0.0",
   "minimumTestPassRate": 1,
+  "exactMatchRate": 1,
+  "semanticMatchRate": 1,
+  "structuredMatchRate": 1,
+  "formatMatchRate": 1,
+  "endToEndPassRate": 1,
   "validJsonRate": 1,
   "evidenceCoverageRate": 1,
   "unsupportedClaimRateMaximum": 0,

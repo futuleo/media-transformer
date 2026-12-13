@@ -10,4 +10,5 @@ coverage/
 data/
 models/*.bin
 evals/results/
+models/*.bin
 

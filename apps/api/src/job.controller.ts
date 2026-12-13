@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -8,6 +9,7 @@ import {
   Post,
   Sse,
   MessageEvent,
+  Query,
 } from "@nestjs/common";
 import { map, takeWhile, timer } from "rxjs";
 import type {
@@ -27,41 +29,66 @@ export class JobController {
   }
 
   @Get()
-  list() {
-    return this.jobs.list();
+  list(@Query("workspaceId") workspaceId?: string) {
+    return this.jobs.list(workspaceId);
   }
 
   @Get(":id")
-  get(@Param("id") id: string): JobDetailDto {
-    return this.jobs.get(id);
+  get(
+    @Param("id") id: string,
+    @Query("workspaceId") workspaceId?: string,
+  ): JobDetailDto {
+    if (!workspaceId) throw new BadRequestException("workspaceId is required");
+    return this.jobs.get(id, workspaceId);
   }
 
   @Get(":id/progress")
-  progress(@Param("id") id: string): JobProgressDto {
-    return this.jobs.progress(id);
+  progress(
+    @Param("id") id: string,
+    @Query("workspaceId") workspaceId?: string,
+  ): JobProgressDto {
+    if (!workspaceId) throw new BadRequestException("workspaceId is required");
+    return this.jobs.progress(id, workspaceId);
   }
 
   @Post(":id/cancel")
   @HttpCode(HttpStatus.OK)
-  cancel(@Param("id") id: string, @Body() dto: CancelJobDto = {}) {
-    return this.jobs.cancel(id, dto.reason);
+  cancel(
+    @Param("id") id: string,
+    @Body() dto: CancelJobDto = {},
+    @Query("workspaceId") workspaceId?: string,
+  ) {
+    if (!workspaceId) throw new BadRequestException("workspaceId is required");
+    return this.jobs.cancel(id, dto.reason, workspaceId);
   }
 
   @Post(":id/retry")
-  retry(@Param("id") id: string) {
-    return this.jobs.retry(id);
+  retry(
+    @Param("id") id: string,
+    @Query("workspaceId") workspaceId?: string,
+  ) {
+    if (!workspaceId) throw new BadRequestException("workspaceId is required");
+    return this.jobs.retry(id, workspaceId);
   }
 
   @Get(":id/artifact")
-  artifact(@Param("id") id: string) {
-    return this.jobs.artifact(id);
+  artifact(
+    @Param("id") id: string,
+    @Query("workspaceId") workspaceId?: string,
+  ) {
+    if (!workspaceId) throw new BadRequestException("workspaceId is required");
+    return this.jobs.artifact(id, workspaceId);
   }
 
   @Sse(":id/events")
-  events(@Param("id") id: string) {
+  events(
+    @Param("id") id: string,
+    @Query("workspaceId") workspaceId?: string,
+  ) {
+    if (!workspaceId) throw new BadRequestException("workspaceId is required");
     return timer(0, 500).pipe(
       map(() => {
-        const detail = this.jobs.progress(id);
+        const detail = this.jobs.progress(id, workspaceId);
         return {
           id: detail.id,
           type: "progress",
