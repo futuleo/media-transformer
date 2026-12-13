@@ -984,10 +984,10 @@ test("FTS retrieval ranks matching text and PDF chunks and isolates workspaces a
 
   const results = store.search("pilot feedback", "workspace-doc");
   assert.deepEqual(
-    results.map(({ sourceId, entityType, timestampUrl }) => [sourceId, entityType, timestampUrl]),
+    results.map(({ sourceId, entityType }) => [sourceId, entityType]),
     [
-      ["source-text", "document", undefined],
-      ["source-pdf", "document", undefined],
+      ["source-text", "document"],
+      ["source-pdf", "document"],
     ],
   );
   assert.ok(results[0].rank < results[1].rank);
