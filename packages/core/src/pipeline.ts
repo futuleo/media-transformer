@@ -8,6 +8,13 @@ import type {
   Transcriber,
 } from "./types.js";
 import { SQLiteStore } from "./storage.js";
+import {
+  createPromptPlan,
+  createPromptTemplate,
+  evidenceCatalogFor,
+  parseAndValidatePromptOutput,
+  PromptOutputValidationError,
+} from "./prompts.js";
 
 export const OUTPUT_FORMATS: OutputFormat[] = [
   "summary",
@@ -29,22 +36,8 @@ export function formatPrompt(
   outputFormat: OutputFormat,
   transcriptChunks: string[],
 ): string {
-  const instructions: Record<OutputFormat, string> = {
-    summary: "Create an executive summary with decisions, open questions, and timeline.",
-    presentation: "Create a concise presentation with title, sections, slides, and speaker notes.",
-    checklist: "Create an ordered checklist with prerequisites, steps, verification, and mistakes.",
-    training: "Create a training guide with objectives, lessons, exercises, and quiz.",
-    research: "Create a research report with claims, evidence, confidence, and contradictions.",
-  };
-
-  return [
-    "Process transcript evidence only. Do not invent facts.",
-    "Return JSON only. Use {\"sections\":[{\"title\":\"\",\"content\":\"\",\"evidence_ids\":[]}]}.",
-    `Goal: ${goal}`,
-    `Output instruction: ${instructions[outputFormat]}`,
-    "Transcript chunks:",
-    ...transcriptChunks,
-  ].join("\n");
+  const plan = createPromptPlan(goal, outputFormat);
+  return createPromptTemplate(outputFormat).render(plan, transcriptChunks);
 }
 
 export async function runMediaJob(
@@ -80,6 +73,32 @@ export async function runMediaJob(
   store.updateJob(jobId, { progress: 0.1, stages });
   const segments = await transcriber.transcribe(media.path, media.id, options?.signal);
   throwIfCancelled();
+  for (const segment of segments) {
+    if (
+      !Number.isFinite(segment.startSeconds)
+      || !Number.isFinite(segment.endSeconds)
+      || segment.startSeconds < 0
+      || segment.endSeconds < segment.startSeconds
+      || typeof segment.text !== "string"
+      || !segment.text.trim()
+      || (media.durationSeconds !== undefined
+        && (!Number.isFinite(media.durationSeconds)
+          || segment.endSeconds > media.durationSeconds))
+    ) {
+      const message = `Transcript segment ${segment.id} is empty or has an invalid, non-finite, or out-of-duration range`;
+      stages = {
+        ...stages,
+        transcribe: { status: "failed", error: message },
+      };
+      store.updateJob(jobId, {
+        status: "failed",
+        progress: 0.1,
+        error: message,
+        stages,
+      });
+      throw new PromptOutputValidationError(message);
+    }
+  }
   store.replaceSegments(
     segments.map((segment, index) => ({
       ...segment,
@@ -104,49 +123,47 @@ export async function runMediaJob(
   }));
   store.replaceEvidence(evidence, jobId);
 
-  const chunks = segments.map((segment, index) =>
-    `[ev:${jobId}:${String(index + 1).padStart(5, "0")}] ${segment.startSeconds.toFixed(1)}-` +
-    `${segment.endSeconds.toFixed(1)}s: ${segment.text}`,
-  );
-
   stages = {
     ...stages,
     analyze: { status: "running" },
   };
   store.updateJob(jobId, { progress: 0.55, stages });
-  const response = await provider.complete(
-    formatPrompt(job.goal, job.outputFormat, chunks),
-    options?.signal,
-  );
-  throwIfCancelled();
-
   let contentJson: Record<string, unknown>;
   try {
-    contentJson = JSON.parse(response) as Record<string, unknown>;
-  } catch {
-    throw new Error("Provider returned invalid artifact JSON");
-  }
-  const sections = contentJson.sections;
-  if (
-    !Array.isArray(sections) ||
-    !sections.every((section) =>
-      section &&
-      typeof section === "object" &&
-      typeof (section as Record<string, unknown>).title === "string" &&
-      typeof (section as Record<string, unknown>).content === "string" &&
-      Array.isArray((section as Record<string, unknown>).evidence_ids),
-    )
-  ) {
-    throw new Error("Provider returned an invalid artifact schema");
-  }
-  const validEvidenceIds = new Set(evidence.map((item) => item.id));
-  for (const section of sections as Array<Record<string, unknown>>) {
-    const evidenceIds = section.evidence_ids as unknown[];
-    if (!evidenceIds.every((evidenceId) =>
-      typeof evidenceId === "string" && validEvidenceIds.has(evidenceId),
-    )) {
-      throw new Error("Provider returned unknown evidence references");
+    const plan = createPromptPlan(job.goal, job.outputFormat);
+    const prompt = createPromptTemplate(job.outputFormat).render(
+      plan,
+      evidenceCatalogFor(evidence),
+    );
+    const response = await provider.complete(prompt, options?.signal);
+    throwIfCancelled();
+    contentJson = parseAndValidatePromptOutput(
+      response,
+      job.outputFormat,
+      evidence,
+      media.durationSeconds,
+    );
+  } catch (error) {
+    throwIfCancelled();
+    const message = error instanceof PromptOutputValidationError
+      ? `invalid artifact schema: ${error.message}`
+      : error instanceof Error
+        ? error.message
+        : "Provider analysis failed";
+    stages = {
+      ...stages,
+      analyze: { status: "failed", error: message },
+    };
+    store.updateJob(jobId, {
+      status: "failed",
+      progress: 0.55,
+      error: message,
+      stages,
+    });
+    if (error instanceof PromptOutputValidationError) {
+      throw new PromptOutputValidationError(message);
     }
+    throw error;
   }
 
   stages = {

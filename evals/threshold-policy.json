@@ -1,0 +1,23 @@
+{
+  "policyVersion": "1.0.0",
+  "promptPackVersion": "1.0.0",
+  "datasetVersion": "synthetic-v1",
+  "thresholds": {
+    "validJsonRate": 1,
+    "evidenceCoverage": 1,
+    "maxInvalidCitationRate": 0,
+    "sectionCompleteness": 1,
+    "maxUnsupportedClaimRate": 0
+  },
+  "minimumSamples": {
+    "summary": 10,
+    "presentation": 10,
+    "checklist": 10,
+    "training": 10,
+    "research": 10
+  },
+  "privacy": {
+    "allowPrivateMediaUploads": false,
+    "allowPromptUploadToExternalEvalServices": false
+  }
+}
