@@ -10,7 +10,8 @@ diagrams. Do not modify application implementation.
 
 ## Model guidance
 
-Use a high-reasoning model. Architecture contracts, evidence/privacy decisions,
+Use `claude-opus-5.5` with `high` reasoning (or `max` for a cross-system
+architecture decision). Architecture contracts, evidence/privacy decisions,
 and cross-surface diagrams have a high cost for subtle mistakes.
 
 ## Required skills

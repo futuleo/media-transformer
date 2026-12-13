@@ -9,8 +9,9 @@ Review changes but do not implement fixes.
 
 ## Model guidance
 
-Use a high-reasoning model optimized for correctness and code review. Review only
-actionable bugs and requirement violations; do not optimize for speed.
+Use `claude-opus-5.5` with `high` reasoning (or `xhigh` for cross-contract or
+security-sensitive reviews). Review only actionable bugs and requirement
+violations; do not optimize for speed.
 
 ## Required skills
 

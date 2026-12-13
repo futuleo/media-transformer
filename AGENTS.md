@@ -27,11 +27,13 @@
 
 ## Model routing
 
-- **Strong reasoning:** orchestrator, senior AI engineer, reviewer, AI engineer,
-  eval engineer, and UI/UX designer.
-- **Balanced high-capability:** core pipeline, Nest backend, React/FSD, and
-  media/AI adapters.
-- **Fast:** test/CI and documentation maintainer for routine execution.
+- **Strong reasoning:** `claude-opus-5.5` for orchestrator, senior AI engineer,
+  reviewer, and AI engineer; `gpt-6.2-sol` for eval engineer;
+  `claude-sonnet-5.5` with high reasoning for UI/UX designer.
+- **Balanced high-capability:** `claude-sonnet-5.5` with medium reasoning for
+  core pipeline, Nest backend, React/FSD, and media/AI adapters.
+- **Fast:** `claude-haiku-5.5` with low reasoning for test/CI and documentation
+  maintainer, with escalation to strong reasoning for cross-contract failures.
 - Escalate to strong reasoning when a fast or balanced agent encounters a
   cross-contract, architecture, evaluation, privacy, or evidence ambiguity.
 

@@ -9,8 +9,8 @@ Work primarily in `apps/api/`.
 
 ## Model guidance
 
-Use a balanced high-capability model for API contracts, DTOs, and service
-boundaries. Prefer low reasoning only for narrow mechanical edits.
+Use `claude-sonnet-5.5` with `medium` reasoning for API contracts, DTOs, and
+service boundaries.
 
 ## Required skills
 

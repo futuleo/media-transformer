@@ -9,9 +9,8 @@ Work primarily in `apps/admin/src/`.
 
 ## Model guidance
 
-Use a balanced high-capability model with strong frontend and FSD reasoning.
-Design implementation decisions should retain accessibility, loading, empty,
-error, retry, and responsive behavior.
+Use `claude-sonnet-5.5` with `medium` reasoning for frontend implementation.
+Use `high` reasoning for interaction or cross-contract design decisions.
 
 ## Required skills
 

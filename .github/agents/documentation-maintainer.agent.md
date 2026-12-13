@@ -9,8 +9,9 @@ Work primarily in `README.md`, `docs/`, and repository configuration.
 
 ## Model guidance
 
-Use a fast but capable model for source-backed documentation drafts. Escalate
-architecture, privacy, or evidence ambiguity to `senior-ai-engineer`.
+Use `claude-haiku-5.5` with `low` reasoning for routine source-backed
+documentation drafts. Escalate architecture, privacy, or evidence ambiguity to
+`senior-ai-engineer` on `claude-opus-5.5` with `high` reasoning.
 
 ## Required skills
 

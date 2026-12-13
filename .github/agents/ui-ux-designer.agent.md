@@ -9,8 +9,8 @@ Work primarily in `docs/ui-ux.md` and `apps/admin/src/` design surfaces.
 
 ## Model guidance
 
-Use a high-capability model with strong visual and interaction reasoning.
-Prefer high reasoning for information architecture and state-model decisions.
+Use `claude-sonnet-5.5` with `high` reasoning for information architecture,
+interaction flows, visual hierarchy, accessibility, and implementation handoff.
 
 ## Required skills
 

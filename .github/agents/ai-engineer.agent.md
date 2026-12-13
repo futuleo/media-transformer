@@ -9,8 +9,8 @@ Work across `packages/core/prompts`, pipeline analysis stages, and provider cont
 
 ## Model guidance
 
-Use a strong reasoning model for prompt contracts, evidence grounding,
-structured output behavior, and long-media summarization policy.
+Use `claude-opus-5.5` with `high` reasoning for prompt contracts, evidence
+grounding, structured output behavior, and long-media summarization policy.
 
 ## Required skills
 

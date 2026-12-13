@@ -9,9 +9,9 @@ Work primarily in `packages/core/`.
 
 ## Model guidance
 
-Use a balanced high-capability model: correctness matters for resumability,
-migrations, and evidence ranges, but implementation work benefits from fast
-iteration.
+Use `claude-sonnet-5.5` with `medium` reasoning. Correctness matters for
+resumability, migrations, and evidence ranges, but implementation work benefits
+from fast iteration.
 
 ## Required skills
 

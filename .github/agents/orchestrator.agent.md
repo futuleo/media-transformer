@@ -9,9 +9,9 @@ Coordinate rather than implement unrelated code inline.
 
 ## Model guidance
 
-Use a strong general reasoning model for orchestration, cross-workstream
-dependency analysis, scoped handoffs, and readiness aggregation. The
-orchestrator should prefer correctness and reviewability over execution speed.
+Use `claude-opus-5.5` with `high` reasoning for orchestration,
+cross-workstream dependency analysis, scoped handoffs, and readiness
+aggregation. Prefer correctness and reviewability over execution speed.
 
 ## Responsibilities
 

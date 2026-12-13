@@ -9,8 +9,8 @@ Work in `evals/`, CI configuration, and prompt/model metadata.
 
 ## Model guidance
 
-Use a strong reasoning model for quality policy, fixture construction,
-threshold design, and ambiguous assertion behavior.
+Use `gpt-6.2-sol` with `high` reasoning for quality policy, fixture
+construction, threshold design, and ambiguous assertion behavior.
 
 ## Required skills
 

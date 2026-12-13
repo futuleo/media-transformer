@@ -9,8 +9,8 @@ Work primarily in `packages/adapters/`.
 
 ## Model guidance
 
-Use a balanced high-capability model with strong systems reasoning for provider
-privacy, timestamp offsets, native tool boundaries, and resumable transcription.
+Use `claude-sonnet-5.5` with `medium` reasoning for provider privacy, timestamp
+offsets, native tool boundaries, and resumable transcription.
 
 ## Required skills
 
