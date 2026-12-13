@@ -10,7 +10,8 @@ import type {
   SectionSummary,
   Transcriber,
 } from "./types.js";
-import { SQLiteStore } from "./storage.js";
+import { unlinkSync } from "node:fs";
+import { MediaCleanupError, SQLiteStore } from "./storage.js";
 import {
   createPromptPlan,
   createPromptTemplate,
@@ -381,7 +382,7 @@ export async function runMediaJob(
   jobId: string,
   transcriber: Transcriber,
   provider: ChatProvider,
-  options?: { signal?: AbortSignal },
+  options?: { signal?: AbortSignal; deleteSourceOnComplete?: boolean },
 ): Promise<OutputArtifact> {
   const job = store.getJob(jobId);
   if (!job) throw new Error(`Unknown job: ${jobId}`);
@@ -699,6 +700,22 @@ export async function runMediaJob(
   if (!completed) {
     throwIfCancelled();
     throw new Error(`Job could not be completed: ${jobId}`);
+  }
+  if (options?.deleteSourceOnComplete !== false) {
+    try {
+      store.releaseMediaSource(media.id, (path) => unlinkSync(path));
+    } catch (error) {
+      // The job already succeeded; report a sanitized cleanup failure without fs paths.
+      store.updateJob(jobId, {
+        stages: {
+          ...finalStages,
+          cleanup: {
+            status: "failed",
+            code: error instanceof MediaCleanupError ? error.code : "MEDIA_CLEANUP_FAILED",
+          },
+        },
+      });
+    }
   }
   return completed;
 }

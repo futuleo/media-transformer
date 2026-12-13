@@ -308,4 +308,11 @@ export const CORE_MIGRATIONS: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_document_chunks_source ON document_chunks(source_id);
     `,
   },
+  {
+    version: 8,
+    name: "media_retention_lifecycle",
+    sql: `
+      CREATE INDEX IF NOT EXISTS idx_media_file_status ON media(workspace_id, file_status);
+    `,
+  },
 ];
