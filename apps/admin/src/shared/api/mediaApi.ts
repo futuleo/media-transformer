@@ -97,8 +97,10 @@ export const mediaApi = {
       `/jobs/${id}${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ""}`,
     ),
   createJob: (body: {
+    mediaId?: string;
     workspaceId?: string;
-    sourceIds: string[];
+    sourceId?: string;
+    sourceIds?: string[];
     goal: string;
     outputFormat: string;
     provider: string;

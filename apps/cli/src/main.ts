@@ -51,6 +51,7 @@ program
     const jobId = randomUUID();
     const job: Job = {
       id: jobId,
+      sourceIds: [],
       mediaId,
       status: "queued",
       goal: options.goal,

@@ -4,11 +4,15 @@ import type {
   ChunkSummary,
   Evidence,
   Job,
+  Media,
   NormalizedChunk,
+  NormalizedDocument,
   OutputArtifact,
   OutputFormat,
   SectionSummary,
+  Source,
   Transcriber,
+  TranscriptSegment,
 } from "./types.js";
 import { unlinkSync } from "node:fs";
 import { MediaCleanupError, SQLiteStore } from "./storage.js";
@@ -511,10 +515,134 @@ export function parseTypedOutput(
   return parsed as Record<string, unknown>;
 }
 
+const DOCUMENT_SOURCE_TYPES = new Set<string>(["text", "pdf", "document"]);
+
+/** Text/PDF/document sources are read from extracted chunks instead of transcribed. */
+export function isDocumentSource(source: Pick<Source, "sourceType">): boolean {
+  return DOCUMENT_SOURCE_TYPES.has(source.sourceType);
+}
+
+interface MediaTarget {
+  media: Media;
+  sourceId?: string;
+}
+
+interface JobTargets {
+  media: MediaTarget[];
+  documents: Source[];
+}
+
+/** Splits the selected sources into transcribable media and extracted-text documents. */
+function resolveJobTargets(store: SQLiteStore, job: Job, primaryMedia: Media): JobTargets {
+  const ids = [
+    ...new Set(job.sourceIds?.length ? job.sourceIds : job.sourceId ? [job.sourceId] : []),
+  ];
+  if (!job.workspaceId || ids.length === 0) {
+    return {
+      media: [
+        { media: primaryMedia, sourceId: job.workspaceId ? primaryMedia.sourceId : undefined },
+      ],
+      documents: [],
+    };
+  }
+  const sources = ids.map((id) => {
+    const source = store.getSource(id);
+    if (!source) throw new Error(`Unknown source: ${id}`);
+    if (source.workspaceId !== job.workspaceId) {
+      throw new Error("Source belongs to another workspace");
+    }
+    return source;
+  });
+  if (sources.length === 1 && !isDocumentSource(sources[0])) {
+    return { media: [{ media: primaryMedia, sourceId: sources[0].id }], documents: [] };
+  }
+  const targets: JobTargets = { media: [], documents: [] };
+  for (const source of sources) {
+    if (isDocumentSource(source)) {
+      targets.documents.push(source);
+      continue;
+    }
+    const media = source.mediaId ? store.getMedia(source.mediaId) : undefined;
+    if (!media) throw new Error(`Source has no media: ${source.id}`);
+    targets.media.push({ media, sourceId: source.id });
+  }
+  return targets;
+}
+
+interface ContextUnit {
+  documentId: string;
+  sourceId: string;
+  chunks: NormalizedChunk[];
+}
+
+/** Maps a document source's extracted chunks into the normalized, searchable chunk index. */
+function normalizeDocumentSource(
+  store: SQLiteStore,
+  workspaceId: string,
+  source: Source,
+  media: Media | undefined,
+): ContextUnit {
+  const raw = store.listSourceChunks(source.id).filter((chunk) => chunk.text.trim());
+  if (raw.length === 0) throw new Error(`Source has no extracted text: ${source.id}`);
+  const documentId = `document:${source.id}`;
+  const now = new Date().toISOString();
+  const chunks: NormalizedChunk[] = raw.map((chunk, index) => ({
+    id: `chunk:${documentId}:${String(index + 1).padStart(6, "0")}`,
+    workspaceId,
+    sourceId: source.id,
+    documentId,
+    chunkIndex: index,
+    content: chunk.text,
+    contentHash: sha256Text(chunk.text),
+    offsetStart: chunk.startOffset,
+    offsetEnd: Math.max(chunk.endOffset, chunk.startOffset + chunk.text.length),
+    pageStart: chunk.pageStart,
+    pageEnd: chunk.pageEnd,
+    createdAt: now,
+  }));
+  const charLength = Math.max(...chunks.map((chunk) => chunk.offsetEnd));
+  const pages = chunks
+    .flatMap((chunk) => [chunk.pageStart, chunk.pageEnd])
+    .filter((p) => p !== undefined) as number[];
+  const pageCount = pages.length ? Math.max(...pages) : undefined;
+  const existing = store.getNormalizedDocument(documentId);
+  if (existing && (existing.workspaceId !== workspaceId || existing.sourceId !== source.id)) {
+    throw new Error("Normalized document belongs to another workspace or source");
+  }
+  if (!existing) {
+    store.createNormalizedDocument({
+      id: documentId,
+      workspaceId,
+      sourceId: source.id,
+      name: source.name,
+      sourceType: source.sourceType as NormalizedDocument["sourceType"],
+      sha256: media?.sha256 ?? sha256Text(chunks.map((chunk) => chunk.content).join("\n")),
+      path: media?.path,
+      mimeType: media?.contentType,
+      charLength,
+      pageCount,
+      status: "completed",
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+  const stored = store.listNormalizedChunks(documentId);
+  const unchanged =
+    stored.length === chunks.length &&
+    stored.every((chunk, index) => chunk.id === chunks[index].id) &&
+    transcriptChunksHash(stored) === transcriptChunksHash(chunks);
+  if (!unchanged) {
+    store.updateNormalizedDocument(documentId, { status: "completed", charLength, pageCount });
+    store.replaceNormalizedChunks(chunks);
+    invalidateSummaries(store, documentId, workspaceId, now);
+  }
+  return { documentId, sourceId: source.id, chunks };
+}
+
 export async function runMediaJob(
   store: SQLiteStore,
   jobId: string,
-  transcriber: Transcriber,
+  transcriberOrFactory: Transcriber | ((mediaId: string) => Transcriber),
   provider: ChatProvider,
   options?: {
     signal?: AbortSignal;
@@ -524,8 +652,8 @@ export async function runMediaJob(
 ): Promise<OutputArtifact> {
   const job = store.getJob(jobId);
   if (!job) throw new Error(`Unknown job: ${jobId}`);
-  const media = store.getMedia(job.mediaId);
-  if (!media) throw new Error(`Unknown media: ${job.mediaId}`);
+  const primaryMedia = store.getMedia(job.mediaId);
+  if (!primaryMedia) throw new Error(`Unknown media: ${job.mediaId}`);
   if (!OUTPUT_FORMATS.includes(job.outputFormat)) {
     throw new Error(`Unsupported output format: ${job.outputFormat}`);
   }
@@ -541,150 +669,210 @@ export async function runMediaJob(
     throw new Error(`Job is not queued: ${jobId}`);
   }
 
+  const targets = resolveJobTargets(store, job, primaryMedia);
+  const mediaTargets = targets.media;
+  const documentTargets = targets.documents;
+  const singleMedia = mediaTargets.length === 1 && documentTargets.length === 0;
+  const transcriberFor = (mediaId: string): Transcriber =>
+    typeof transcriberOrFactory === "function"
+      ? transcriberOrFactory(mediaId)
+      : transcriberOrFactory;
+
   let stages: Job["stages"] = {
     ingest: { status: "completed" },
     transcribe: { status: "running" },
   };
   store.updateJob(jobId, { progress: 0.1, stages });
-  const transcribedSegments = await transcriber.transcribe(media.path, media.id, {
-    chunkSeconds: 300,
-    overlapSeconds: 2,
-    chunkStore: store,
-    signal: options?.signal,
-  });
-  const segments = deduplicateTranscriptSegments(transcribedSegments);
-  throwIfCancelled();
-  for (const segment of segments) {
-    if (
-      !Number.isFinite(segment.startSeconds) ||
-      !Number.isFinite(segment.endSeconds) ||
-      segment.startSeconds < 0 ||
-      segment.endSeconds < segment.startSeconds ||
-      typeof segment.text !== "string" ||
-      !segment.text.trim() ||
-      (media.durationSeconds !== undefined &&
-        (!Number.isFinite(media.durationSeconds) || segment.endSeconds > media.durationSeconds))
-    ) {
-      const message = `Transcript segment ${segment.id} is empty or has an invalid, non-finite, or out-of-duration range`;
-      stages = {
-        ...stages,
-        transcribe: { status: "failed", error: message },
-      };
-      store.updateJob(jobId, {
-        status: "failed",
-        progress: 0.1,
-        error: message,
-        stages,
-      });
-      throw new PromptOutputValidationError(message);
+  const transcribed: Array<MediaTarget & { segments: TranscriptSegment[] }> = [];
+  for (const target of mediaTargets) {
+    const media = target.media;
+    const transcribedSegments = await transcriberFor(media.id).transcribe(media.path, media.id, {
+      chunkSeconds: 300,
+      overlapSeconds: 2,
+      chunkStore: store,
+      signal: options?.signal,
+    });
+    const segments = deduplicateTranscriptSegments(transcribedSegments);
+    throwIfCancelled();
+    for (const segment of segments) {
+      if (
+        !Number.isFinite(segment.startSeconds) ||
+        !Number.isFinite(segment.endSeconds) ||
+        segment.startSeconds < 0 ||
+        segment.endSeconds < segment.startSeconds ||
+        typeof segment.text !== "string" ||
+        !segment.text.trim() ||
+        (media.durationSeconds !== undefined &&
+          (!Number.isFinite(media.durationSeconds) || segment.endSeconds > media.durationSeconds))
+      ) {
+        const message = `Transcript segment ${segment.id} is empty or has an invalid, non-finite, or out-of-duration range`;
+        stages = {
+          ...stages,
+          transcribe: { status: "failed", error: message },
+        };
+        store.updateJob(jobId, {
+          status: "failed",
+          progress: 0.1,
+          error: message,
+          stages,
+        });
+        throw new PromptOutputValidationError(message);
+      }
     }
+    transcribed.push({ ...target, segments });
   }
   store.replaceSegments(
-    segments.map((segment, index) => ({
-      ...segment,
-      id: `${jobId}:segment-${index + 1}`,
-      jobId,
-    })),
+    transcribed.flatMap((target) =>
+      target.segments.map((segment, index) => ({
+        ...segment,
+        id: singleMedia
+          ? `${jobId}:segment-${index + 1}`
+          : `${jobId}:${target.media.id}:segment-${index + 1}`,
+        jobId,
+      })),
+    ),
     jobId,
   );
+  const segments = transcribed.flatMap((target) => target.segments);
 
-  const documentId = `document:${media.id}`;
-  const workspaceSourceId = job.workspaceId ? (job.sourceId ?? media.sourceId) : undefined;
-  const { chunks: transcriptChunks, charLength } = buildTranscriptChunks(segments, {
-    workspaceId: job.workspaceId ?? "local",
-    sourceId: workspaceSourceId ?? media.sourceId ?? media.id,
-    documentId,
-  });
-  let persistSummaries = false;
-  if (job.workspaceId && workspaceSourceId) {
-    const source = store.getSource(workspaceSourceId);
-    if (!source) throw new Error(`Unknown source: ${workspaceSourceId}`);
-    if (source.workspaceId !== job.workspaceId) {
-      throw new Error("Source belongs to another workspace");
-    }
-    const now = new Date().toISOString();
-    const existingDocument = store.getNormalizedDocument(documentId);
-    if (existingDocument) {
-      if (
-        existingDocument.workspaceId !== job.workspaceId ||
-        existingDocument.sourceId !== workspaceSourceId
-      ) {
-        throw new Error("Normalized document belongs to another workspace or source");
-      }
-    } else {
-      store.createNormalizedDocument({
-        id: documentId,
-        workspaceId: job.workspaceId,
-        sourceId: workspaceSourceId,
-        name: media.originalName,
-        sourceType: "media",
-        sha256: media.sha256,
-        path: media.path,
-        mimeType: media.contentType,
-        durationSeconds: media.durationSeconds,
-        status: "processing",
-        createdAt: now,
-        updatedAt: now,
-      });
-    }
-    if (segments.length > 0) {
-      store.updateNormalizedDocument(documentId, {
-        status: "completed",
-        charLength,
-        durationSeconds: media.durationSeconds,
-      });
-    }
+  const units: ContextUnit[] = [];
+  const persistedUnits = new Set<string>();
+  for (const target of transcribed) {
+    const { media } = target;
+    const documentId = `document:${media.id}`;
+    const workspaceSourceId = job.workspaceId ? target.sourceId : undefined;
+    const { chunks: transcriptChunks, charLength } = buildTranscriptChunks(target.segments, {
+      workspaceId: job.workspaceId ?? "local",
+      sourceId: workspaceSourceId ?? media.sourceId ?? media.id,
+      documentId,
+    });
     if (transcriptChunks.length > 0) {
-      const chunksHash = transcriptChunksHash(transcriptChunks);
-      const storedChunks = store.listNormalizedChunks(documentId);
-      const unchanged =
-        storedChunks.length === transcriptChunks.length &&
-        storedChunks.every((chunk, index) => chunk.id === transcriptChunks[index].id) &&
-        transcriptChunksHash(storedChunks) === chunksHash;
-      if (!unchanged) {
-        store.replaceNormalizedChunks(transcriptChunks);
-        invalidateSummaries(store, documentId, job.workspaceId, now);
-        store.saveIngestStage({
-          id: `stage:${documentId}:normalize`,
-          documentId,
+      units.push({
+        documentId,
+        sourceId: transcriptChunks[0].sourceId,
+        chunks: transcriptChunks,
+      });
+    }
+    if (job.workspaceId && workspaceSourceId) {
+      const source = store.getSource(workspaceSourceId);
+      if (!source) throw new Error(`Unknown source: ${workspaceSourceId}`);
+      if (source.workspaceId !== job.workspaceId) {
+        throw new Error("Source belongs to another workspace");
+      }
+      const now = new Date().toISOString();
+      const existingDocument = store.getNormalizedDocument(documentId);
+      if (existingDocument) {
+        if (
+          existingDocument.workspaceId !== job.workspaceId ||
+          existingDocument.sourceId !== workspaceSourceId
+        ) {
+          throw new Error("Normalized document belongs to another workspace or source");
+        }
+      } else {
+        store.createNormalizedDocument({
+          id: documentId,
           workspaceId: job.workspaceId,
-          stageName: "normalize",
-          status: "completed",
-          inputHash: media.sha256,
-          outputHash: chunksHash,
-          provider: "local",
-          modelVersion: "1",
-          progress: 1,
-          retryable: false,
+          sourceId: workspaceSourceId,
+          name: media.originalName,
+          sourceType: "media",
+          sha256: media.sha256,
+          path: media.path,
+          mimeType: media.contentType,
+          durationSeconds: media.durationSeconds,
+          status: "processing",
           createdAt: now,
           updatedAt: now,
         });
       }
-      persistSummaries = true;
-    } else {
-      store.replaceNormalizedChunks([], documentId);
-      invalidateSummaries(store, documentId, job.workspaceId, now);
+      if (target.segments.length > 0) {
+        store.updateNormalizedDocument(documentId, {
+          status: "completed",
+          charLength,
+          durationSeconds: media.durationSeconds,
+        });
+      }
+      if (transcriptChunks.length > 0) {
+        const chunksHash = transcriptChunksHash(transcriptChunks);
+        const storedChunks = store.listNormalizedChunks(documentId);
+        const unchanged =
+          storedChunks.length === transcriptChunks.length &&
+          storedChunks.every((chunk, index) => chunk.id === transcriptChunks[index].id) &&
+          transcriptChunksHash(storedChunks) === chunksHash;
+        if (!unchanged) {
+          store.replaceNormalizedChunks(transcriptChunks);
+          invalidateSummaries(store, documentId, job.workspaceId, now);
+          store.saveIngestStage({
+            id: `stage:${documentId}:normalize`,
+            documentId,
+            workspaceId: job.workspaceId,
+            stageName: "normalize",
+            status: "completed",
+            inputHash: media.sha256,
+            outputHash: chunksHash,
+            provider: "local",
+            modelVersion: "1",
+            progress: 1,
+            retryable: false,
+            createdAt: now,
+            updatedAt: now,
+          });
+        }
+        persistedUnits.add(documentId);
+      } else {
+        store.replaceNormalizedChunks([], documentId);
+        invalidateSummaries(store, documentId, job.workspaceId, now);
+      }
     }
+  }
+  for (const source of documentTargets) {
+    if (!job.workspaceId) throw new Error("Document sources require a workspace");
+    const unit = normalizeDocumentSource(
+      store,
+      job.workspaceId,
+      source,
+      source.mediaId ? store.getMedia(source.mediaId) : undefined,
+    );
+    units.push(unit);
+    persistedUnits.add(unit.documentId);
   }
   stages = {
     ...stages,
     transcribe: { status: "completed", segments: segments.length },
   };
 
-  const evidence: Evidence[] = segments.map((segment, index) => ({
-    id: `ev:${jobId}:${String(index + 1).padStart(5, "0")}`,
-    mediaId: media.id,
-    jobId,
-    startSeconds: segment.startSeconds,
-    endSeconds: segment.endSeconds,
-    excerpt: segment.text,
-    confidence: 1,
-  }));
+  let evidenceCounter = 0;
+  const evidence: Evidence[] = transcribed.flatMap((target) =>
+    target.segments.map((segment) => ({
+      id: `ev:${jobId}:${String(++evidenceCounter).padStart(5, "0")}`,
+      mediaId: target.media.id,
+      jobId,
+      sourceId: target.sourceId ?? target.media.sourceId,
+      startSeconds: segment.startSeconds,
+      endSeconds: segment.endSeconds,
+      excerpt: segment.text,
+      confidence: 1,
+    })),
+  );
+  const mediaById = new Map(mediaTargets.map((target) => [target.media.id, target.media]));
   for (const item of evidence) {
-    validateEvidence(item, media.durationSeconds);
+    validateEvidence(item, mediaById.get(item.mediaId!)?.durationSeconds);
   }
-  store.replaceEvidence(evidence, jobId);
+  if (evidence.length > 0 || documentTargets.length === 0) store.replaceEvidence(evidence, jobId);
 
+  const documentUnits = units.filter((unit) =>
+    documentTargets.some((source) => source.id === unit.sourceId),
+  );
+  const documentChars = documentUnits.reduce(
+    (total, unit) => total + unit.chunks.reduce((sum, chunk) => sum + chunk.content.length, 0),
+    0,
+  );
+  const documentChunkCount = documentUnits.reduce((total, unit) => total + unit.chunks.length, 0);
+  const selectedSourceIds = [
+    ...new Set([
+      ...mediaTargets.flatMap((target) => (target.sourceId ? [target.sourceId] : [])),
+      ...documentTargets.map((source) => source.id),
+    ]),
+  ];
   const plan = createPromptPlan(job.goal, job.outputFormat);
   const template = createPromptTemplate(job.outputFormat);
   let decision: LongContextDecision;
@@ -692,12 +880,17 @@ export async function runMediaJob(
     const policy = options?.contextPolicy ?? resolveLongContextPolicy();
     decision = planLongContext(
       {
-        durationSeconds:
-          media.durationSeconds ??
-          segments.reduce((latest, segment) => Math.max(latest, segment.endSeconds), 0),
-        transcriptChars: segments.reduce((total, segment) => total + segment.text.length, 0),
-        evidenceCount: evidence.length,
-        catalogChars: evidenceCatalogFor(evidence).join("\n").length,
+        durationSeconds: transcribed.reduce(
+          (total, target) =>
+            total +
+            (target.media.durationSeconds ??
+              target.segments.reduce((latest, segment) => Math.max(latest, segment.endSeconds), 0)),
+          0,
+        ),
+        transcriptChars:
+          segments.reduce((total, segment) => total + segment.text.length, 0) + documentChars,
+        evidenceCount: evidence.length + documentChunkCount,
+        catalogChars: evidenceCatalogFor(evidence).join("\n").length + documentChars,
         templateChars: template.render(plan, []).length,
       },
       policy,
@@ -710,26 +903,32 @@ export async function runMediaJob(
   }
 
   let overview = "";
-  if (decision.mode === "hierarchical" && transcriptChunks.length > 0) {
-    const hierarchy = summarizeTranscriptChunks(
-      store,
-      transcriptChunks,
-      persistSummaries && job.workspaceId
-        ? {
-            documentId,
-            workspaceId: job.workspaceId,
-            sourceId: transcriptChunks[0].sourceId,
-          }
-        : undefined,
-    );
-    overview = createOverviewContext(hierarchy.sections, decision.overviewBudgetChars);
+  if (decision.mode === "hierarchical" && units.length > 0) {
+    const sections: SectionSummary[] = [];
+    let reused = true;
+    for (const unit of units) {
+      const hierarchy = summarizeTranscriptChunks(
+        store,
+        unit.chunks,
+        job.workspaceId && persistedUnits.has(unit.documentId)
+          ? {
+              documentId: unit.documentId,
+              workspaceId: job.workspaceId,
+              sourceId: unit.sourceId,
+            }
+          : undefined,
+      );
+      sections.push(...hierarchy.sections);
+      reused = reused && hierarchy.reused;
+    }
+    overview = createOverviewContext(sections, decision.overviewBudgetChars);
     stages = {
       ...stages,
       summarize: {
         status: "completed",
-        sections: hierarchy.sections.length,
-        reused: hierarchy.reused,
-        persisted: persistSummaries,
+        sections: sections.length,
+        reused,
+        persisted: persistedUnits.size > 0,
       },
     };
   } else {
@@ -737,7 +936,7 @@ export async function runMediaJob(
       ...stages,
       summarize: {
         status: "skipped",
-        reason: transcriptChunks.length === 0 ? "no-transcript" : "below-threshold",
+        reason: units.length === 0 ? "no-transcript" : "below-threshold",
       },
     };
   }
@@ -764,7 +963,7 @@ export async function runMediaJob(
   let contentJson: Record<string, unknown>;
   try {
     let promptEvidence: Evidence[];
-    if (job.ragMode) {
+    if (job.ragMode || documentTargets.length > 0) {
       if (!job.workspaceId) {
         throw new PipelineError("INVALID_OUTPUT_SCHEMA", "RAG mode requires a workspace");
       }
@@ -773,16 +972,32 @@ export async function runMediaJob(
         retrieve: { status: "running" },
       };
       store.updateJob(jobId, { progress: 0.45, stages });
-      const retrieval = store.searchChunks(
-        job.workspaceId,
-        job.goal,
-        job.ragTopK ?? 8,
-        job.sourceId,
-      );
+      const topK = job.ragTopK ?? 8;
+      const scope = selectedSourceIds.length > 0 ? selectedSourceIds : job.sourceId;
+      let retrieval = store.searchChunks(job.workspaceId, job.goal, topK, scope);
+      if (selectedSourceIds.length > 1 || !job.ragMode) {
+        // Make sure every selected source contributes context, even without a keyword hit.
+        const covered = new Set(retrieval.map((result) => result.chunk.sourceId));
+        const seen = new Set(retrieval.map((result) => result.chunk.id));
+        if (retrieval.length > 0 || !job.ragMode) {
+          const fill: typeof retrieval = [];
+          for (const unit of units) {
+            if (covered.has(unit.sourceId)) continue;
+            for (const chunk of unit.chunks.slice(0, 2)) {
+              if (seen.has(chunk.id)) continue;
+              fill.push({ chunk, rank: 0, excerpt: chunk.content.slice(0, 500) });
+            }
+          }
+          retrieval = [...retrieval, ...fill];
+        }
+      }
       const ranked: Evidence[] = retrieval.map((result) => ({
         id: "",
         jobId,
         sourceId: result.chunk.sourceId,
+        mediaId:
+          mediaTargets.find((target) => target.sourceId === result.chunk.sourceId)?.media.id ??
+          documentTargets.find((source) => source.id === result.chunk.sourceId)?.mediaId,
         documentId: result.chunk.documentId,
         chunkId: result.chunk.id,
         evidenceKind: "text",
@@ -811,6 +1026,7 @@ export async function runMediaJob(
         retrieve: {
           status: "completed",
           chunks: promptEvidence.length,
+          sources: selectedSourceIds.length,
           droppedForBudget: ranked.length - promptEvidence.length,
         },
       };
@@ -835,7 +1051,7 @@ export async function runMediaJob(
       response,
       job.outputFormat,
       promptEvidence,
-      media.durationSeconds,
+      singleMedia ? primaryMedia.durationSeconds : undefined,
     );
   } catch (error) {
     throwIfCancelled();
@@ -882,19 +1098,21 @@ export async function runMediaJob(
     throw new Error(`Job could not be completed: ${jobId}`);
   }
   if (options?.deleteSourceOnComplete !== false) {
-    try {
-      store.releaseMediaSource(media.id, (path) => unlinkSync(path));
-    } catch (error) {
-      // The job already succeeded; report a sanitized cleanup failure without fs paths.
-      store.updateJob(jobId, {
-        stages: {
-          ...finalStages,
-          cleanup: {
-            status: "failed",
-            code: error instanceof MediaCleanupError ? error.code : "MEDIA_CLEANUP_FAILED",
+    for (const target of mediaTargets) {
+      try {
+        store.releaseMediaSource(target.media.id, (path) => unlinkSync(path));
+      } catch (error) {
+        // The job already succeeded; report a sanitized cleanup failure without fs paths.
+        store.updateJob(jobId, {
+          stages: {
+            ...finalStages,
+            cleanup: {
+              status: "failed",
+              code: error instanceof MediaCleanupError ? error.code : "MEDIA_CLEANUP_FAILED",
+            },
           },
-        },
-      });
+        });
+      }
     }
   }
   return completed;

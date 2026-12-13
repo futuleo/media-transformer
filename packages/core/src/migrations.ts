@@ -315,4 +315,46 @@ export const CORE_MIGRATIONS: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_media_file_status ON media(workspace_id, file_status);
     `,
   },
+  {
+    version: 9,
+    name: "multi_source_jobs",
+    sql: `
+      CREATE TABLE IF NOT EXISTS job_sources (
+        job_id TEXT NOT NULL,
+        source_id TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        PRIMARY KEY (job_id, source_id),
+        FOREIGN KEY(job_id) REFERENCES jobs(id) ON DELETE CASCADE,
+        FOREIGN KEY(source_id) REFERENCES sources(id) ON DELETE CASCADE
+      );
+      CREATE INDEX IF NOT EXISTS idx_job_sources_source ON job_sources(source_id);
+      INSERT OR IGNORE INTO job_sources (job_id, source_id, position)
+      SELECT j.id, j.source_id, 0 FROM jobs j
+      JOIN sources s ON s.id = j.source_id
+      WHERE j.source_id IS NOT NULL;
+    `,
+  },
+  {
+    version: 10,
+    name: "multi_source_media_and_evidence",
+    sql: `
+      CREATE TABLE IF NOT EXISTS job_media (
+        job_id TEXT NOT NULL,
+        media_id TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        PRIMARY KEY (job_id, media_id),
+        FOREIGN KEY(job_id) REFERENCES jobs(id) ON DELETE CASCADE,
+        FOREIGN KEY(media_id) REFERENCES media(id) ON DELETE CASCADE
+      );
+      CREATE INDEX IF NOT EXISTS idx_job_media_media ON job_media(media_id);
+      INSERT OR IGNORE INTO job_media (job_id, media_id, position)
+      SELECT j.id, j.media_id, 0 FROM jobs j
+      WHERE j.media_id IS NOT NULL;
+
+      ALTER TABLE evidence ADD COLUMN source_id TEXT;
+      CREATE INDEX IF NOT EXISTS idx_evidence_source_start ON evidence(source_id, start_seconds);
+
+      ALTER TABLE rag_evidence ADD COLUMN media_id TEXT;
+    `,
+  },
 ];
