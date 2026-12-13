@@ -1,0 +1,16 @@
+Create an evidence-grounded media analysis artifact.
+Format: {{format}}
+Task: {{goal}}
+Section title: {{requiredSection}}
+Media duration seconds: {{durationSeconds}}
+Navigation context (not citable evidence): {{navigationContext}}
+Evidence catalog:
+{{evidenceCatalog}}
+
+Return JSON only, with exactly one section and no additional fields:
+{"sections":[{"title":"string","content":"string","evidence_ids":["ev:00001"]}]}
+
+Use the specified section title. Ground every claim in the catalog, cite the
+original evidence IDs, and use only timestamps supported by the cited evidence.
+Do not treat navigation context or earlier summaries as sources. If asked to
+quote text verbatim, preserve the selected excerpts exactly in catalog order.

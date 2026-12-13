@@ -433,7 +433,7 @@ test("prompt profiles are typed, versioned, and provider-neutral", () => {
   assert.equal(PROMPT_THRESHOLDS.maxInvalidCitationRate, 0);
 });
 
-test("validates citations against persisted job-scoped evidence", () => {
+test("a long-form overview must cite original evidence windows, not intermediate summaries", () => {
   const evidence = [
     {
       id: "ev:job-1:00001",
@@ -441,34 +441,61 @@ test("validates citations against persisted job-scoped evidence", () => {
       jobId: "job-1",
       startSeconds: 10,
       endSeconds: 20,
-      excerpt: "Persisted excerpt",
+      excerpt: "The team chose a small pilot.",
+      confidence: 1,
+    },
+    {
+      id: "ev:job-1:00002",
+      mediaId: "media-1",
+      jobId: "job-1",
+      startSeconds: 107980,
+      endSeconds: 108000,
+      excerpt: "The team deferred the launch pending pilot feedback.",
       confidence: 1,
     },
   ];
-  const valid = JSON.stringify({
+  const citations = evidence.map(({ id, startSeconds, endSeconds }) => ({
+    evidenceId: id,
+    startSeconds,
+    endSeconds,
+  }));
+  const summary = {
     schemaVersion: "1.0",
     format: "summary",
-    title: "Valid summary",
+    title: "Pilot decisions",
     summary: {
-      statement: "A supported summary.",
-      citations: [{ evidenceId: "ev:job-1:00001", startSeconds: 10, endSeconds: 15 }],
+      statement: "The team chose a small pilot and deferred the launch pending feedback.",
+      citations,
     },
     claims: [
       {
-        statement: "A supported claim.",
-        citations: [{ evidenceId: "ev:job-1:00001", startSeconds: 10, endSeconds: 15 }],
+        statement: evidence[1].excerpt,
+        citations: [citations[1]],
       },
     ],
     decisions: [],
     openQuestions: [],
     timeline: [],
-  });
-  assert.doesNotThrow(() => parseAndValidatePromptOutput(valid, "summary", evidence, 30));
+  };
+  const validate = (value: typeof summary) =>
+    parseAndValidatePromptOutput(JSON.stringify(value), "summary", evidence, 108000);
+  assert.deepEqual(validate(summary), summary);
 
-  const outOfRange = valid.replace('"startSeconds":10', '"startSeconds":21');
+  const changedCitation = (citation: (typeof citations)[number]) => ({
+    ...summary,
+    summary: { ...summary.summary, citations: [citations[0], citation] },
+  });
   assert.throws(
-    () => parseAndValidatePromptOutput(outOfRange, "summary", evidence, 30),
-    PromptOutputValidationError,
+    () => validate(changedCitation({ ...citations[1], evidenceId: "intermediate-summary-2" })),
+    /Unknown evidence ID/,
+  );
+  assert.throws(
+    () => validate(changedCitation({ ...citations[1], startSeconds: 15 })),
+    /exceeds its persisted evidence range/,
+  );
+  assert.throws(
+    () => validate(changedCitation({ ...citations[1], endSeconds: 108000.1 })),
+    /exceeds media duration/,
   );
 });
 
@@ -593,58 +620,75 @@ test("workspace and source persistence supports migration and FTS search", () =>
   store.close();
 });
 
-test("document imports persist chunks and support workspace-scoped FTS search", () => {
-  const { store } = temporaryStore("document-search");
-  const now = new Date().toISOString();
-  const workspace = store.createWorkspace({
-    id: "workspace-doc",
-    name: "Documents",
-    createdAt: now,
-    updatedAt: now,
+test("FTS retrieval ranks matching text and PDF chunks and isolates workspaces and sources", (t) => {
+  const { store, directory } = temporaryStore("document-search");
+  t.after(() => {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
   });
-  store.addDocumentImport(
-    {
-      id: "media-doc",
-      workspaceId: workspace.id,
-      sourceId: "source-doc",
-      originalName: "runbook.md",
-      path: "/tmp/runbook.md",
-      sha256: "doc-sha",
-      contentType: "text/markdown",
-      createdAt: now,
-    },
-    {
-      id: "source-doc",
-      workspaceId: workspace.id,
-      name: "runbook.md",
-      sourceType: "text",
-      kind: "document",
-      mediaId: "media-doc",
-      status: "ready",
-      createdAt: now,
-      updatedAt: now,
-    },
-    {
-      chunks: [
-        {
-          sourceId: "source-doc",
-          workspaceId: workspace.id,
-          text: "Upload text sources locally.",
-          sourceType: "text",
-          startOffset: 0,
-          endOffset: 26,
-          sha256: "chunk-sha",
-        },
-      ],
-      unavailable: [],
-    },
-  );
+  const now = new Date().toISOString();
+  for (const id of ["workspace-doc", "workspace-other"]) {
+    store.createWorkspace({ id, name: id, createdAt: now, updatedAt: now });
+  }
+  for (const [sourceId, workspaceId, sourceType, text] of [
+    ["source-text", "workspace-doc", "text", "Pilot feedback. Pilot feedback. Pilot feedback."],
+    ["source-pdf", "workspace-doc", "pdf", "Record pilot feedback after the meeting."],
+    ["source-distractor", "workspace-doc", "text", "Pilot timings and feedback are separate."],
+    ["source-other", "workspace-other", "text", "Pilot feedback. Pilot feedback."],
+  ] as const) {
+    const mediaId = `media-${sourceId}`;
+    const name = `${sourceId}.${sourceType === "pdf" ? "pdf" : "md"}`;
+    store.addDocumentImport(
+      {
+        id: mediaId,
+        workspaceId,
+        sourceId,
+        originalName: name,
+        path: name,
+        sha256: sourceId,
+        createdAt: now,
+      },
+      {
+        id: sourceId,
+        workspaceId,
+        name,
+        sourceType: "text",
+        kind: "document",
+        mediaId,
+        status: "ready",
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        chunks: [
+          {
+            sourceId,
+            workspaceId,
+            text,
+            sourceType,
+            startOffset: 0,
+            endOffset: text.length,
+            sha256: sourceId,
+            ...(sourceType === "pdf" && { pageStart: 3, pageEnd: 3 }),
+          },
+        ],
+        unavailable: [],
+      },
+    );
+  }
 
-  assert.equal(store.listSourceChunks("source-doc").length, 1);
-  assert.equal(store.listSourceChunks("source-doc")[0].text, "Upload text sources locally.");
-  const results = store.search("text sources", workspace.id, "source-doc");
-  assert.equal(results.length, 1);
-  assert.equal(results[0].entityType, "document");
-  assert.equal(results[0].sourceId, "source-doc");
-  store.close();
+  const results = store.search("pilot feedback", "workspace-doc");
+  assert.deepEqual(
+    results.map(({ sourceId, entityType, timestampUrl }) => [sourceId, entityType, timestampUrl]),
+    [
+      ["source-text", "document", undefined],
+      ["source-pdf", "document", undefined],
+    ],
+  );
+  assert.ok(results[0].rank < results[1].rank);
+  assert.deepEqual(store.search("pilot feedback", "workspace-doc", "source-pdf"), [results[1]]);
+  assert.deepEqual(store.search("pilot feedback", "workspace-doc", "source-other"), []);
+  const [pdfChunk] = store.listSourceChunks("source-pdf");
+  assert.equal(pdfChunk.pageStart, 3);
+  assert.equal(pdfChunk.text, results[1].excerpt);
 });
