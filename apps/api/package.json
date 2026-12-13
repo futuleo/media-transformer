@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "nest build",
+    "test": "tsx --test test/*.test.ts",
     "start": "node dist/main.js",
     "start:dev": "nest start --watch",
     "test": "tsx --tsconfig tsconfig.json --test test/*.test.ts"
