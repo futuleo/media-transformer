@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  HttpException,
   Injectable,
   NotFoundException,
   OnModuleDestroy,
@@ -82,7 +83,15 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
         throw new BadRequestException("Source belongs to another workspace");
       }
       if (source.mediaId && source.mediaId !== media.id) {
-        throw new BadRequestException("Source belongs to another media item");
+        throw new HttpException({
+          code: "SOURCE_MEDIA_MISMATCH",
+          message: "Source and media do not match",
+          details: {
+            sourceId,
+            sourceMediaId: source.mediaId,
+            mediaId: media.id,
+          },
+        }, 409);
       }
     }
 
@@ -93,6 +102,14 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException(
         error instanceof Error ? error.message : "Invalid provider",
       );
+    }
+    const providerDetails = this.providers.list().find((item) => item.name === provider);
+    if (providerDetails?.external && dto.externalTrafficAcknowledged !== true) {
+      throw new HttpException({
+        code: "EXTERNAL_TRAFFIC_ACK_REQUIRED",
+        message: "External provider traffic requires explicit acknowledgement",
+        details: { provider },
+      }, 400);
     }
 
     const id = randomUUID();

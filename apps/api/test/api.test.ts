@@ -44,9 +44,20 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
 
     const providers = await fetch(`${baseUrl}/providers`);
     assert.equal(providers.status, 200);
-    const providerList = await providers.json() as Array<{ name: string; local: boolean }>;
+    const providerList = await providers.json() as Array<{
+      name: string;
+      local: boolean;
+      external: boolean;
+    }>;
     assert.deepEqual(providerList.map((provider) => provider.name), ["ollama", "openai-compatible"]);
-    assert.ok(providerList.every((provider) => provider.local));
+    assert.deepEqual(providerList.map((provider) => ({
+      name: provider.name,
+      local: provider.local,
+      external: provider.external,
+    })), [
+      { name: "ollama", local: true, external: false },
+      { name: "openai-compatible", local: false, external: true },
+    ]);
 
     const workspaceResponse = await fetch(`${baseUrl}/workspaces`, {
       method: "POST",
@@ -214,6 +225,62 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
     assert.equal(scopedMedia.status, 200);
     assert.ok((await scopedMedia.json() as Array<{ id: string }>)
       .some((item) => item.id === media.id));
+
+    const externalAck = await fetch(`${baseUrl}/jobs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mediaId: media.id,
+        workspaceId: workspace.id,
+        goal: "Summarize",
+        provider: "openai-compatible",
+      }),
+    });
+    assert.equal(externalAck.status, 400);
+    const externalAckBody = await externalAck.json() as {
+      error: { code: string };
+    };
+    assert.equal(externalAckBody.error.code, "EXTERNAL_TRAFFIC_ACK_REQUIRED");
+
+    const mismatchSourceResponse = await fetch(`${baseUrl}/workspaces/${workspace.id}/sources`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "First media source",
+        sourceType: "media",
+        mediaId: media.id,
+      }),
+    });
+    assert.equal(mismatchSourceResponse.status, 201);
+    const mismatchSource = await mismatchSourceResponse.json() as { id: string };
+
+    const mismatchForm = new FormData();
+    mismatchForm.set("file", new Blob(["second media"], { type: "video/mp4" }), "second.mp4");
+    mismatchForm.set("workspaceId", workspace.id);
+    const mismatchMediaResponse = await fetch(`${baseUrl}/media`, {
+      method: "POST",
+      body: mismatchForm,
+    });
+    assert.equal(mismatchMediaResponse.status, 201);
+    const mismatchMedia = await mismatchMediaResponse.json() as { id: string };
+
+    const mismatchJob = await fetch(`${baseUrl}/jobs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mediaId: mismatchMedia.id,
+        sourceId: mismatchSource.id,
+        workspaceId: workspace.id,
+        goal: "Summarize",
+        provider: "ollama",
+      }),
+    });
+    assert.equal(mismatchJob.status, 409);
+    const mismatchJobBody = await mismatchJob.json() as {
+      error: { code: string; details?: Record<string, unknown> };
+    };
+    assert.equal(mismatchJobBody.error.code, "SOURCE_MEDIA_MISMATCH");
+    assert.equal(mismatchJobBody.error.details?.sourceMediaId, media.id);
 
     const invalidProvider = await fetch(`${baseUrl}/jobs`, {
       method: "POST",

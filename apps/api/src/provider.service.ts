@@ -9,9 +9,27 @@ export class ProviderService {
   constructor(private readonly storage: StorageService) {}
 
   readonly providers: ProviderDto[] = [
-    { name: "ollama", local: true },
-    { name: "openai-compatible", local: true },
+    {
+      name: "ollama",
+      local: true,
+      external: false,
+      endpointHost: this.endpointHost(process.env.OLLAMA_URL ?? "http://127.0.0.1:11434"),
+    },
+    {
+      name: "openai-compatible",
+      local: false,
+      external: true,
+      endpointHost: this.endpointHost(process.env.OPENAI_COMPATIBLE_URL ?? "http://127.0.0.1:1234/v1"),
+    },
   ];
+
+  private endpointHost(url: string): string {
+    try {
+      return new URL(url).host;
+    } catch {
+      return url;
+    }
+  }
 
   list(): ProviderDto[] {
     return this.providers;
