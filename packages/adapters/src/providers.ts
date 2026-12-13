@@ -34,7 +34,12 @@ export class OllamaProvider implements ChatProvider {
       response = await fetch(`${this.endpoint}/api/generate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model: this.model, prompt, stream: false, format: "json" }),
+        body: JSON.stringify({
+          model: this.model,
+          prompt,
+          stream: false,
+          format: "json",
+        }),
         signal: requestSignal,
       });
     } catch {

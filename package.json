@@ -22,6 +22,7 @@
     "node": ">=22"
   },
   "devDependencies": {
+    "cli-width": "^4.1.0",
     "drizzle-orm": "0.45.3",
     "promptfoo": "0.128.0"
   },
@@ -38,6 +39,7 @@
     }
   },
   "dependencies": {
+    "dotenv": "^18.0.10",
     "drizzle-orm": "0.45.3"
   }
 }
