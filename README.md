@@ -103,6 +103,7 @@ and `evals/README.md`.
 - [Prompt architecture](docs/architecture/prompting.md)
 - [Resumable media pipeline](docs/architecture/resumable-pipeline.md)
 - [Evaluation workflow](docs/architecture/evaluation.md)
+- [RAG and bounded long-context processing](docs/architecture/rag-and-long-context.md)
 
 ```mermaid
 flowchart LR

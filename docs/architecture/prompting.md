@@ -44,6 +44,12 @@ and sends that prompt to the selected provider. Ollama is the default local
 choice. An OpenAI-compatible provider is selected only by explicit
 configuration and, in the UI, requires acknowledgement for external traffic.
 
+For workspace retrieval, RAG is the primary mechanism: FTS5 search returns
+ranked transcript and output chunks, with workspace and source limits, before
+they are converted into evidence context. Progressive summarization is a
+bounded fallback for unusually long media, not a replacement for evidence
+retrieval. See [RAG and bounded long-context processing](rag-and-long-context.md).
+
 The provider must return JSON matching the profile schema. Before the result is
 stored, the system validates the format, required claim fields, evidence IDs,
 and timestamp ranges against the media duration. A user sees the completed
