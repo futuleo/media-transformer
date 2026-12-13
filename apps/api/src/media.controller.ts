@@ -2,6 +2,7 @@ import {
   Controller,
   Body,
   Get,
+  Query,
   NotFoundException,
   Param,
   Post,
@@ -20,16 +21,19 @@ export class MediaController {
   constructor(private readonly mediaService: MediaService) {}
 
   @Get()
-  list(): MediaDto[] {
-    return this.mediaService.list();
+  list(@Query("workspaceId") workspaceId?: string): MediaDto[] {
+    return this.mediaService.list(workspaceId);
   }
 
   @Post()
   @UseInterceptors(FileInterceptor("file", {
     limits: { fileSize: 500 * 1024 * 1024 },
   }))
-  upload(@UploadedFile() file: Express.Multer.File): MediaDto {
-    return this.mediaService.upload(file);
+  upload(
+    @UploadedFile() file: Express.Multer.File,
+    @Body() body?: { workspaceId?: string },
+  ): MediaDto {
+    return this.mediaService.upload(file, body?.workspaceId);
   }
 
   @Post("url")

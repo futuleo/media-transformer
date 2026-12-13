@@ -26,10 +26,12 @@ export const mediaApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }),
-  listMedia: () => request<Media[]>("/media"),
-  uploadMedia: (file: File) => {
+  listMedia: (workspaceId?: string) =>
+    request<Media[]>(`/media${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ""}`),
+  uploadMedia: (file: File, workspaceId?: string) => {
     const body = new FormData();
     body.append("file", file);
+    if (workspaceId) body.append("workspaceId", workspaceId);
     return request<Media>("/media", { method: "POST", body });
   },
   importUrl: (body: { url: string; workspaceId?: string; rightsConfirmed: boolean }) =>

@@ -41,10 +41,6 @@ export function AdminPage() {
 
   useEffect(() => {
     void Promise.all([
-      mediaApi.listMedia().then((items) => {
-        setMedia(items);
-        setSelectedMediaId(items[0]?.id ?? null);
-      }),
       refreshJobs(),
       mediaApi.listWorkspaces().then((items) => {
         setWorkspaces(items);
@@ -56,15 +52,23 @@ export function AdminPage() {
   useEffect(() => {
     if (!selectedWorkspaceId) {
       setSources([]);
+      setMedia([]);
+      setSelectedMediaId(null);
       setSelectedSourceId(null);
       return;
     }
-    void mediaApi.listSources(selectedWorkspaceId)
-      .then((items) => {
+    void Promise.all([
+      mediaApi.listMedia(selectedWorkspaceId).then((items) => {
+        setMedia(items);
+        setSelectedMediaId((current) =>
+          items.some((item) => item.id === current) ? current : (items[0]?.id ?? null),
+        );
+      }),
+      mediaApi.listSources(selectedWorkspaceId).then((items) => {
         setSources(items);
         setSelectedSourceId(items[0]?.id ?? null);
-      })
-      .catch((cause) => setError(cause instanceof Error ? cause.message : "Could not load sources"));
+      }),
+    ]).catch((cause) => setError(cause instanceof Error ? cause.message : "Could not load workspace media"));
   }, [selectedWorkspaceId]);
 
   useEffect(() => {
@@ -138,9 +142,14 @@ export function AdminPage() {
     setMedia((current) => [item, ...current.filter((mediaItem) => mediaItem.id !== item.id)]);
     setSelectedMediaId(item.id);
     if (selectedWorkspaceId) {
-      void mediaApi.listSources(selectedWorkspaceId)
-        .then((items) => setSources(items))
-        .catch((cause) => setError(cause instanceof Error ? cause.message : "Could not load sources"));
+      void Promise.all([
+        mediaApi.listMedia(selectedWorkspaceId).then((items) => setMedia(items)),
+        mediaApi.listSources(selectedWorkspaceId).then((items) => {
+          setSources(items);
+          const source = items.find((candidate) => candidate.mediaId === item.id);
+          setSelectedSourceId(source?.id ?? null);
+        }),
+      ]).catch((cause) => setError(cause instanceof Error ? cause.message : "Could not load workspace data"));
     }
   }
 

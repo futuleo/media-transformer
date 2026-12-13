@@ -20,7 +20,7 @@ export function UploadPanel({ media, selectedId, workspaceId, onMedia }: {
     setUploading(true);
     setError(null);
     try {
-      onMedia(await mediaApi.uploadMedia(file));
+      onMedia(await mediaApi.uploadMedia(file, workspaceId ?? undefined));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Upload failed");
     } finally {

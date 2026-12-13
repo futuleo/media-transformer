@@ -22,8 +22,10 @@ export class MediaService {
     mkdirSync(this.mediaDir, { recursive: true });
   }
 
-  list(): MediaDto[] {
-    return this.storage.store.listMedia().map(toMediaDto);
+  list(workspaceId?: string): MediaDto[] {
+    return this.storage.store.listMedia()
+      .filter((media) => !workspaceId || media.workspaceId === workspaceId)
+      .map(toMediaDto);
   }
 
   get(id: string): Media | undefined {
@@ -36,15 +38,23 @@ export class MediaService {
     return media.path;
   }
 
-  upload(file: Express.Multer.File | undefined): MediaDto {
+  upload(file: Express.Multer.File | undefined, workspaceId?: string): MediaDto {
     if (!file) throw new BadRequestException("File is required");
+    const resolvedWorkspaceId =
+      workspaceId ?? this.storage.store.ensureDefaultWorkspace().id;
+    if (!this.storage.store.getWorkspace(resolvedWorkspaceId)) {
+      throw new NotFoundException("Workspace not found");
+    }
     const id = randomUUID();
+    const sourceId = `source-${id}`;
     const safeName = file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_");
     const path = resolve(this.mediaDir, `${id}-${safeName}`);
     writeFileSync(path, file.buffer);
 
     const media: Media = {
       id,
+      workspaceId: resolvedWorkspaceId,
+      sourceId,
       originalName: file.originalname,
       path,
       sha256: createHash("sha256").update(file.buffer).digest("hex"),
@@ -53,10 +63,9 @@ export class MediaService {
     };
     try {
       this.storage.store.addMedia(media);
-      const workspace = this.storage.store.ensureDefaultWorkspace();
       this.storage.store.createSource({
-        id: `source-${media.id}`,
-        workspaceId: workspace.id,
+        id: sourceId,
+        workspaceId: resolvedWorkspaceId,
         name: media.originalName,
         sourceType: "media",
         mediaId: media.id,
