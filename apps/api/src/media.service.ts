@@ -23,7 +23,8 @@ export class MediaService {
   }
 
   list(workspaceId?: string): MediaDto[] {
-    return this.storage.store.listMedia()
+    return this.storage.store
+      .listMedia()
       .filter((media) => !workspaceId || media.workspaceId === workspaceId)
       .map(toMediaDto);
   }
@@ -40,8 +41,7 @@ export class MediaService {
 
   upload(file: Express.Multer.File | undefined, workspaceId?: string): MediaDto {
     if (!file) throw new BadRequestException("File is required");
-    const resolvedWorkspaceId =
-      workspaceId ?? this.storage.store.ensureDefaultWorkspace().id;
+    const resolvedWorkspaceId = workspaceId ?? this.storage.store.ensureDefaultWorkspace().id;
     if (!this.storage.store.getWorkspace(resolvedWorkspaceId)) {
       throw new NotFoundException("Workspace not found");
     }
@@ -90,10 +90,7 @@ export class MediaService {
 
     let imported: Awaited<ReturnType<typeof importYouTubeCaptions>>;
     try {
-      imported = await importYouTubeCaptions(
-        dto.url,
-        dto.rightsConfirmed,
-      );
+      imported = await importYouTubeCaptions(dto.url, dto.rightsConfirmed);
     } catch (error) {
       throw this.mapYouTubeError(error);
     }
@@ -146,15 +143,21 @@ export class MediaService {
 
   private mapYouTubeError(error: unknown): HttpException {
     if (error instanceof YouTubeSourceError) {
-      return new HttpException({
-        code: error.code,
-        message: error.message,
-        details: error.details,
-      }, error.status);
+      return new HttpException(
+        {
+          code: error.code,
+          message: error.message,
+          details: error.details,
+        },
+        error.status,
+      );
     }
-    return new HttpException({
-      code: "YOUTUBE_API_ERROR",
-      message: "YouTube import failed",
-    }, 502);
+    return new HttpException(
+      {
+        code: "YOUTUBE_API_ERROR",
+        message: "YouTube import failed",
+      },
+      502,
+    );
   }
 }

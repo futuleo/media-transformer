@@ -8,7 +8,20 @@ const FORMATS: Array<{ value: OutputFormat; label: string }> = [
   { value: "research", label: "Research" },
 ];
 
-export function JobConfig({ goal, format, provider, providers, externalTrafficAcknowledged, mediaSelected, busy, onGoal, onFormat, onProvider, onExternalTrafficAcknowledged, onSubmit }: {
+export function JobConfig({
+  goal,
+  format,
+  provider,
+  providers,
+  externalTrafficAcknowledged,
+  mediaSelected,
+  busy,
+  onGoal,
+  onFormat,
+  onProvider,
+  onExternalTrafficAcknowledged,
+  onSubmit,
+}: {
   goal: string;
   format: OutputFormat;
   provider: string;
@@ -24,7 +37,10 @@ export function JobConfig({ goal, format, provider, providers, externalTrafficAc
 }) {
   return (
     <section className="panel">
-      <div className="panel__heading"><span>02</span><h2>Desired outcome</h2></div>
+      <div className="panel__heading">
+        <span>02</span>
+        <h2>Desired outcome</h2>
+      </div>
       <label className="field">
         <span>Goal</span>
         <textarea value={goal} onChange={(event) => onGoal(event.target.value)} rows={5} />
@@ -33,7 +49,11 @@ export function JobConfig({ goal, format, provider, providers, externalTrafficAc
         <label className="field">
           <span>Output format</span>
           <select value={format} onChange={(event) => onFormat(event.target.value as OutputFormat)}>
-            {FORMATS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+            {FORMATS.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label}
+              </option>
+            ))}
           </select>
         </label>
         <label className="field">

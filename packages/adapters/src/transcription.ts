@@ -75,16 +75,16 @@ function isValidCachedSegment(
     return false;
   }
   if (candidate.mediaId !== mediaId) return false;
-  const midpoint =
-    candidate.startSeconds +
-    (candidate.endSeconds - candidate.startSeconds) / 2;
-  return Number.isFinite(candidate.startSeconds) &&
+  const midpoint = candidate.startSeconds + (candidate.endSeconds - candidate.startSeconds) / 2;
+  return (
+    Number.isFinite(candidate.startSeconds) &&
     Number.isFinite(candidate.endSeconds) &&
     candidate.startSeconds >= 0 &&
     candidate.endSeconds >= candidate.startSeconds &&
     candidate.endSeconds <= mediaDurationSeconds &&
     midpoint >= chunkStartSeconds &&
-    midpoint < chunkEndSeconds;
+    midpoint < chunkEndSeconds
+  );
 }
 
 export class WhisperCppTranscriber implements Transcriber {
@@ -137,8 +137,8 @@ export class WhisperCppTranscriber implements Transcriber {
         const extractionEnd = Math.min(duration, end + overlapSeconds);
         const inputHash = sha256(
           `${mediaHash}:${index}:${start.toFixed(3)}:${end.toFixed(3)}:` +
-          `${extractionStart.toFixed(3)}:${extractionEnd.toFixed(3)}:` +
-          `${overlapSeconds.toFixed(3)}:${modelVersion}`,
+            `${extractionStart.toFixed(3)}:${extractionEnd.toFixed(3)}:` +
+            `${overlapSeconds.toFixed(3)}:${modelVersion}`,
         );
         const existing = options.chunkStore?.getTranscriptionChunk(mediaId, index);
         if (
@@ -172,52 +172,68 @@ export class WhisperCppTranscriber implements Transcriber {
 
         try {
           const chunkPath = join(temporaryDirectory, `chunk-${index}.wav`);
-          await execFileAsync("ffmpeg", [
-            "-v", "error",
-            "-ss", extractionStart.toFixed(3),
-            "-i", mediaPath,
-            "-t", Math.max(0.001, extractionEnd - extractionStart).toFixed(3),
-            "-vn",
-            "-acodec", "pcm_s16le",
-            "-ar", "16000",
-            "-ac", "1",
-            "-y",
-            chunkPath,
-          ], { timeout: 1_800_000, signal: options.signal });
+          await execFileAsync(
+            "ffmpeg",
+            [
+              "-v",
+              "error",
+              "-ss",
+              extractionStart.toFixed(3),
+              "-i",
+              mediaPath,
+              "-t",
+              Math.max(0.001, extractionEnd - extractionStart).toFixed(3),
+              "-vn",
+              "-acodec",
+              "pcm_s16le",
+              "-ar",
+              "16000",
+              "-ac",
+              "1",
+              "-y",
+              chunkPath,
+            ],
+            { timeout: 1_800_000, signal: options.signal },
+          );
 
           const outputBase = join(temporaryDirectory, `whisper-${index}`);
-          await execFileAsync(this.binary, [
-            "-m", this.model,
-            "-f", chunkPath,
-            "--output-json",
-            "-of", outputBase,
-          ], { timeout: 1_800_000, signal: options.signal });
+          await execFileAsync(
+            this.binary,
+            ["-m", this.model, "-f", chunkPath, "--output-json", "-of", outputBase],
+            { timeout: 1_800_000, signal: options.signal },
+          );
 
-          const result = JSON.parse(
-            await readFile(`${outputBase}.json`, "utf8"),
-          ) as { transcription?: WhisperSegment[] };
-          const segments = (result.transcription ?? []).flatMap((segment, segmentIndex) => {
-            const localStart = segmentStartSeconds(segment);
-            const localEnd = segmentEndSeconds(segment);
-            const text = normalizeText(segment.text ?? "");
-            if (localStart === undefined || localEnd === undefined || text.length === 0) {
-              return [];
-            }
-            return [{
-              id: `${mediaId}-chunk-${index}-segment-${segmentIndex}`,
-              mediaId,
-              startSeconds: extractionStart + localStart,
-              endSeconds: extractionStart + localEnd,
-              text,
-            }];
-          }).filter((segment) => {
-            const midpoint =
-              segment.startSeconds + (segment.endSeconds - segment.startSeconds) / 2;
-            return midpoint >= start &&
-            midpoint < end &&
-            segment.endSeconds >= segment.startSeconds &&
-            segment.endSeconds <= duration;
-          });
+          const result = JSON.parse(await readFile(`${outputBase}.json`, "utf8")) as {
+            transcription?: WhisperSegment[];
+          };
+          const segments = (result.transcription ?? [])
+            .flatMap((segment, segmentIndex) => {
+              const localStart = segmentStartSeconds(segment);
+              const localEnd = segmentEndSeconds(segment);
+              const text = normalizeText(segment.text ?? "");
+              if (localStart === undefined || localEnd === undefined || text.length === 0) {
+                return [];
+              }
+              return [
+                {
+                  id: `${mediaId}-chunk-${index}-segment-${segmentIndex}`,
+                  mediaId,
+                  startSeconds: extractionStart + localStart,
+                  endSeconds: extractionStart + localEnd,
+                  text,
+                },
+              ];
+            })
+            .filter((segment) => {
+              const midpoint =
+                segment.startSeconds + (segment.endSeconds - segment.startSeconds) / 2;
+              return (
+                midpoint >= start &&
+                midpoint < end &&
+                segment.endSeconds >= segment.startSeconds &&
+                segment.endSeconds <= duration
+              );
+            });
 
           chunk.status = "completed";
           chunk.progress = 1;
@@ -235,28 +251,24 @@ export class WhisperCppTranscriber implements Transcriber {
         }
       }
 
-      return [...allSegments].sort((left, right) =>
-        left.startSeconds - right.startSeconds ||
-        left.endSeconds - right.endSeconds ||
-        left.id.localeCompare(right.id),
+      return [...allSegments].sort(
+        (left, right) =>
+          left.startSeconds - right.startSeconds ||
+          left.endSeconds - right.endSeconds ||
+          left.id.localeCompare(right.id),
       );
     } finally {
       await rm(temporaryDirectory, { recursive: true, force: true });
     }
   }
 
-  private async readMediaDuration(
-    mediaPath: string,
-    signal?: AbortSignal,
-  ): Promise<number> {
-    const { stdout } = await execFileAsync("ffprobe", [
-      "-v", "error",
-      "-show_entries", "format=duration",
-      "-of", "json",
-      mediaPath,
-    ], { timeout: 60_000, signal });
+  private async readMediaDuration(mediaPath: string, signal?: AbortSignal): Promise<number> {
+    const { stdout } = await execFileAsync(
+      "ffprobe",
+      ["-v", "error", "-show_entries", "format=duration", "-of", "json", mediaPath],
+      { timeout: 60_000, signal },
+    );
     const result = JSON.parse(stdout) as { format?: { duration?: string } };
     return Number(result.format?.duration);
   }
-
 }

@@ -16,6 +16,7 @@ import type {
   JobDetailDto,
   JobProgressDto,
 } from "./dto.js";
+import type { JobDetailDto, JobProgressDto } from "./dto.js";
 import { CancelJobDto, CreateJobDto, RetryJobDto } from "./dto.js";
 import { JobService } from "./job.service.js";
 
@@ -34,19 +35,13 @@ export class JobController {
   }
 
   @Get(":id")
-  get(
-    @Param("id") id: string,
-    @Query("workspaceId") workspaceId?: string,
-  ): JobDetailDto {
+  get(@Param("id") id: string, @Query("workspaceId") workspaceId?: string): JobDetailDto {
     if (!workspaceId) throw new BadRequestException("workspaceId is required");
     return this.jobs.get(id, workspaceId);
   }
 
   @Get(":id/progress")
-  progress(
-    @Param("id") id: string,
-    @Query("workspaceId") workspaceId?: string,
-  ): JobProgressDto {
+  progress(@Param("id") id: string, @Query("workspaceId") workspaceId?: string): JobProgressDto {
     if (!workspaceId) throw new BadRequestException("workspaceId is required");
     return this.jobs.progress(id, workspaceId);
   }
@@ -73,19 +68,13 @@ export class JobController {
   }
 
   @Get(":id/artifact")
-  artifact(
-    @Param("id") id: string,
-    @Query("workspaceId") workspaceId?: string,
-  ) {
+  artifact(@Param("id") id: string, @Query("workspaceId") workspaceId?: string) {
     if (!workspaceId) throw new BadRequestException("workspaceId is required");
     return this.jobs.artifact(id, workspaceId);
   }
 
   @Sse(":id/events")
-  events(
-    @Param("id") id: string,
-    @Query("workspaceId") workspaceId?: string,
-  ) {
+  events(@Param("id") id: string, @Query("workspaceId") workspaceId?: string) {
     if (!workspaceId) throw new BadRequestException("workspaceId is required");
     return timer(0, 500).pipe(
       map(() => {
@@ -98,9 +87,11 @@ export class JobController {
       }),
       takeWhile((event) => {
         const detail = JSON.parse(event.data as string) as JobProgressDto;
-        return detail.status !== "completed" &&
+        return (
+          detail.status !== "completed" &&
           detail.status !== "failed" &&
-          detail.status !== "cancelled";
+          detail.status !== "cancelled"
+        );
       }, true),
     );
   }

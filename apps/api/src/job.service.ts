@@ -7,19 +7,8 @@ import {
   OnModuleInit,
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
-import {
-  OUTPUT_FORMATS,
-  JobCancelledError,
-  runMediaJob,
-  type Job,
-  type OutputFormat,
-} from "@media-transformer/core";
-import type {
-  ArtifactDto,
-  CreateJobDto,
-  JobDetailDto,
-  JobProgressDto,
-} from "./dto.js";
+import { OUTPUT_FORMATS, JobCancelledError, runMediaJob, type Job } from "@media-transformer/core";
+import type { ArtifactDto, CreateJobDto, JobDetailDto, JobProgressDto } from "./dto.js";
 import { InMemoryJobQueue } from "./job.queue.js";
 import { MediaService } from "./media.service.js";
 import { ProviderService } from "./provider.service.js";
@@ -66,9 +55,7 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
     if (!media) throw new NotFoundException("Media not found");
 
     const workspaceId =
-      dto.workspaceId ??
-      media.workspaceId ??
-      this.storage.store.ensureDefaultWorkspace().id;
+      dto.workspaceId ?? media.workspaceId ?? this.storage.store.ensureDefaultWorkspace().id;
     if (workspaceId && !this.storage.store.getWorkspace(workspaceId)) {
       throw new NotFoundException("Workspace not found");
     }
@@ -99,9 +86,7 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
     try {
       this.providers.validate(provider);
     } catch (error) {
-      throw new BadRequestException(
-        error instanceof Error ? error.message : "Invalid provider",
-      );
+      throw new BadRequestException(error instanceof Error ? error.message : "Invalid provider");
     }
     const providerDetails = this.providers.list().find((item) => item.name === provider);
     if (providerDetails?.external && dto.externalTrafficAcknowledged !== true) {
@@ -134,9 +119,9 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
   }
 
   list(workspaceId?: string): Job[] {
-    return this.storage.store.listJobs().filter(
-      (job) => !workspaceId || job.workspaceId === workspaceId,
-    );
+    return this.storage.store
+      .listJobs()
+      .filter((job) => !workspaceId || job.workspaceId === workspaceId);
   }
 
   get(id: string, workspaceId?: string): JobDetailDto {
@@ -175,10 +160,7 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException("Reason must be a string");
     }
     this.abortControllers.get(id)?.abort();
-    const cancelled = this.storage.store.cancelJob(
-      id,
-      reason?.trim() || "Cancelled by user",
-    );
+    const cancelled = this.storage.store.cancelJob(id, reason?.trim() || "Cancelled by user");
     if (!cancelled) {
       throw new BadRequestException(`Job cannot be cancelled from ${job.status}`);
     }

@@ -136,4 +136,3 @@ Agent definitions are in `.github/agents/`. Repository skills are in
 
 SQLite data is stored in `data/media-transformer.db` by default. Media files are
 stored separately in `data/media/`; no media bytes are stored in SQLite.
-

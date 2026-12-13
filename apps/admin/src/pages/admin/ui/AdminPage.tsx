@@ -1,5 +1,14 @@
 import { useEffect, useState } from "react";
-import type { Job, JobDetail, Media, OutputFormat, Provider, SearchResult, Source, Workspace } from "../../../shared/types/contracts";
+import type {
+  Job,
+  JobDetail,
+  Media,
+  OutputFormat,
+  Provider,
+  SearchResult,
+  Source,
+  Workspace,
+} from "../../../shared/types/contracts";
 import { mediaApi } from "../../../shared/api/mediaApi";
 import { UploadPanel } from "../../../features/upload/ui/UploadPanel";
 import { JobConfig } from "../../../features/job-config/ui/JobConfig";
@@ -66,18 +75,20 @@ export function AdminPage() {
         return items;
       }),
       mediaApi.listSources(selectedWorkspaceId),
-    ]).then(([items, workspaceSources]) => {
-      setMedia(items);
-      setSources(workspaceSources);
-      const nextMediaId = items.some((item) => item.id === selectedMediaId)
-        ? selectedMediaId
-        : (items[0]?.id ?? null);
-      setSelectedMediaId(nextMediaId);
-      const nextSource = workspaceSources.find((source) => source.mediaId === nextMediaId);
-      setSelectedSourceId(nextSource?.id ?? null);
-    }).catch((cause) =>
-      setError(cause instanceof Error ? cause.message : "Could not load workspace media"),
-    );
+    ])
+      .then(([items, workspaceSources]) => {
+        setMedia(items);
+        setSources(workspaceSources);
+        const nextMediaId = items.some((item) => item.id === selectedMediaId)
+          ? selectedMediaId
+          : (items[0]?.id ?? null);
+        setSelectedMediaId(nextMediaId);
+        const nextSource = workspaceSources.find((source) => source.mediaId === nextMediaId);
+        setSelectedSourceId(nextSource?.id ?? null);
+      })
+      .catch((cause) =>
+        setError(cause instanceof Error ? cause.message : "Could not load workspace media"),
+      );
   }, [selectedWorkspaceId]);
 
   useEffect(() => {
@@ -143,12 +154,6 @@ export function AdminPage() {
     }
   }
 
-  function selectMedia(item: Media) {
-    setSelectedMediaId(item.id);
-    const source = sources.find((candidate) => candidate.mediaId === item.id);
-    setSelectedSourceId(source?.id ?? null);
-  }
-
   function handleUploaded(item: Media) {
     setMedia((current) => [item, ...current.filter((mediaItem) => mediaItem.id !== item.id)]);
     setSelectedMediaId(item.id);
@@ -160,7 +165,9 @@ export function AdminPage() {
           const source = items.find((candidate) => candidate.mediaId === item.id);
           setSelectedSourceId(source?.id ?? null);
         }),
-      ]).catch((cause) => setError(cause instanceof Error ? cause.message : "Could not load workspace data"));
+      ]).catch((cause) =>
+        setError(cause instanceof Error ? cause.message : "Could not load workspace data"),
+      );
     }
   }
 
@@ -229,9 +236,16 @@ export function AdminPage() {
   return (
     <main className="app-shell">
       <header className="app-header">
-        <div className="brand-mark" aria-hidden="true">MT</div>
-        <div><strong>Media Transformer</strong><small>Local AI workspace</small></div>
-        <span className="privacy"><span /> Local processing</span>
+        <div className="brand-mark" aria-hidden="true">
+          MT
+        </div>
+        <div>
+          <strong>Media Transformer</strong>
+          <small>Local AI workspace</small>
+        </div>
+        <span className="privacy">
+          <span /> Local processing
+        </span>
       </header>
 
       <div className="workspace">
@@ -243,7 +257,9 @@ export function AdminPage() {
               onChange={(event) => setSelectedWorkspaceId(event.target.value || null)}
             >
               {workspaces.map((workspace) => (
-                <option key={workspace.id} value={workspace.id}>{workspace.name}</option>
+                <option key={workspace.id} value={workspace.id}>
+                  {workspace.name}
+                </option>
               ))}
             </select>
             <input
@@ -252,7 +268,11 @@ export function AdminPage() {
               value={workspaceName}
               onChange={(event) => setWorkspaceName(event.target.value)}
             />
-            <button type="button" className="secondary-button" onClick={() => void createWorkspace()}>
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => void createWorkspace()}
+            >
               Create
             </button>
           </div>
@@ -275,7 +295,12 @@ export function AdminPage() {
               value={sourceName}
               onChange={(event) => setSourceName(event.target.value)}
             />
-            <button type="button" className="secondary-button" disabled={!selectedWorkspaceId} onClick={() => void createSource()}>
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={!selectedWorkspaceId}
+              onClick={() => void createSource()}
+            >
               Add
             </button>
           </div>
@@ -292,7 +317,12 @@ export function AdminPage() {
                 if (event.key === "Enter") void runSearch();
               }}
             />
-            <button type="button" className="primary-button" disabled={!selectedWorkspaceId} onClick={() => void runSearch()}>
+            <button
+              type="button"
+              className="primary-button"
+              disabled={!selectedWorkspaceId}
+              onClick={() => void runSearch()}
+            >
               Search
             </button>
           </div>
@@ -314,7 +344,9 @@ export function AdminPage() {
                 </button>
               ))}
             </div>
-          ) : searchQuery ? <p className="empty-text">No matching workspace content.</p> : null}
+          ) : searchQuery ? (
+            <p className="empty-text">No matching workspace content.</p>
+          ) : null}
         </section>
 
         <div className="setup-grid">

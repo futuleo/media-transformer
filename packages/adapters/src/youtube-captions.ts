@@ -73,7 +73,11 @@ export async function importYouTubeCaptions(
     throw new YouTubeSourceError("INVALID_YOUTUBE_URL", "Invalid YouTube URL", 400);
   }
   if (!rightsConfirmed) {
-    throw new YouTubeSourceError("RIGHTS_NOT_CONFIRMED", "You must confirm rights before importing", 403);
+    throw new YouTubeSourceError(
+      "RIGHTS_NOT_CONFIRMED",
+      "You must confirm rights before importing",
+      403,
+    );
   }
   if (!apiKey?.trim() || !accessToken?.trim()) {
     throw new YouTubeSourceError(
@@ -83,8 +87,7 @@ export async function importYouTubeCaptions(
     );
   }
 
-  const metadataUrl =
-    `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails&id=${encodeURIComponent(videoId)}&key=${encodeURIComponent(apiKey)}`;
+  const metadataUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails&id=${encodeURIComponent(videoId)}&key=${encodeURIComponent(apiKey)}`;
   const metadata = await youtubeRequest(metadataUrl);
   if (!metadata.ok) {
     throw new YouTubeSourceError(
@@ -106,8 +109,7 @@ export async function importYouTubeCaptions(
     throw new YouTubeSourceError("YOUTUBE_API_ERROR", "YouTube video is unavailable", 404, false);
   }
 
-  const captionsUrl =
-    `https://www.googleapis.com/youtube/v3/captions?part=id,snippet&videoId=${encodeURIComponent(videoId)}`;
+  const captionsUrl = `https://www.googleapis.com/youtube/v3/captions?part=id,snippet&videoId=${encodeURIComponent(videoId)}`;
   const captions = await youtubeRequest(captionsUrl, { Authorization: `Bearer ${accessToken}` });
   if (!captions.ok) {
     throw new YouTubeSourceError(
@@ -121,18 +123,25 @@ export async function importYouTubeCaptions(
   const captionBody = captions.json as {
     items?: Array<{ id?: string; snippet?: { language?: string; trackKind?: string } }>;
   };
-  const caption = captionBody.items?.find((item) => item.snippet?.trackKind !== "ASR") ??
-    captionBody.items?.[0];
+  const caption =
+    captionBody.items?.find((item) => item.snippet?.trackKind !== "ASR") ?? captionBody.items?.[0];
   if (!caption?.id) {
-    throw new YouTubeSourceError("CAPTIONS_UNAVAILABLE", "No authorized captions are available for this video", 404);
+    throw new YouTubeSourceError(
+      "CAPTIONS_UNAVAILABLE",
+      "No authorized captions are available for this video",
+      404,
+    );
   }
 
-  const downloadUrl =
-    `https://www.googleapis.com/youtube/v3/captions/${encodeURIComponent(caption.id)}?tfmt=vtt`;
+  const downloadUrl = `https://www.googleapis.com/youtube/v3/captions/${encodeURIComponent(caption.id)}?tfmt=vtt`;
   const download = await youtubeRequest(downloadUrl, { Authorization: `Bearer ${accessToken}` });
   if (!download.ok) {
     if (download.status === 403) {
-      throw new YouTubeSourceError("RIGHTS_NOT_CONFIRMED", "Caption download is not authorized", 403);
+      throw new YouTubeSourceError(
+        "RIGHTS_NOT_CONFIRMED",
+        "Caption download is not authorized",
+        403,
+      );
     }
     throw new YouTubeSourceError(
       "YOUTUBE_API_ERROR",
@@ -143,7 +152,11 @@ export async function importYouTubeCaptions(
     );
   }
   if (!download.text.includes("-->")) {
-    throw new YouTubeSourceError("CAPTIONS_UNAVAILABLE", "Downloaded captions were empty or invalid", 404);
+    throw new YouTubeSourceError(
+      "CAPTIONS_UNAVAILABLE",
+      "Downloaded captions were empty or invalid",
+      404,
+    );
   }
 
   return {
@@ -176,7 +189,11 @@ export function parseVtt(vtt: string, mediaId: string): TranscriptSegment[] {
     const startSeconds = parseVttTimestamp(timing[0] ?? "");
     const endSeconds = parseVttTimestamp(timing[1] ?? "");
     if (startSeconds === null || endSeconds === null || endSeconds < startSeconds) continue;
-    const text = lines.slice(timingIndex + 1).join(" ").replace(/<[^>]+>/g, "").trim();
+    const text = lines
+      .slice(timingIndex + 1)
+      .join(" ")
+      .replace(/<[^>]+>/g, "")
+      .trim();
     if (!text) continue;
     segments.push({
       id: `${mediaId}-segment-${segments.length}`,

@@ -22,11 +22,13 @@ async function startApp(): Promise<{ app: INestApplication; baseUrl: string; dat
     throw error;
   }
   app.useGlobalFilters(app.get(StructuredErrorsFilter));
-  app.useGlobalPipes(new ValidationPipe({
-    whitelist: true,
-    forbidNonWhitelisted: true,
-    transform: true,
-  }));
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+    }),
+  );
   await app.listen(0, "127.0.0.1");
   const address = app.getHttpServer().address();
   assert(address && typeof address === "object");
@@ -46,20 +48,26 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
 
     const providers = await fetch(`${baseUrl}/providers`);
     assert.equal(providers.status, 200);
-    const providerList = await providers.json() as Array<{
+    const providerList = (await providers.json()) as Array<{
       name: string;
       local: boolean;
       external: boolean;
     }>;
-    assert.deepEqual(providerList.map((provider) => provider.name), ["ollama", "openai-compatible"]);
-    assert.deepEqual(providerList.map((provider) => ({
-      name: provider.name,
-      local: provider.local,
-      external: provider.external,
-    })), [
-      { name: "ollama", local: true, external: false },
-      { name: "openai-compatible", local: false, external: true },
-    ]);
+    assert.deepEqual(
+      providerList.map((provider) => provider.name),
+      ["ollama", "openai-compatible"],
+    );
+    assert.deepEqual(
+      providerList.map((provider) => ({
+        name: provider.name,
+        local: provider.local,
+        external: provider.external,
+      })),
+      [
+        { name: "ollama", local: true, external: false },
+        { name: "openai-compatible", local: false, external: true },
+      ],
+    );
 
     const workspaceResponse = await fetch(`${baseUrl}/workspaces`, {
       method: "POST",
@@ -67,7 +75,7 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       body: JSON.stringify({ name: "Engineering", description: "Test workspace" }),
     });
     assert.equal(workspaceResponse.status, 201);
-    const workspace = await workspaceResponse.json() as { id: string; name: string };
+    const workspace = (await workspaceResponse.json()) as { id: string; name: string };
     assert.equal(workspace.name, "Engineering");
 
     const invalidUrl = await fetch(`${baseUrl}/media/url`, {
@@ -80,7 +88,7 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       }),
     });
     assert.equal(invalidUrl.status, 400);
-    const invalidUrlBody = await invalidUrl.json() as { error: { code: string } };
+    const invalidUrlBody = (await invalidUrl.json()) as { error: { code: string } };
     assert.equal(invalidUrlBody.error.code, "INVALID_YOUTUBE_URL");
 
     const deniedRights = await fetch(`${baseUrl}/media/url`, {
@@ -93,7 +101,7 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       }),
     });
     assert.equal(deniedRights.status, 403);
-    const deniedRightsBody = await deniedRights.json() as { error: { code: string } };
+    const deniedRightsBody = (await deniedRights.json()) as { error: { code: string } };
     assert.equal(deniedRightsBody.error.code, "RIGHTS_NOT_CONFIRMED");
 
     const originalYouTubeApiKey = process.env.YOUTUBE_API_KEY;
@@ -110,7 +118,7 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       }),
     });
     assert.equal(missingCredentials.status, 503);
-    const missingCredentialsBody = await missingCredentials.json() as { error: { code: string } };
+    const missingCredentialsBody = (await missingCredentials.json()) as { error: { code: string } };
     assert.equal(missingCredentialsBody.error.code, "MISSING_YOUTUBE_CREDENTIALS");
 
     process.env.YOUTUBE_API_KEY = "test-api-key";
@@ -123,25 +131,32 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       }
       if (url.includes("/videos?")) {
         assert.match(url, /[?&]key=test-api-key(?:&|$)/);
-        return new Response(JSON.stringify({
-          items: [{
-            snippet: { title: "Synthetic YouTube briefing" },
-            contentDetails: { duration: "PT1M5S" },
-          }],
-        }), { status: 200 });
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                snippet: { title: "Synthetic YouTube briefing" },
+                contentDetails: { duration: "PT1M5S" },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
       }
       if (url.includes("/captions?")) {
         assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer test-access-token");
-        return new Response(JSON.stringify({
-          items: [{ id: "caption-1", snippet: { trackKind: "standard", language: "en" } }],
-        }), { status: 200 });
+        return new Response(
+          JSON.stringify({
+            items: [{ id: "caption-1", snippet: { trackKind: "standard", language: "en" } }],
+          }),
+          { status: 200 },
+        );
       }
       if (url.includes("/captions/caption-1")) {
         assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer test-access-token");
-        return new Response(
-          "WEBVTT\n\n00:12.000 --> 00:18.500\nSynthetic caption evidence.",
-          { status: 200 },
-        );
+        return new Response("WEBVTT\n\n00:12.000 --> 00:18.500\nSynthetic caption evidence.", {
+          status: 200,
+        });
       }
       return new Response(JSON.stringify({ unexpected: true }), { status: 500 });
     }) as typeof fetch;
@@ -156,7 +171,7 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
         }),
       });
       assert.equal(successfulUrl.status, 201);
-      const imported = await successfulUrl.json() as {
+      const imported = (await successfulUrl.json()) as {
         id: string;
         workspaceId: string;
         sourceId: string;
@@ -194,12 +209,12 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       body: JSON.stringify({ name: "Launch briefing", sourceType: "text" }),
     });
     assert.equal(sourceResponse.status, 201);
-    const source = await sourceResponse.json() as { id: string; workspaceId: string };
+    const source = (await sourceResponse.json()) as { id: string; workspaceId: string };
     assert.equal(source.workspaceId, workspace.id);
 
     const sources = await fetch(`${baseUrl}/workspaces/${workspace.id}/sources`);
     assert.equal(sources.status, 200);
-    const sourceList = await sources.json() as Array<{ id: string }>;
+    const sourceList = (await sources.json()) as Array<{ id: string }>;
     assert.ok(sourceList.length >= 1);
 
     const search = await fetch(
@@ -212,7 +227,7 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
     form.set("workspaceId", workspace.id);
     const upload = await fetch(`${baseUrl}/media`, { method: "POST", body: form });
     assert.equal(upload.status, 201);
-    const media = await upload.json() as {
+    const media = (await upload.json()) as {
       id: string;
       workspaceId: string;
       sourceId: string;
@@ -225,8 +240,9 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       `${baseUrl}/media?workspaceId=${encodeURIComponent(workspace.id)}`,
     );
     assert.equal(scopedMedia.status, 200);
-    assert.ok((await scopedMedia.json() as Array<{ id: string }>)
-      .some((item) => item.id === media.id));
+    assert.ok(
+      ((await scopedMedia.json()) as Array<{ id: string }>).some((item) => item.id === media.id),
+    );
 
     const externalAck = await fetch(`${baseUrl}/jobs`, {
       method: "POST",
@@ -333,7 +349,7 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       }),
     });
     assert.equal(invalidProvider.status, 400);
-    const errorBody = await invalidProvider.json() as {
+    const errorBody = (await invalidProvider.json()) as {
       error: { code: string; status: number; timestamp: string; path: string };
     };
     assert.equal(errorBody.error.code, "BAD_REQUEST");
@@ -352,7 +368,7 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       }),
     });
     assert.equal(created.status, 201);
-    const job = await created.json() as { id: string };
+    const job = (await created.json()) as { id: string };
 
     const cancelled = await fetch(
       `${baseUrl}/jobs/${job.id}/cancel?workspaceId=${encodeURIComponent(workspace.id)}`,
@@ -363,32 +379,38 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       },
     );
     assert.equal(cancelled.status, 200);
-    const cancelledBody = await cancelled.json() as { status: string };
+    const cancelledBody = (await cancelled.json()) as { status: string };
     assert.equal(cancelledBody.status, "cancelled");
-    const detail = await fetch(`${baseUrl}/jobs/${job.id}?workspaceId=${encodeURIComponent(workspace.id)}`);
-    const detailBody = await detail.json() as { error?: string };
+    const detail = await fetch(
+      `${baseUrl}/jobs/${job.id}?workspaceId=${encodeURIComponent(workspace.id)}`,
+    );
+    const detailBody = (await detail.json()) as { error?: string };
     assert.equal(detailBody.error, "User stopped the job");
 
     const retried = await fetch(
       `${baseUrl}/jobs/${job.id}/retry?workspaceId=${encodeURIComponent(workspace.id)}`,
       {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: "{}",
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
       },
     );
     assert.equal(retried.status, 201);
-    const retriedJob = await retried.json() as { id: string; status: string };
+    const retriedJob = (await retried.json()) as { id: string; status: string };
     assert.ok(retriedJob.id);
     assert.notEqual(retriedJob.id, job.id);
     assert.equal(retriedJob.status, "queued");
 
-    const missing = await fetch(`${baseUrl}/jobs/not-found?workspaceId=${encodeURIComponent(workspace.id)}`);
+    const missing = await fetch(
+      `${baseUrl}/jobs/not-found?workspaceId=${encodeURIComponent(workspace.id)}`,
+    );
     assert.equal(missing.status, 404);
-    const missingBody = await missing.json() as { error: { code: string } };
+    const missingBody = (await missing.json()) as { error: { code: string } };
     assert.equal(missingBody.error.code, "NOT_FOUND");
 
-    const artifact = await fetch(`${baseUrl}/artifacts/${job.id}?workspaceId=${encodeURIComponent(workspace.id)}`);
+    const artifact = await fetch(
+      `${baseUrl}/artifacts/${job.id}?workspaceId=${encodeURIComponent(workspace.id)}`,
+    );
     assert.equal(artifact.status, 404);
   } catch (error) {
     console.error("API test assertion failed", error);

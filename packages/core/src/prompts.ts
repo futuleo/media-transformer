@@ -1,9 +1,4 @@
-import type {
-  Evidence,
-  OutputFormat,
-  PromptThresholdPolicy,
-  TypedAnalysisPlan,
-} from "./types.js";
+import type { Evidence, OutputFormat, PromptThresholdPolicy, TypedAnalysisPlan } from "./types.js";
 
 export const PROMPT_PACK_VERSION = "1.0.0";
 export const PROMPT_DATASET_VERSION = "synthetic-v1";
@@ -59,8 +54,10 @@ const claimSchema = {
 
 const profileGoalInstructions: Record<OutputFormat, string> = {
   summary: "Produce an executive summary with summary, decisions, open questions, and timeline.",
-  presentation: "Produce a slide-ready presentation with title, slides, bullets, and speaker notes.",
-  checklist: "Produce an actionable checklist with prerequisites, ordered steps, verification, and mistakes.",
+  presentation:
+    "Produce a slide-ready presentation with title, slides, bullets, and speaker notes.",
+  checklist:
+    "Produce an actionable checklist with prerequisites, ordered steps, verification, and mistakes.",
   training: "Produce a training guide with objectives, lessons, exercises, and quiz.",
   research: "Produce a research report with claims, contradictions, confidence, and conclusion.",
 };
@@ -158,7 +155,9 @@ export const FORMAT_PROFILES: Record<OutputFormat, FormatProfile> = {
 };
 
 function materializeSchema(profile: FormatProfile): Record<string, unknown> {
-  return JSON.parse(JSON.stringify(profile.responseSchema).replaceAll("{{FORMAT}}", profile.format));
+  return JSON.parse(
+    JSON.stringify(profile.responseSchema).replaceAll("{{FORMAT}}", profile.format),
+  );
 }
 
 export function createPromptPlan(
@@ -210,9 +209,7 @@ export function createPromptTemplate(format: OutputFormat): PromptTemplate {
   };
 }
 
-export function evidenceCatalogFor(
-  evidence: Evidence[],
-): string[] {
+export function evidenceCatalogFor(evidence: Evidence[]): string[] {
   return evidence.map((item) => {
     return `[${item.id}] ${item.startSeconds.toFixed(1)}-${item.endSeconds.toFixed(1)}s: ${item.excerpt}`;
   });
@@ -231,10 +228,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function requireNonEmptyArray(
-  value: Record<string, unknown>,
-  field: string,
-): unknown[] {
+function requireNonEmptyArray(value: Record<string, unknown>, field: string): unknown[] {
   const items = value[field];
   if (!Array.isArray(items) || items.length === 0) {
     throw new PromptOutputValidationError(`Missing non-empty ${field} array`);
@@ -254,29 +248,24 @@ function validateClaim(
     throw new PromptOutputValidationError("Claim statement must be a non-empty string");
   }
   if (!Array.isArray(value.citations) || value.citations.length === 0) {
-    throw new PromptOutputValidationError(
-      `Claim "${value.statement}" has no evidence citations`,
-    );
+    throw new PromptOutputValidationError(`Claim "${value.statement}" has no evidence citations`);
   }
   for (const citation of value.citations) {
     if (!isRecord(citation)) {
       throw new PromptOutputValidationError("Citation must be an object");
     }
-    if (
-      Object.keys(citation).sort().join(",")
-      !== "endSeconds,evidenceId,startSeconds"
-    ) {
+    if (Object.keys(citation).sort().join(",") !== "endSeconds,evidenceId,startSeconds") {
       throw new PromptOutputValidationError("Citation has invalid fields");
     }
     const evidenceId = citation.evidenceId;
     const startSeconds = citation.startSeconds;
     const endSeconds = citation.endSeconds;
     if (
-      typeof evidenceId !== "string"
-      || typeof startSeconds !== "number"
-      || typeof endSeconds !== "number"
-      || !Number.isFinite(startSeconds)
-      || !Number.isFinite(endSeconds)
+      typeof evidenceId !== "string" ||
+      typeof startSeconds !== "number" ||
+      typeof endSeconds !== "number" ||
+      !Number.isFinite(startSeconds) ||
+      !Number.isFinite(endSeconds)
     ) {
       throw new PromptOutputValidationError("Citation fields have invalid types");
     }
@@ -290,20 +279,18 @@ function validateClaim(
       throw new PromptOutputValidationError(`Unknown evidence ID: ${evidenceId}`);
     }
     if (
-      startSeconds < evidence.startSeconds - CITATION_ROUNDING_TOLERANCE_SECONDS
-      || endSeconds > evidence.endSeconds + CITATION_ROUNDING_TOLERANCE_SECONDS
+      startSeconds < evidence.startSeconds - CITATION_ROUNDING_TOLERANCE_SECONDS ||
+      endSeconds > evidence.endSeconds + CITATION_ROUNDING_TOLERANCE_SECONDS
     ) {
       throw new PromptOutputValidationError(
         `Citation ${evidenceId} exceeds its persisted evidence range`,
       );
     }
     if (
-      mediaDurationSeconds !== undefined
-      && (endSeconds > mediaDurationSeconds || startSeconds > mediaDurationSeconds)
+      mediaDurationSeconds !== undefined &&
+      (endSeconds > mediaDurationSeconds || startSeconds > mediaDurationSeconds)
     ) {
-      throw new PromptOutputValidationError(
-        `Citation ${evidenceId} exceeds media duration`,
-      );
+      throw new PromptOutputValidationError(`Citation ${evidenceId} exceeds media duration`);
     }
   }
 }
@@ -350,8 +337,8 @@ export function validatePromptOutput(
 
   if (format === "summary") {
     if (
-      Object.keys(parsed).sort().join(",")
-      !== "claims,decisions,format,openQuestions,schemaVersion,summary,timeline,title"
+      Object.keys(parsed).sort().join(",") !==
+      "claims,decisions,format,openQuestions,schemaVersion,summary,timeline,title"
     ) {
       throw new PromptOutputValidationError("Summary response has invalid fields");
     }
@@ -360,18 +347,14 @@ export function validatePromptOutput(
     validateClaimArray(parsed, "openQuestions", evidenceById, mediaDurationSeconds, true);
     validateClaimArray(parsed, "timeline", evidenceById, mediaDurationSeconds, true);
   } else if (format === "presentation") {
-    if (
-      Object.keys(parsed).sort().join(",")
-      !== "claims,format,schemaVersion,slides,title"
-    ) {
+    if (Object.keys(parsed).sort().join(",") !== "claims,format,schemaVersion,slides,title") {
       throw new PromptOutputValidationError("Presentation response has invalid fields");
     }
     const slides = requireNonEmptyArray(parsed, "slides");
     for (const slide of slides) {
       if (
-        !isRecord(slide)
-        || Object.keys(slide).sort().join(",")
-          !== "bullets,speakerNotes,title"
+        !isRecord(slide) ||
+        Object.keys(slide).sort().join(",") !== "bullets,speakerNotes,title"
       ) {
         throw new PromptOutputValidationError("Presentation slide has invalid fields");
       }
@@ -388,8 +371,8 @@ export function validatePromptOutput(
     }
   } else if (format === "checklist") {
     if (
-      Object.keys(parsed).sort().join(",")
-      !== "claims,format,mistakes,prerequisites,schemaVersion,steps,title,verification"
+      Object.keys(parsed).sort().join(",") !==
+      "claims,format,mistakes,prerequisites,schemaVersion,steps,title,verification"
     ) {
       throw new PromptOutputValidationError("Checklist response has invalid fields");
     }
@@ -399,8 +382,8 @@ export function validatePromptOutput(
     validateClaimArray(parsed, "mistakes", evidenceById, mediaDurationSeconds, true);
   } else if (format === "training") {
     if (
-      Object.keys(parsed).sort().join(",")
-      !== "claims,exercises,format,lessons,objectives,quiz,schemaVersion,title"
+      Object.keys(parsed).sort().join(",") !==
+      "claims,exercises,format,lessons,objectives,quiz,schemaVersion,title"
     ) {
       throw new PromptOutputValidationError("Training response has invalid fields");
     }
@@ -410,18 +393,18 @@ export function validatePromptOutput(
     validateClaimArray(parsed, "quiz", evidenceById, mediaDurationSeconds);
   } else if (format === "research") {
     if (
-      Object.keys(parsed).sort().join(",")
-      !== "claims,confidence,contradictions,conclusion,format,schemaVersion,title"
+      Object.keys(parsed).sort().join(",") !==
+      "claims,confidence,contradictions,conclusion,format,schemaVersion,title"
     ) {
       throw new PromptOutputValidationError("Research response has invalid fields");
     }
     validateClaimArray(parsed, "contradictions", evidenceById, mediaDurationSeconds, true);
     validateClaim(parsed.conclusion, evidenceById, mediaDurationSeconds);
     if (
-      typeof parsed.confidence !== "number"
-      || !Number.isFinite(parsed.confidence)
-      || parsed.confidence < 0
-      || parsed.confidence > 1
+      typeof parsed.confidence !== "number" ||
+      !Number.isFinite(parsed.confidence) ||
+      parsed.confidence < 0 ||
+      parsed.confidence > 1
     ) {
       throw new PromptOutputValidationError("Research confidence must be between 0 and 1");
     }

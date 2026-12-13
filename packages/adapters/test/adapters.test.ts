@@ -4,10 +4,7 @@ import { createHash } from "node:crypto";
 import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type {
-  TranscriptionChunk,
-  TranscriptionChunkStore,
-} from "@media-transformer/core";
+import type { TranscriptionChunk, TranscriptionChunkStore } from "@media-transformer/core";
 import {
   CaptionVttTranscriber,
   ChatProviderError,
@@ -24,10 +21,7 @@ import {
 class MemoryChunkStore implements TranscriptionChunkStore {
   readonly chunks = new Map<string, TranscriptionChunk>();
 
-  getTranscriptionChunk(
-    mediaId: string,
-    chunkIndex: number,
-  ): TranscriptionChunk | undefined {
+  getTranscriptionChunk(mediaId: string, chunkIndex: number): TranscriptionChunk | undefined {
     return this.chunks.get(`${mediaId}:${chunkIndex}`);
   }
 
@@ -50,17 +44,11 @@ test("Whisper adapter resumes completed chunks and preserves absolute offsets", 
   await writeFile(mediaPath, "native-media");
 
   const ffprobePath = join(binDirectory, "ffprobe");
-  await writeFile(
-    ffprobePath,
-    '#!/bin/sh\necho \'{"format":{"duration":"65"}}\'\n',
-  );
+  await writeFile(ffprobePath, '#!/bin/sh\necho \'{"format":{"duration":"65"}}\'\n');
   await chmod(ffprobePath, 0o755);
 
   const ffmpegPath = join(binDirectory, "ffmpeg");
-  await writeFile(
-    ffmpegPath,
-    '#!/bin/sh\nfor arg in "$@"; do last="$arg"; done\n: > "$last"\n',
-  );
+  await writeFile(ffmpegPath, '#!/bin/sh\nfor arg in "$@"; do last="$arg"; done\n: > "$last"\n');
   await chmod(ffmpegPath, 0o755);
 
   const countPath = join(directory, "count");
@@ -127,10 +115,10 @@ test("Ollama provider validates typed responses", async () => {
   let ollamaRequestBody: Record<string, unknown> | undefined;
   globalThis.fetch = (async (_input, init) => {
     ollamaRequestBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
-    return new Response(
-    JSON.stringify({ response: '{"sections":[]}' }),
-    { status: 200, headers: { "Content-Type": "application/json" } },
-    );
+    return new Response(JSON.stringify({ response: '{"sections":[]}' }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
   }) as typeof fetch;
   try {
     const provider = new OllamaProvider("test-model", "http://127.0.0.1:11434");
@@ -140,33 +128,33 @@ test("Ollama provider validates typed responses", async () => {
     globalThis.fetch = originalFetch;
   }
 
-  globalThis.fetch = (async () => new Response(
-    JSON.stringify({ unexpected: true }),
-    { status: 200, headers: { "Content-Type": "application/json" } },
-  )) as typeof fetch;
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify({ unexpected: true }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    })) as typeof fetch;
   try {
     const provider = new OllamaProvider();
     await assert.rejects(
       provider.complete("test"),
       (error: unknown) =>
-        error instanceof ChatProviderError &&
-        error.code === "invalid_provider_response",
+        error instanceof ChatProviderError && error.code === "invalid_provider_response",
     );
   } finally {
     globalThis.fetch = originalFetch;
   }
 
-  globalThis.fetch = (async () => new Response(
-    "not-json",
-    { status: 200, headers: { "Content-Type": "text/plain" } },
-  )) as typeof fetch;
+  globalThis.fetch = (async () =>
+    new Response("not-json", {
+      status: 200,
+      headers: { "Content-Type": "text/plain" },
+    })) as typeof fetch;
   try {
     const provider = new OllamaProvider();
     await assert.rejects(
       provider.complete("test"),
       (error: unknown) =>
-        error instanceof ChatProviderError &&
-        error.code === "invalid_provider_response",
+        error instanceof ChatProviderError && error.code === "invalid_provider_response",
     );
   } finally {
     globalThis.fetch = originalFetch;
@@ -177,12 +165,11 @@ test("OpenAI-compatible provider validates choices and supports explicit auth", 
   let receivedAuthorization: string | null = null;
   const originalFetch = globalThis.fetch;
   globalThis.fetch = (async (_input, init) => {
-    receivedAuthorization =
-      new Headers(init?.headers).get("Authorization");
-    return new Response(
-      JSON.stringify({ choices: [{ message: { content: "parsed" } }] }),
-      { status: 200, headers: { "Content-Type": "application/json" } },
-    );
+    receivedAuthorization = new Headers(init?.headers).get("Authorization");
+    return new Response(JSON.stringify({ choices: [{ message: { content: "parsed" } }] }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
   }) as typeof fetch;
   try {
     const provider = new OpenAICompatibleProvider(
@@ -198,10 +185,7 @@ test("OpenAI-compatible provider validates choices and supports explicit auth", 
 });
 
 test("provider factory accepts the explicit openai alias", () => {
-  assert.equal(
-    createChatProvider("openai-compatible").name,
-    "openai-compatible",
-  );
+  assert.equal(createChatProvider("openai-compatible").name, "openai-compatible");
   assert.throws(() => createChatProvider("unknown"), /Unknown provider/);
 });
 
@@ -214,11 +198,13 @@ test("YouTube URL validation and rights guards use typed errors", async () => {
   );
   await assert.rejects(
     importYouTubeCaptions("https://youtu.be/dQw4w9WgXcQ", false),
-    (error: unknown) => error instanceof YouTubeSourceError && error.code === "RIGHTS_NOT_CONFIRMED",
+    (error: unknown) =>
+      error instanceof YouTubeSourceError && error.code === "RIGHTS_NOT_CONFIRMED",
   );
   await assert.rejects(
     importYouTubeCaptions("https://youtu.be/dQw4w9WgXcQ", true, "test-key", ""),
-    (error: unknown) => error instanceof YouTubeSourceError && error.code === "MISSING_YOUTUBE_CREDENTIALS",
+    (error: unknown) =>
+      error instanceof YouTubeSourceError && error.code === "MISSING_YOUTUBE_CREDENTIALS",
   );
 });
 
@@ -228,21 +214,20 @@ test("YouTube captions report unavailable tracks and VTT parses to transcript se
   globalThis.fetch = (async () => {
     call++;
     if (call === 1) {
-      return new Response(JSON.stringify({
-        items: [{ snippet: { title: "Test video" }, contentDetails: { duration: "PT1M5S" } }],
-      }), { status: 200 });
+      return new Response(
+        JSON.stringify({
+          items: [{ snippet: { title: "Test video" }, contentDetails: { duration: "PT1M5S" } }],
+        }),
+        { status: 200 },
+      );
     }
     return new Response(JSON.stringify({ items: [] }), { status: 200 });
   }) as typeof fetch;
   try {
     await assert.rejects(
-      importYouTubeCaptions(
-        "https://youtu.be/dQw4w9WgXcQ",
-        true,
-        "test-key",
-        "test-token",
-      ),
-      (error: unknown) => error instanceof YouTubeSourceError && error.code === "CAPTIONS_UNAVAILABLE",
+      importYouTubeCaptions("https://youtu.be/dQw4w9WgXcQ", true, "test-key", "test-token"),
+      (error: unknown) =>
+        error instanceof YouTubeSourceError && error.code === "CAPTIONS_UNAVAILABLE",
     );
   } finally {
     globalThis.fetch = originalFetch;
@@ -257,8 +242,20 @@ test("YouTube captions report unavailable tracks and VTT parses to transcript se
 Second cue`;
   const segments = parseVtt(vtt, "media-1");
   assert.deepEqual(segments, [
-    { id: "media-1-segment-0", mediaId: "media-1", startSeconds: 0, endSeconds: 2.5, text: "Hello world" },
-    { id: "media-1-segment-1", mediaId: "media-1", startSeconds: 2.5, endSeconds: 4, text: "Second cue" },
+    {
+      id: "media-1-segment-0",
+      mediaId: "media-1",
+      startSeconds: 0,
+      endSeconds: 2.5,
+      text: "Hello world",
+    },
+    {
+      id: "media-1-segment-1",
+      mediaId: "media-1",
+      startSeconds: 2.5,
+      endSeconds: 4,
+      text: "Second cue",
+    },
   ]);
   const transcriber = new CaptionVttTranscriber();
   assert.equal(typeof transcriber.transcribe, "function");

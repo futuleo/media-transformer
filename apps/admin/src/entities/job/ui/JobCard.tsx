@@ -1,13 +1,21 @@
 import type { Job } from "../../../shared/types/contracts";
 
-export function JobCard({ job, active, onSelect }: {
+export function JobCard({
+  job,
+  active,
+  onSelect,
+}: {
   job: Job;
   active: boolean;
   onSelect: (job: Job) => void;
 }) {
   const percent = Math.round(job.progress * 100);
   return (
-    <button className={`job-card ${active ? "is-selected" : ""}`} type="button" onClick={() => onSelect(job)}>
+    <button
+      className={`job-card ${active ? "is-selected" : ""}`}
+      type="button"
+      onClick={() => onSelect(job)}
+    >
       <span className="job-card__top">
         <strong>{job.outputFormat}</strong>
         <span className={`status status--${job.status}`}>{job.status}</span>
@@ -15,7 +23,9 @@ export function JobCard({ job, active, onSelect }: {
       <span className="progress-track" aria-label={`${percent}% complete`}>
         <span style={{ width: `${percent}%` }} />
       </span>
-      <small>{percent}% · {job.provider}</small>
+      <small>
+        {percent}% · {job.provider}
+      </small>
     </button>
   );
 }

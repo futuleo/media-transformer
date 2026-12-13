@@ -11,19 +11,14 @@ import {
   type Media,
   type OutputFormat,
 } from "@media-transformer/core";
-import {
-  createChatProvider,
-  WhisperCppTranscriber,
-} from "@media-transformer/adapters";
+import { createChatProvider, WhisperCppTranscriber } from "@media-transformer/adapters";
 
 const program = new Command();
 const dataDir = resolve(process.cwd(), "data");
 const mediaDir = resolve(dataDir, "media");
 mkdirSync(mediaDir, { recursive: true });
 
-program
-  .name("media-transformer")
-  .description("Local-first media transformation CLI");
+program.name("media-transformer").description("Local-first media transformation CLI");
 
 program
   .command("run")

@@ -25,5 +25,8 @@ test("media controller delegates list and upload to media service", () => {
   });
   const controller = new MediaController(mediaService);
   assert.deepEqual(controller.list(), [media]);
-  assert.equal(controller.upload({ originalname: "other.mp4" } as Express.Multer.File).originalName, "other.mp4");
+  assert.equal(
+    controller.upload({ originalname: "other.mp4" } as Express.Multer.File).originalName,
+    "other.mp4",
+  );
 });

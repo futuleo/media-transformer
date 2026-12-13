@@ -1,5 +1,9 @@
 import { Injectable } from "@nestjs/common";
-import { CaptionVttTranscriber, createChatProvider, WhisperCppTranscriber } from "@media-transformer/adapters";
+import {
+  CaptionVttTranscriber,
+  createChatProvider,
+  WhisperCppTranscriber,
+} from "@media-transformer/adapters";
 import type { ChatProvider, Transcriber } from "@media-transformer/core";
 import type { ProviderDto } from "./dto.js";
 import { StorageService } from "./storage.service.js";
