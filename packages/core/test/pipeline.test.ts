@@ -3,7 +3,16 @@ import test from "node:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SQLiteStore, runMediaJob } from "../src/index.js";
+import {
+  FORMAT_PROFILES,
+  PROMPT_THRESHOLDS,
+  PromptOutputValidationError,
+  SQLiteStore,
+  createPromptPlan,
+  createPromptTemplate,
+  parseAndValidatePromptOutput,
+  runMediaJob,
+} from "../src/index.js";
 import type { ChatProvider, Evidence, Job, Media, TranscriptSegment, Transcriber } from "../src/types.js";
 
 function temporaryStore(testName: string): { store: SQLiteStore; directory: string } {
@@ -51,11 +60,42 @@ test("job generates a timestamp-linked checklist", async () => {
     name: "fake",
     async complete() {
       return JSON.stringify({
-        sections: [{
-          title: "Prerequisites",
-          content: "Install the test dependency.",
-          evidence_ids: ["ev:job-1:00001"],
+        schemaVersion: "1.0",
+        format: "checklist",
+        title: "Test setup",
+        claims: [{
+          statement: "Install the test dependency.",
+          citations: [{
+            evidenceId: "ev:job-1:00001",
+            startSeconds: 12,
+            endSeconds: 18.5,
+          }],
         }],
+        prerequisites: [{
+          statement: "Install the test dependency.",
+          citations: [{
+            evidenceId: "ev:job-1:00001",
+            startSeconds: 12,
+            endSeconds: 18,
+          }],
+        }],
+        steps: [{
+          statement: "Install the test dependency.",
+          citations: [{
+            evidenceId: "ev:job-1:00001",
+            startSeconds: 12,
+            endSeconds: 18,
+          }],
+        }],
+        verification: [{
+          statement: "Confirm the test dependency is installed.",
+          citations: [{
+            evidenceId: "ev:job-1:00001",
+            startSeconds: 12,
+            endSeconds: 18,
+          }],
+        }],
+        mistakes: [],
       });
     },
   };
@@ -293,6 +333,108 @@ test("provider failure rejects and leaves job status available for API failure h
     ),
     /provider unavailable/,
   );
-  assert.equal(store.getJob("job-failure")?.status, "running");
+  assert.equal(store.getJob("job-failure")?.status, "failed");
+  store.close();
+});
+
+test("prompt profiles are typed, versioned, and provider-neutral", () => {
+  assert.deepEqual(Object.keys(FORMAT_PROFILES).sort(), [
+    "checklist",
+    "presentation",
+    "research",
+    "summary",
+    "training",
+  ]);
+  const plan = createPromptPlan("Create an evidence-backed summary", "summary");
+  const prompt = createPromptTemplate("summary").render(plan, [
+    "[ev:job-1:00001] 0.0-12.0s: Example evidence",
+  ]);
+  assert.match(prompt, /Prompt pack: media-transformer:1\.0\.0/);
+  assert.doesNotMatch(prompt, /(sk-[A-Za-z0-9]{8}|\/Users\/leo|Authorization:\s*Bearer)/i);
+  assert.equal(PROMPT_THRESHOLDS.validJsonRate, 1);
+  assert.equal(PROMPT_THRESHOLDS.maxInvalidCitationRate, 0);
+});
+
+test("validates citations against persisted job-scoped evidence", () => {
+  const evidence = [{
+    id: "ev:job-1:00001",
+    mediaId: "media-1",
+    jobId: "job-1",
+    startSeconds: 10,
+    endSeconds: 20,
+    excerpt: "Persisted excerpt",
+    confidence: 1,
+  }];
+  const valid = JSON.stringify({
+    schemaVersion: "1.0",
+    format: "summary",
+    title: "Valid summary",
+    summary: {
+      statement: "A supported summary.",
+      citations: [{ evidenceId: "ev:job-1:00001", startSeconds: 10, endSeconds: 15 }],
+    },
+    claims: [{
+      statement: "A supported claim.",
+      citations: [{ evidenceId: "ev:job-1:00001", startSeconds: 10, endSeconds: 15 }],
+    }],
+    decisions: [],
+    openQuestions: [],
+    timeline: [],
+  });
+  assert.doesNotThrow(() =>
+    parseAndValidatePromptOutput(valid, "summary", evidence, 30),
+  );
+
+  const outOfRange = valid.replace('"startSeconds":10', '"startSeconds":21');
+  assert.throws(
+    () => parseAndValidatePromptOutput(outOfRange, "summary", evidence, 30),
+    PromptOutputValidationError,
+  );
+});
+
+test("rejects non-finite and empty transcript evidence", async () => {
+  const { store } = temporaryStore("invalid-transcript");
+  const now = new Date().toISOString();
+  store.addMedia({
+    id: "media-1",
+    originalName: "lesson.mp4",
+    path: "/tmp/lesson.mp4",
+    sha256: "sha",
+    durationSeconds: 30,
+    createdAt: now,
+  });
+  store.addJob({
+    id: "job-1",
+    mediaId: "media-1",
+    status: "queued",
+    goal: "Create a checklist",
+    outputFormat: "checklist",
+    provider: "fake",
+    progress: 0,
+    stages: {},
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  await assert.rejects(
+    runMediaJob(store, "job-1", {
+      async transcribe(): Promise<TranscriptSegment[]> {
+        return [{
+          id: "segment-1",
+          mediaId: "media-1",
+          startSeconds: Number.NaN,
+          endSeconds: 10,
+          text: "",
+        }];
+      },
+    }, {
+      name: "fake",
+      async complete(): Promise<string> {
+        throw new Error("Provider should not run");
+      },
+    }),
+    PromptOutputValidationError,
+  );
+  assert.equal(store.getJob("job-1")?.status, "failed");
   store.close();
 });

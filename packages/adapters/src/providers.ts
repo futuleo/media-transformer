@@ -154,8 +154,6 @@ export class OpenAICompatibleProvider implements ChatProvider {
 
 export function createChatProvider(name: string): ChatProvider {
   if (name === "ollama") return new OllamaProvider();
-  if (name === "openai-compatible" || name === "openai") {
-    return new OpenAICompatibleProvider();
-  }
+  if (name === "openai-compatible") return new OpenAICompatibleProvider();
   throw new Error(`Unknown provider: ${name}`);
 }

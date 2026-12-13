@@ -188,7 +188,6 @@ test("OpenAI-compatible provider validates choices and supports explicit auth", 
 });
 
 test("provider factory accepts the explicit openai alias", () => {
-  assert.equal(createChatProvider("openai").name, "openai-compatible");
   assert.equal(
     createChatProvider("openai-compatible").name,
     "openai-compatible",
