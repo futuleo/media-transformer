@@ -14,6 +14,7 @@ import { UploadPanel } from "../../../features/upload/ui/UploadPanel";
 import { JobConfig } from "../../../features/job-config/ui/JobConfig";
 import { JobTimeline } from "../../../widgets/job-timeline/ui/JobTimeline";
 import { TranscriptViewer } from "../../../widgets/transcript-viewer/ui/TranscriptViewer";
+import { SystemStatus, type ReadinessStatus } from "../../../widgets/system-status/ui/SystemStatus";
 import { formatSeconds } from "../../../shared/lib/format";
 
 export function AdminPage() {
@@ -41,6 +42,14 @@ export function AdminPage() {
   const [sourceName, setSourceName] = useState("");
   const [workspaceManagerOpen, setWorkspaceManagerOpen] = useState(false);
   const [sourceManagerOpen, setSourceManagerOpen] = useState(false);
+  const [apiStatus, setApiStatus] = useState<ReadinessStatus>("pending");
+  const [recordingReady] = useState<ReadinessStatus>(() =>
+    typeof window !== "undefined" &&
+    "MediaRecorder" in window &&
+    Boolean(navigator.mediaDevices?.getUserMedia)
+      ? "success"
+      : "failed",
+  );
 
   async function refreshJobs() {
     try {
@@ -61,7 +70,12 @@ export function AdminPage() {
         setWorkspaces(items);
         setSelectedWorkspaceId(items[0]?.id ?? null);
       }),
-    ]).catch((cause) => setError(cause instanceof Error ? cause.message : "Could not load data"));
+    ])
+      .then(() => setApiStatus("success"))
+      .catch((cause) => {
+        setApiStatus("failed");
+        setError(cause instanceof Error ? cause.message : "Could not load data");
+      });
   }, []);
 
   useEffect(() => {
@@ -326,6 +340,78 @@ export function AdminPage() {
     setRetryExternalAcknowledged(false);
   }
 
+  async function retryReadinessChecks() {
+    setApiStatus("pending");
+    try {
+      await Promise.all([
+        refreshJobs(),
+        mediaApi.listProviders().then(setProviders),
+        mediaApi.listWorkspaces().then(setWorkspaces),
+      ]);
+      setApiStatus("success");
+    } catch (cause) {
+      setApiStatus("failed");
+      setError(cause instanceof Error ? cause.message : "Could not retry system checks");
+    }
+  }
+
+  const readinessChecks = [
+    {
+      label: "Base recording",
+      status: recordingReady,
+      detail:
+        recordingReady === "success"
+          ? "Browser recording is available"
+          : "Recording is unavailable",
+    },
+    {
+      label: "API & provider",
+      status:
+        apiStatus === "success"
+          ? providers.length
+            ? ("success" as ReadinessStatus)
+            : ("pending" as ReadinessStatus)
+          : apiStatus,
+      detail:
+        apiStatus === "failed"
+          ? "Connection needs a retry"
+          : providers.length
+            ? `${providers.length} provider${providers.length === 1 ? "" : "s"} connected`
+            : "Connecting",
+    },
+    {
+      label: "Source import",
+      status: loading
+        ? ("pending" as ReadinessStatus)
+        : media.length || sources.length
+          ? "success"
+          : "pending",
+      detail: media.length || sources.length ? "Source import is working" : "Ready for a source",
+    },
+    {
+      label: "Job execution",
+      status: jobs.length
+        ? jobs.some((job) => job.status === "running" || job.status === "queued")
+          ? ("pending" as ReadinessStatus)
+          : ("success" as ReadinessStatus)
+        : ("pending" as ReadinessStatus),
+      detail: jobs.length
+        ? `${jobs.length} job${jobs.length === 1 ? "" : "s"} available`
+        : "Ready for a job",
+    },
+    {
+      label: "Evidence & output",
+      status:
+        detail?.evidence.length || detail?.output
+          ? ("success" as ReadinessStatus)
+          : ("pending" as ReadinessStatus),
+      detail:
+        detail?.evidence.length || detail?.output
+          ? "Evidence and output checks passed"
+          : "Waiting for completed output",
+    },
+  ];
+
   return (
     <main className="app-shell">
       <header className="app-header">
@@ -357,6 +443,7 @@ export function AdminPage() {
           <span className={selectedMediaId ? "is-current" : ""}>3. Setup</span>
           <span className={selectedJobId ? "is-current" : ""}>4. Evidence & output</span>
         </nav>
+        <SystemStatus checks={readinessChecks} onRetry={() => void retryReadinessChecks()} />
         <nav className="workspace-nav" aria-label="Workspace navigation">
           <div className="workspace-switcher">
             <span>Workspace</span>

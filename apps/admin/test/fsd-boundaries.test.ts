@@ -135,3 +135,18 @@ test("Workspace and source selection changes avoid stale detail state", () => {
   assert.match(page, /setSelectedMediaId\(nextSource\?\.mediaId \?\? null\)/);
   assert.match(page, /await refreshJobs\(\)/);
 });
+
+test("Admin UI exposes compact smoke-test readiness checks", () => {
+  const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
+  const status = readFileSync(
+    join(process.cwd(), "src/widgets/system-status/ui/SystemStatus.tsx"),
+    "utf8",
+  );
+  assert.match(page, /Base recording/);
+  assert.match(page, /API & provider/);
+  assert.match(page, /Source import/);
+  assert.match(page, /Job execution/);
+  assert.match(page, /Evidence & output/);
+  assert.match(status, /Retry checks/);
+  assert.match(status, /aria-live="polite"/);
+});
