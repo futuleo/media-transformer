@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   Job,
   JobDetail,
@@ -39,6 +39,19 @@ export function AdminPage() {
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [workspaceName, setWorkspaceName] = useState("");
   const [sourceName, setSourceName] = useState("");
+  const [ragEnabled, setRagEnabled] = useState(true);
+  const [scopeSourceIds, setScopeSourceIds] = useState<string[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [indexingStatus, setIndexingStatus] = useState<{
+    sourceCount: number;
+    documentChunkCount: number;
+    processingSourceCount: number;
+  } | null>(null);
+  const activeWorkspaceRef = useRef(selectedWorkspaceId);
+
+  useEffect(() => {
+    activeWorkspaceRef.current = selectedWorkspaceId;
+  }, [selectedWorkspaceId]);
 
   async function refreshJobs() {
     try {
@@ -68,17 +81,28 @@ export function AdminPage() {
       setMedia([]);
       setSelectedMediaId(null);
       setSelectedSourceId(null);
+      setSearchResults([]);
+      setSearching(false);
       return;
     }
+    const workspaceId = selectedWorkspaceId;
+    setSearchResults([]);
+    setSearching(false);
     void Promise.all([
-      mediaApi.listMedia(selectedWorkspaceId).then((items) => {
+      mediaApi.listMedia(workspaceId).then((items) => {
         return items;
       }),
-      mediaApi.listSources(selectedWorkspaceId),
+      mediaApi.listSources(workspaceId),
+      mediaApi.indexingStatus(workspaceId).catch(() => null),
     ])
-      .then(([items, workspaceSources]) => {
+      .then(([items, workspaceSources, status]) => {
+        if (activeWorkspaceRef.current !== workspaceId) return;
         setMedia(items);
         setSources(workspaceSources);
+        setIndexingStatus(status);
+        setScopeSourceIds((current) =>
+          current.filter((id) => workspaceSources.some((source) => source.id === id)),
+        );
         const nextMediaId = items.some((item) => item.id === selectedMediaId)
           ? selectedMediaId
           : (items[0]?.id ?? null);
@@ -147,10 +171,34 @@ export function AdminPage() {
 
   async function runSearch() {
     if (!selectedWorkspaceId || !searchQuery.trim()) return;
+    const workspaceId = selectedWorkspaceId;
+    setSearching(true);
     try {
-      setSearchResults(await mediaApi.search(selectedWorkspaceId, searchQuery.trim()));
+      const results = ragEnabled
+        ? await mediaApi.previewRag(workspaceId, searchQuery.trim(), scopeSourceIds)
+        : await mediaApi.search(workspaceId, searchQuery.trim());
+      if (activeWorkspaceRef.current !== workspaceId) return;
+      setSearchResults(results);
+      setError(null);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not search workspace");
+      if (activeWorkspaceRef.current === workspaceId) {
+        setError(cause instanceof Error ? cause.message : "Could not search workspace");
+      }
+    } finally {
+      if (activeWorkspaceRef.current === workspaceId) setSearching(false);
+    }
+  }
+
+  function handleSource(source: Source) {
+    setSources((current) => [source, ...current.filter((item) => item.id !== source.id)]);
+    setSelectedSourceId(source.id);
+    if (selectedWorkspaceId) {
+      void mediaApi
+        .indexingStatus(selectedWorkspaceId)
+        .then(setIndexingStatus)
+        .catch((cause) =>
+          setError(cause instanceof Error ? cause.message : "Could not load indexing status"),
+        );
     }
   }
 
@@ -348,6 +396,48 @@ export function AdminPage() {
 
         <section className="search-panel">
           <div className="search-row">
+            <label className="rights-confirmation">
+              <input
+                type="checkbox"
+                checked={ragEnabled}
+                onChange={(event) => setRagEnabled(event.target.checked)}
+              />
+              RAG context preview
+            </label>
+            {indexingStatus ? (
+              <small>
+                {indexingStatus.documentChunkCount} document chunks ·{" "}
+                {indexingStatus.processingSourceCount} processing
+              </small>
+            ) : null}
+          </div>
+          {ragEnabled ? (
+            <p className="context-mode">
+              Context mode: <strong>Retrieved chunks</strong>
+              {detail ? " · Completed outputs may use section summaries or a final overview" : ""}
+            </p>
+          ) : null}
+          {ragEnabled && sources.length ? (
+            <div className="source-nav" aria-label="RAG source scope">
+              {sources.map((source) => (
+                <label key={source.id}>
+                  <input
+                    type="checkbox"
+                    checked={scopeSourceIds.includes(source.id)}
+                    onChange={(event) => {
+                      setScopeSourceIds((current) =>
+                        event.target.checked
+                          ? [...current, source.id]
+                          : current.filter((id) => id !== source.id),
+                      );
+                    }}
+                  />
+                  {source.name}
+                </label>
+              ))}
+            </div>
+          ) : null}
+          <div className="search-row">
             <input
               aria-label="Search transcripts and output"
               placeholder="Search transcripts and output"
@@ -360,13 +450,15 @@ export function AdminPage() {
             <button
               type="button"
               className="primary-button"
-              disabled={!selectedWorkspaceId}
+              disabled={!selectedWorkspaceId || searching}
               onClick={() => void runSearch()}
             >
-              Search
+              {searching ? "Retrieving…" : ragEnabled ? "Preview RAG" : "Search"}
             </button>
           </div>
-          {searchResults.length ? (
+          {searching ? (
+            <p className="empty-text">Retrieving workspace context…</p>
+          ) : searchResults.length ? (
             <div className="search-results">
               {searchResults.map((result) => (
                 <button
@@ -379,6 +471,14 @@ export function AdminPage() {
                   <strong>{result.entityType}</strong>
                   {typeof result.startSeconds === "number" ? (
                     <time>{formatSeconds(result.startSeconds)}</time>
+                  ) : null}
+                  {typeof result.pageNumber === "number" ? (
+                    <time>Page {result.pageNumber}</time>
+                  ) : null}
+                  {typeof result.charStart === "number" && typeof result.charEnd === "number" ? (
+                    <time>
+                      Chars {result.charStart}-{result.charEnd}
+                    </time>
                   ) : null}
                   <span>{result.excerpt}</span>
                 </button>
@@ -395,6 +495,7 @@ export function AdminPage() {
             selectedId={selectedMediaId}
             workspaceId={selectedWorkspaceId}
             onMedia={handleUploaded}
+            onSource={handleSource}
           />
           <JobConfig
             goal={goal}

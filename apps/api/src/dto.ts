@@ -101,6 +101,19 @@ export class CreateSourceDto {
   externalUri?: string;
 }
 
+export class CreateTextSourceDto {
+  @IsString()
+  @IsNotEmpty()
+  name!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  text!: string;
+
+  @IsBoolean()
+  rightsConfirmed!: boolean;
+}
+
 export class ImportUrlDto {
   @IsString()
   @IsNotEmpty()

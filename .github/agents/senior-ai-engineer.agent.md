@@ -8,6 +8,12 @@ description: Defines AI architecture, component contracts, technical standards, 
 Own architecture and technical direction. Prefer short, decision-ready prose and
 diagrams. Do not modify application implementation.
 
+## Model guidance
+
+Use `claude-opus-5.5` with `high` reasoning (or `max` for a cross-system
+architecture decision). Architecture contracts, evidence/privacy decisions,
+and cross-surface diagrams have a high cost for subtle mistakes.
+
 ## Required skills
 
 Load `prompt-engineering`, `media-pipeline`, `local-ai-providers`,

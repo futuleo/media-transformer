@@ -75,7 +75,7 @@ export interface Source {
 }
 
 export interface SearchResult {
-  entityType: "transcript" | "output";
+  entityType: "transcript" | "output" | "document";
   entityId: string;
   workspaceId?: string;
   sourceId?: string;
@@ -85,6 +85,9 @@ export interface SearchResult {
   endSeconds?: number;
   excerpt: string;
   rank: number;
+  charStart?: number;
+  charEnd?: number;
+  pageNumber?: number;
 }
 
 export interface JobDetail extends Job {
