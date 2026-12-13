@@ -2,7 +2,6 @@ import { createHash, randomUUID } from "node:crypto";
 import type {
   ChatProvider,
   ChunkSummary,
-  DocumentOverview,
   Evidence,
   Job,
   NormalizedChunk,
@@ -66,16 +65,13 @@ export function validateTimestampRange(
   }
 }
 
-export function validateEvidence(
-  evidence: Evidence,
-  mediaDurationSeconds?: number,
-): void {
+export function validateEvidence(evidence: Evidence, mediaDurationSeconds?: number): void {
   if (evidence.offsetStart !== undefined && evidence.offsetEnd !== undefined) {
     if (
-      !Number.isInteger(evidence.offsetStart)
-      || !Number.isInteger(evidence.offsetEnd)
-      || evidence.offsetStart < 0
-      || evidence.offsetEnd <= evidence.offsetStart
+      !Number.isInteger(evidence.offsetStart) ||
+      !Number.isInteger(evidence.offsetEnd) ||
+      evidence.offsetStart < 0 ||
+      evidence.offsetEnd <= evidence.offsetStart
     ) {
       throw new PipelineError(
         "INVALID_OUTPUT_SCHEMA",
@@ -89,17 +85,9 @@ export function validateEvidence(
         "Evidence contains no supported evidence range",
       );
     }
-    validateTimestampRange(
-      evidence.startSeconds,
-      evidence.endSeconds,
-      mediaDurationSeconds,
-    );
+    validateTimestampRange(evidence.startSeconds, evidence.endSeconds, mediaDurationSeconds);
   }
-  if (
-    evidence.excerpt.trim().length === 0 ||
-    evidence.confidence < 0 ||
-    evidence.confidence > 1
-  ) {
+  if (evidence.excerpt.trim().length === 0 || evidence.confidence < 0 || evidence.confidence > 1) {
     throw new PipelineError("INVALID_OUTPUT_SCHEMA", "Evidence contains invalid required fields");
   }
 }
@@ -135,7 +123,10 @@ export function normalizeTextChunks(
   const maxChars = options.maxChars ?? 4000;
   const overlapChars = options.overlapChars ?? 200;
   if (maxChars < 1 || maxChars > 4000) {
-    throw new PipelineError("INVALID_OUTPUT_SCHEMA", "Text chunks must be between 1 and 4000 characters");
+    throw new PipelineError(
+      "INVALID_OUTPUT_SCHEMA",
+      "Text chunks must be between 1 and 4000 characters",
+    );
   }
   if (overlapChars < 0 || overlapChars >= maxChars) {
     throw new PipelineError("INVALID_OUTPUT_SCHEMA", "Text chunk overlap is invalid");
@@ -198,7 +189,8 @@ export function normalizePdfPages(
   }
   const text = textParts.join("");
   const pageForOffset = (position: number): number | undefined =>
-    boundaries.find((boundary) => position >= boundary.start && position <= boundary.end)?.pageNumber;
+    boundaries.find((boundary) => position >= boundary.start && position <= boundary.end)
+      ?.pageNumber;
   return normalizeTextChunks(text, {
     ...options,
     pageStartOffset: pageForOffset,
@@ -207,20 +199,31 @@ export function normalizePdfPages(
 }
 
 export function deduplicateTranscriptSegments(
-  segments: Array<{ id: string; mediaId: string; startSeconds: number; endSeconds: number; text: string }>,
+  segments: Array<{
+    id: string;
+    mediaId: string;
+    startSeconds: number;
+    endSeconds: number;
+    text: string;
+  }>,
 ): typeof segments {
   const kept: typeof segments = [];
-  for (const segment of [...segments].sort((a, b) =>
-    a.startSeconds - b.startSeconds || a.endSeconds - b.endSeconds || a.id.localeCompare(b.id),
+  for (const segment of [...segments].sort(
+    (a, b) =>
+      a.startSeconds - b.startSeconds || a.endSeconds - b.endSeconds || a.id.localeCompare(b.id),
   )) {
     const duplicate = kept.some((existing) => {
       if (existing.mediaId !== segment.mediaId) return false;
       if (existing.text.trim() === segment.text.trim()) return true;
-      const overlapSeconds = Math.max(0,
-        Math.min(existing.endSeconds, segment.endSeconds)
-        - Math.max(existing.startSeconds, segment.startSeconds));
-      return overlapSeconds > 0
-        && existing.text.trim().toLowerCase() === segment.text.trim().toLowerCase();
+      const overlapSeconds = Math.max(
+        0,
+        Math.min(existing.endSeconds, segment.endSeconds) -
+          Math.max(existing.startSeconds, segment.startSeconds),
+      );
+      return (
+        overlapSeconds > 0 &&
+        existing.text.trim().toLowerCase() === segment.text.trim().toLowerCase()
+      );
     });
     if (!duplicate) kept.push(segment);
   }
@@ -277,9 +280,10 @@ export function createSectionSummaries(
       .join(" ")
       .slice(0, maxSectionChars)
       .trim();
-    const boundedText = summaryText.length === maxSectionChars
-      ? `${summaryText.slice(0, Math.max(1, maxSectionChars - 1)).trimEnd()}…`
-      : summaryText;
+    const boundedText =
+      summaryText.length === maxSectionChars
+        ? `${summaryText.slice(0, Math.max(1, maxSectionChars - 1)).trimEnd()}…`
+        : summaryText;
     sections.push({
       id: `section-summary:${chunks[0].documentId}:${String(sections.length + 1).padStart(6, "0")}`,
       workspaceId: chunks[0].workspaceId,
@@ -298,10 +302,7 @@ export function createSectionSummaries(
   return sections;
 }
 
-export function createOverviewContext(
-  sectionSummaries: SectionSummary[],
-  maxChars = 8000,
-): string {
+export function createOverviewContext(sectionSummaries: SectionSummary[], maxChars = 8000): string {
   return sectionSummaries
     .map((section) => section.summary)
     .join("\n")
@@ -461,8 +462,8 @@ export async function runMediaJob(
       const existingDocument = store.getNormalizedDocument(documentId);
       if (existingDocument) {
         if (
-          existingDocument.workspaceId !== job.workspaceId
-          || existingDocument.sourceId !== sourceId
+          existingDocument.workspaceId !== job.workspaceId ||
+          existingDocument.sourceId !== sourceId
         ) {
           throw new Error("Normalized document belongs to another workspace or source");
         }
@@ -502,8 +503,8 @@ export async function runMediaJob(
             chunkIndex: normalizedChunks.length,
             offsetStart: globalOffset + piece.offsetStart,
             offsetEnd: globalOffset + piece.offsetEnd,
-            startSeconds: segment.startSeconds + (segmentDuration * pieceStartRatio),
-            endSeconds: segment.startSeconds + (segmentDuration * pieceEndRatio),
+            startSeconds: segment.startSeconds + segmentDuration * pieceStartRatio,
+            endSeconds: segment.startSeconds + segmentDuration * pieceEndRatio,
           });
         }
         globalOffset += segment.text.length + 1;
@@ -597,10 +598,7 @@ export async function runMediaJob(
   try {
     if (job.ragMode) {
       if (!job.workspaceId) {
-        throw new PipelineError(
-          "INVALID_OUTPUT_SCHEMA",
-          "RAG mode requires a workspace",
-        );
+        throw new PipelineError("INVALID_OUTPUT_SCHEMA", "RAG mode requires a workspace");
       }
       stages = {
         ...stages,
@@ -642,10 +640,7 @@ export async function runMediaJob(
       };
     }
     const plan = createPromptPlan(job.goal, job.outputFormat);
-    let prompt = createPromptTemplate(job.outputFormat).render(
-      plan,
-      evidenceCatalogFor(evidence),
-    );
+    let prompt = createPromptTemplate(job.outputFormat).render(plan, evidenceCatalogFor(evidence));
     if (job.ragMode && job.workspaceId) {
       const documentId = `document:${media.id}`;
       const overview = store.getDocumentOverview(documentId);
