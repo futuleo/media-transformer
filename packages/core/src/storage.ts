@@ -106,6 +106,74 @@ export class SQLiteStore {
     this.ensureColumn("transcript_segments", "job_id", "TEXT");
     this.ensureColumn("evidence", "job_id", "TEXT");
     this.runMigrations();
+    this.backfillLegacyWorkspaceData();
+  }
+
+  private backfillLegacyWorkspaceData(): void {
+    const legacyMediaCount = (
+      this.db.prepare("SELECT COUNT(*) AS count FROM media WHERE workspace_id IS NULL").get() as { count: number }
+    ).count;
+    const legacyJobCount = (
+      this.db.prepare("SELECT COUNT(*) AS count FROM jobs WHERE workspace_id IS NULL").get() as { count: number }
+    ).count;
+    if (legacyMediaCount === 0 && legacyJobCount === 0) return;
+
+    let workspace = this.db.prepare(
+      "SELECT id FROM workspaces ORDER BY created_at LIMIT 1",
+    ).get() as { id: string } | undefined;
+    if (!workspace) {
+      const now = new Date().toISOString();
+      const defaultWorkspace: Workspace = {
+        id: "workspace-default",
+        name: "Personal Workspace",
+        description: "Default workspace for local media",
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.createWorkspace(defaultWorkspace);
+      workspace = { id: defaultWorkspace.id };
+    }
+
+    const transaction = this.db.transaction(() => {
+      const mediaRows = this.db.prepare(
+        "SELECT id, original_name, created_at FROM media WHERE workspace_id IS NULL",
+      ).all() as Array<{ id: string; original_name: string; created_at: string }>;
+      const insertSource = this.db.prepare(`
+        INSERT OR IGNORE INTO sources (
+          id, workspace_id, name, source_type, media_id, external_uri,
+          status, created_at, updated_at
+        )
+        VALUES (?, ?, ?, 'media', ?, NULL, 'ready', ?, ?)
+      `);
+      for (const media of mediaRows) {
+        const sourceId = `source-${media.id}`;
+        insertSource.run(
+          sourceId,
+          workspace.id,
+          media.original_name,
+          media.id,
+          media.created_at,
+          media.created_at,
+        );
+        this.db.prepare(`
+          UPDATE media SET workspace_id = ?, source_id = ? WHERE id = ?
+        `).run(workspace.id, sourceId, media.id);
+      }
+      this.db.prepare(`
+        UPDATE jobs
+        SET workspace_id = ?
+        WHERE workspace_id IS NULL
+      `).run(workspace.id);
+      this.db.prepare(`
+        UPDATE jobs
+        SET source_id = COALESCE(
+          source_id,
+          (SELECT source_id FROM media WHERE media.id = jobs.media_id)
+        )
+        WHERE source_id IS NULL
+      `).run();
+    });
+    transaction();
   }
 
   private runMigrations(): void {
