@@ -61,6 +61,20 @@ function assertGroundedOutput(output, context) {
     if (!Array.isArray(section.evidence_ids)) {
       throw new Error("Each section requires an evidence_ids array");
     }
+    if (section.evidence_ids.length === 0) {
+      throw new Error("Each section requires at least one evidence ID");
+    }
+  }
+
+  if (vars.requiredSection) {
+    const requiredSection = String(vars.requiredSection).toLowerCase();
+    const hasRequiredSection = data.sections.some((section) =>
+      typeof section.title === "string"
+      && section.title.trim().toLowerCase() === requiredSection,
+    );
+    if (!hasRequiredSection) {
+      throw new Error(`Missing required section: ${vars.requiredSection}`);
+    }
   }
   return true;
 }

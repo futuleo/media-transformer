@@ -71,6 +71,40 @@ if (!fs.existsSync(promptfooResultPath)) {
   const promptfoo = JSON.parse(fs.readFileSync(promptfooResultPath, "utf8"));
   const rows = promptfoo.results?.results ?? promptfoo.results ?? [];
   if (!Array.isArray(rows) || rows.length === 0) fail("Promptfoo returned no test results");
+  if (rows.length !== fixture.fixtures.length) {
+    fail(`Promptfoo returned ${rows.length} test results; fixture dataset has ${fixture.fixtures.length}`);
+  }
+
+  const fixtureByFormat = new Map(fixture.fixtures.map((test) => [test.format, test]));
+  for (const row of rows) {
+    const vars = row.testCase?.vars ?? row.vars ?? {};
+    const expected = fixtureByFormat.get(String(vars.format ?? ""));
+    if (!expected) {
+      fail(`Promptfoo result has unknown or missing format: ${vars.format ?? "missing"}`);
+      continue;
+    }
+    if (String(vars.requiredSection ?? "") !== expected.requiredSection) {
+      fail(`${expected.id}: Promptfoo requiredSection does not match the fixture`);
+    }
+    if (String(vars.goal ?? "") !== expected.goal) {
+      fail(`${expected.id}: Promptfoo goal does not match the fixture`);
+    }
+    if (Number(vars.durationSeconds) !== expected.durationSeconds) {
+      fail(`${expected.id}: Promptfoo duration does not match the fixture`);
+    }
+    if (String(vars.evidenceCatalog ?? "") !== expected.evidenceCatalog) {
+      fail(`${expected.id}: Promptfoo evidence catalog does not match the fixture`);
+    }
+    if (String(vars.unsupportedClaimText ?? "") !== expected.unsupportedClaimText) {
+      fail(`${expected.id}: Promptfoo unsupported claim does not match the fixture`);
+    }
+    const promptRequiredIds = Array.isArray(vars.requiredEvidenceIds)
+      ? vars.requiredEvidenceIds
+      : String(vars.requiredEvidenceIds ?? "").split(/[,\s]+/).filter(Boolean);
+    if (JSON.stringify(promptRequiredIds) !== JSON.stringify(expected.requiredEvidenceIds)) {
+      fail(`${expected.id}: Promptfoo evidence requirements do not match the fixture`);
+    }
+  }
 
   const passCount = rows.filter((row) => row.success === true).length;
   const testPassRate = rows.length === 0 ? 0 : passCount / rows.length;
@@ -103,6 +137,12 @@ if (!fs.existsSync(promptfooResultPath)) {
     const evidenceIds = parsed.sections.flatMap((section) =>
       Array.isArray(section.evidence_ids) ? section.evidence_ids : [],
     );
+    const hasEmptyEvidenceSection = parsed.sections.some((section) =>
+      !Array.isArray(section.evidence_ids) || section.evidence_ids.length === 0,
+    );
+    if (hasEmptyEvidenceSection) {
+      invalidCitationCount += 1;
+    }
     if (evidenceIds.some((id) => !validIds.has(id))) {
       invalidCitationCount += 1;
     }
@@ -124,12 +164,19 @@ if (!fs.existsSync(promptfooResultPath)) {
       unsupportedClaimCount += 1;
     }
 
+    const requiredSection = String(vars.requiredSection ?? "").toLowerCase();
+    const hasRequiredSection = requiredSection
+      && parsed.sections.some((section) =>
+        typeof section.title === "string"
+        && section.title.trim().toLowerCase() === requiredSection,
+      );
     if (parsed.sections.every((section) =>
       typeof section.title === "string"
       && typeof section.content === "string"
-      && Array.isArray(section.evidence_ids),
+      && Array.isArray(section.evidence_ids)
+      && section.evidence_ids.length > 0
     )) {
-      sectionCompletenessCount += 1;
+      if (!requiredSection || hasRequiredSection) sectionCompletenessCount += 1;
     }
     const requiredIds = Array.isArray(vars.requiredEvidenceIds)
       ? vars.requiredEvidenceIds

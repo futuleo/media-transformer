@@ -29,7 +29,7 @@
       "format": "checklist",
       "goal": "Turn the instructions into an ordered action checklist.",
       "durationSeconds": 3600,
-      "evidenceCatalog": "[ev:00003] 5.0-17.5s: Back up the configuration.\\n[ev:00004] 3520.0-3588.0s: Restart the service and verify health.",
+      "evidenceCatalog": "[ev:00003] 5.0-17.5s: Back up the configuration.\n[ev:00004] 3520.0-3588.0s: Restart the service and verify health.",
       "requiredEvidenceIds": ["ev:00003", "ev:00004"],
       "unsupportedClaimText": "Delete the production database.",
       "requiredSection": "checklist"

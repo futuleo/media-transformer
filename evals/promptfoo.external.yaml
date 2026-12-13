@@ -16,6 +16,7 @@ tests:
       durationSeconds: 18.5
       evidenceCatalog: "[ev:00001] 12.0-18.5s: Install the test dependency before running the suite."
       requiredEvidenceIds: "ev:00001"
+      requiredSection: overview
       unsupportedClaimText: "A database migration is required."
     assert:
       - type: is-json

@@ -8,4 +8,5 @@ coverage/
 *.tsbuildinfo
 *.db
 data/
+evals/results/
 
