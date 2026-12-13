@@ -66,3 +66,8 @@ test("External provider retry requires explicit acknowledgement", () => {
   assert.match(viewer, /disabled=\{busy \|\| \(externalProvider && !externalTrafficAcknowledged\)\}/);
   assert.match(page, /retryExternalAcknowledged/);
 });
+
+test("Retry result selects the new job", () => {
+  const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
+  assert.match(page, /setSelectedJobId\(retried\.id\)/);
+});

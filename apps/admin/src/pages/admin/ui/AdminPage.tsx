@@ -194,13 +194,14 @@ export function AdminPage() {
     setActionBusy(true);
     try {
       if (action === "retry") {
-        await mediaApi.retryJob(
+        const retried = await mediaApi.retryJob(
           selectedJobId,
           selectedWorkspaceId ?? undefined,
           providers.find((item) => item.name === detail?.provider)?.external
             ? retryExternalAcknowledged
             : undefined,
         );
+        setSelectedJobId(retried.id);
       } else {
         await mediaApi.cancelJob(selectedJobId, selectedWorkspaceId ?? undefined);
       }
