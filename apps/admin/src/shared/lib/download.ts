@@ -1,4 +1,4 @@
-/** Saves text as a file through the browser; the object URL is released right after the click. */
+/** Saves text as a file through the browser; the object URL is released shortly after the click. */
 export function downloadTextFile(filename: string, mimeType: string, content: string): void {
   const url = URL.createObjectURL(new Blob([content], { type: `${mimeType};charset=utf-8` }));
   const link = document.createElement("a");
@@ -7,5 +7,5 @@ export function downloadTextFile(filename: string, mimeType: string, content: st
   document.body.append(link);
   link.click();
   link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

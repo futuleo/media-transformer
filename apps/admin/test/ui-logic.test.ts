@@ -301,7 +301,17 @@ test("downloads always include JSON and add Markdown for readable sections", () 
   assert.equal(json.mimeType, "application/json");
   assert.deepEqual(JSON.parse(json.content), value);
   assert.equal(markdown.filename, "outcome-job-1-x.md");
-  assert.equal(markdown.content, "# Checklist · Lecture\n\n## Intro\n\nHello\n");
+  assert.equal(
+    markdown.content,
+    "# Checklist · Lecture\n\n## Intro\n\nHello\n\n_Evidence: gone Evidence not fully verified._\n",
+  );
+  const [, verified] = outputDownloads(
+    "job-4",
+    "T",
+    { sections: [{ title: "A", content: "B", evidence_ids: ["e1"] }] },
+    known,
+  );
+  assert.equal(verified.content, "# T\n\n## A\n\nB\n\n_Evidence: e1_\n");
 
   const rawOnly = outputDownloads("job-2", "T", { other: true }, known);
   assert.deepEqual(

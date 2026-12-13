@@ -60,6 +60,11 @@ export function AppSidebar({
           {state === "loading" ? <option value="">Loading…</option> : null}
           {state === "error" ? <option value="">Unavailable</option> : null}
           {state === "ready" && workspaces.length === 0 ? <option value="">None yet</option> : null}
+          {state === "ready" && workspaces.length > 0 && !selectedId ? (
+            <option value="" disabled>
+              Choose a workspace
+            </option>
+          ) : null}
           {workspaces.map((workspace) => (
             <option key={workspace.id} value={workspace.id}>
               {workspace.name}

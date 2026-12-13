@@ -192,6 +192,23 @@ function renderWizard(props: Partial<Parameters<typeof CreateOutcomeWizard>[0]>)
   );
 }
 
+test("wizard shows loading and load errors instead of the empty state", () => {
+  const loading = renderWizard({ sources: [], sourcesState: "loading" });
+  assert.match(loading, /Loading sources/);
+  assert.doesNotMatch(loading, /No media sources yet/);
+  const failed = renderWizard({
+    sources: [],
+    sourcesState: "error",
+    sourcesError: "Offline",
+    onRetrySources: noop,
+  });
+  assert.match(failed, /Sources could not be loaded/);
+  assert.match(failed, /Offline/);
+  assert.match(failed, />Retry</);
+  assert.doesNotMatch(failed, /No media sources yet/);
+  assert.match(renderWizard({ sources: [], sourcesState: "ready" }), /No media sources yet/);
+});
+
 test("wizard starts by choosing library sources with checkboxes and offers import instead of a second input", () => {
   const html = renderWizard({});
   assert.match(html, /Step 1 of 3: Sources/);

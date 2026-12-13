@@ -116,6 +116,7 @@ export function WorkspaceView({
   const detail: JobDetailData | null = jobDetail.detail;
   const detailId = detail?.id ?? null;
   const clearSeek = useCallback(() => setSeekRequest(null), []);
+  const clearSelection = useCallback(() => setSelection(null), []);
 
   const outcomeCounts = useMemo(
     () => countJobsBySource(jobsResource.jobs, sources),
@@ -138,6 +139,7 @@ export function WorkspaceView({
       return;
     }
     if (view !== "sources") setHighlightedSourceId(null);
+    if (view !== "outcomes") focusDetailPending.current = false;
     if (view === "search") setSearchFocusToken((token) => token + 1);
     else if (!focusDetailPending.current) viewHeadingRef.current?.focus();
   }, [view]);
@@ -151,6 +153,10 @@ export function WorkspaceView({
     setSelection({ sourceId: imported.id, nonce: selectionNonce.current });
     setPendingImportMediaId(null);
   }, [pendingImportMediaId, sources]);
+
+  useEffect(() => {
+    if (jobDetail.status === "error") focusDetailPending.current = false;
+  }, [jobDetail.status]);
 
   useEffect(() => {
     if (focusToken === 0 || !focusDetailPending.current) return;
@@ -307,7 +313,11 @@ export function WorkspaceView({
       {view === "new" ? (
         <CreateOutcomeWizard
           sources={sources}
+          sourcesState={data.status}
+          sourcesError={data.error}
+          onRetrySources={() => void data.reload()}
           selection={selection}
+          onSelectionConsumed={clearSelection}
           providers={providers}
           providerState={providerState}
           onRetryProviders={onRetryProviders}

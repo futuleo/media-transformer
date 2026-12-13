@@ -35,7 +35,8 @@ export function AdminPage() {
   const current = routeWorkspaceId
     ? workspaces.workspaces.find((workspace) => workspace.id === routeWorkspaceId)
     : undefined;
-  const missingWorkspace = loaded && routeWorkspaceId !== null && !current;
+  const missingWorkspace =
+    loaded && routeWorkspaceId !== null && !current && workspaces.workspaces.length > 0;
   const firstWorkspaceId = workspaces.workspaces[0]?.id ?? null;
 
   // The root (or an unknown path) opens the first workspace; the URL is replaced, not stacked.

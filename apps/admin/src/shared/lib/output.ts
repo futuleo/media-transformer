@@ -105,8 +105,17 @@ function slug(value: string): string {
   return value.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "outcome";
 }
 
-function toMarkdown(title: string, sections: Array<{ title: string; content: string }>): string {
-  const body = sections.map((section) => `## ${section.title}\n\n${section.content}`);
+function toMarkdown(title: string, sections: LooseSection[]): string {
+  const body = sections.map((section) => {
+    const ids = [...section.evidence_ids, ...section.missing_evidence_ids];
+    const unverified = section.evidence_ids.length === 0 || section.missing_evidence_ids.length > 0;
+    const notes = [
+      ids.length > 0 ? `Evidence: ${ids.join(", ")}` : null,
+      unverified ? "Evidence not fully verified." : null,
+    ].filter(Boolean);
+    const footer = notes.length > 0 ? `\n\n_${notes.join(" ")}_` : "";
+    return `## ${section.title}\n\n${section.content}${footer}`;
+  });
   return `# ${title}\n\n${body.join("\n\n")}\n`;
 }
 

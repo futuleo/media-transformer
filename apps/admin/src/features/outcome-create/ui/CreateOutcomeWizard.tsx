@@ -36,7 +36,11 @@ export interface SourceSelection {
  */
 export function CreateOutcomeWizard({
   sources,
+  sourcesState = "ready",
+  sourcesError = null,
+  onRetrySources,
   selection,
+  onSelectionConsumed,
   providers,
   providerState,
   onRetryProviders,
@@ -46,7 +50,13 @@ export function CreateOutcomeWizard({
 }: {
   /** All workspace sources; only media-backed ones are offered. */
   sources: Source[];
+  /** Load state of the source list; the empty state is only shown once it has loaded. */
+  sourcesState?: "loading" | "ready" | "error";
+  sourcesError?: string | null;
+  onRetrySources?: () => void;
   selection: SourceSelection | null;
+  /** Called once the imported-source selection has been applied so it is not replayed later. */
+  onSelectionConsumed?: () => void;
   providers: Provider[];
   providerState: ProviderLoadState;
   onRetryProviders: () => void;
@@ -86,8 +96,9 @@ export function CreateOutcomeWizard({
           : [...current.sourceIds, target.id],
       }));
       setStep(1);
+      onSelectionConsumed?.();
     }
-  }, [selection, sources]);
+  }, [selection, sources, onSelectionConsumed]);
 
   useEffect(() => {
     if (stepChanged.current) {
@@ -185,7 +196,18 @@ export function CreateOutcomeWizard({
       <div className="stack">
         {step === 1 ? (
           <>
-            {candidates.length === 0 ? (
+            {sourcesState === "loading" && sources.length === 0 ? (
+              <LoadingState label="Loading sources…" />
+            ) : sourcesState === "error" && sources.length === 0 ? (
+              <Notice
+                tone="error"
+                title="Sources could not be loaded"
+                actionLabel={onRetrySources ? "Retry" : undefined}
+                onAction={onRetrySources}
+              >
+                {sourcesError ?? "Try again in a moment."}
+              </Notice>
+            ) : candidates.length === 0 ? (
               <EmptyState
                 title="No media sources yet"
                 action={

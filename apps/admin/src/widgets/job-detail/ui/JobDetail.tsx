@@ -438,19 +438,19 @@ function OutputPanel({
             </pre>
           </>
         ) : (
-          view.sections.map((section) => {
+          view.sections.map((section, index) => {
             const missing = "missing_evidence_ids" in section ? section.missing_evidence_ids : [];
             return (
-              <article key={section.title} className="output__section">
+              <article key={`${index}:${section.title}`} className="output__section">
                 <h3>{section.title}</h3>
                 <p>{section.content}</p>
                 <p className="output__evidence">
                   <span>Evidence</span>
-                  {section.evidence_ids.map((id) => {
+                  {section.evidence_ids.map((id, position) => {
                     const item = detail.evidence.find((entry) => entry.id === id);
                     return item ? (
                       <SeekButton
-                        key={id}
+                        key={`${position}:${id}`}
                         seconds={item.startSeconds}
                         canSeek={canSeek}
                         onSeek={onSeek}
