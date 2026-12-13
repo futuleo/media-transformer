@@ -242,6 +242,45 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
     };
     assert.equal(externalAckBody.error.code, "EXTERNAL_TRAFFIC_ACK_REQUIRED");
 
+    const acknowledgedExternalJob = await fetch(`${baseUrl}/jobs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mediaId: media.id,
+        workspaceId: workspace.id,
+        goal: "Summarize externally",
+        provider: "openai-compatible",
+        externalTrafficAcknowledged: true,
+      }),
+    });
+    assert.equal(acknowledgedExternalJob.status, 201);
+    const externalJob = await acknowledgedExternalJob.json() as { id: string };
+    const externalCancelled = await fetch(
+      `${baseUrl}/jobs/${externalJob.id}/cancel?workspaceId=${encodeURIComponent(workspace.id)}`,
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" },
+    );
+    assert.equal(externalCancelled.status, 200);
+
+    const deniedExternalRetry = await fetch(
+      `${baseUrl}/jobs/${externalJob.id}/retry?workspaceId=${encodeURIComponent(workspace.id)}`,
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" },
+    );
+    assert.equal(deniedExternalRetry.status, 400);
+    const deniedRetryBody = await deniedExternalRetry.json() as {
+      error: { code: string };
+    };
+    assert.equal(deniedRetryBody.error.code, "EXTERNAL_TRAFFIC_ACK_REQUIRED");
+
+    const acknowledgedExternalRetry = await fetch(
+      `${baseUrl}/jobs/${externalJob.id}/retry?workspaceId=${encodeURIComponent(workspace.id)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ externalTrafficAcknowledged: true }),
+      },
+    );
+    assert.equal(acknowledgedExternalRetry.status, 201);
+
     const mismatchSourceResponse = await fetch(`${baseUrl}/workspaces/${workspace.id}/sources`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
