@@ -70,6 +70,8 @@ export function AdminPage() {
       setMedia([]);
       setSelectedMediaId(null);
       setSelectedSourceId(null);
+      setSelectedJobId(null);
+      setDetail(null);
       return;
     }
     void Promise.all([
@@ -180,8 +182,9 @@ export function AdminPage() {
       await mediaApi.deleteSource(selectedWorkspaceId, selectedSourceId);
       const remaining = sources.filter((source) => source.id !== selectedSourceId);
       setSources(remaining);
-      setSelectedSourceId(remaining[0]?.id ?? null);
-      setMedia((current) => current);
+      const nextSource = remaining[0];
+      setSelectedSourceId(nextSource?.id ?? null);
+      setSelectedMediaId(nextSource?.mediaId ?? null);
       setSourceManagerOpen(false);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not remove source");
@@ -339,6 +342,8 @@ export function AdminPage() {
               value={selectedWorkspaceId ?? ""}
               onChange={(event) => {
                 setSelectedWorkspaceId(event.target.value || null);
+                setSelectedJobId(null);
+                setDetail(null);
                 setExternalTrafficAcknowledged(false);
                 setRetryExternalAcknowledged(false);
               }}

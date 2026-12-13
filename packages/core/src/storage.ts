@@ -1,6 +1,6 @@
 import Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, unlinkSync } from "node:fs";
 import { dirname } from "node:path";
 import type {
   Evidence,
@@ -922,7 +922,49 @@ export class SQLiteStore {
   }
 
   deleteWorkspace(id: string): boolean {
-    const result = this.db.prepare("DELETE FROM workspaces WHERE id = ?").run(id);
+    const media = this.db
+      .prepare("SELECT id, path FROM media WHERE workspace_id = ?")
+      .all(id) as Array<{ id: string; path: string }>;
+    const jobs = this.db.prepare("SELECT id FROM jobs WHERE workspace_id = ?").all(id) as Array<{
+      id: string;
+    }>;
+    const mediaIds = media.map((item) => item.id);
+    const jobIds = jobs.map((item) => item.id);
+    const result = this.db.transaction(() => {
+      if (jobIds.length) {
+        const placeholders = jobIds.map(() => "?").join(",");
+        this.db
+          .prepare(`DELETE FROM output_artifacts WHERE job_id IN (${placeholders})`)
+          .run(...jobIds);
+        this.db.prepare(`DELETE FROM jobs WHERE id IN (${placeholders})`).run(...jobIds);
+      }
+      if (mediaIds.length) {
+        const placeholders = mediaIds.map(() => "?").join(",");
+        this.db
+          .prepare(`DELETE FROM evidence WHERE media_id IN (${placeholders})`)
+          .run(...mediaIds);
+        this.db
+          .prepare(`DELETE FROM transcript_segments WHERE media_id IN (${placeholders})`)
+          .run(...mediaIds);
+        this.db
+          .prepare(`DELETE FROM transcription_chunks WHERE media_id IN (${placeholders})`)
+          .run(...mediaIds);
+        this.db.prepare(`DELETE FROM media WHERE id IN (${placeholders})`).run(...mediaIds);
+      }
+      this.db.prepare("DELETE FROM content_search WHERE workspace_id = ?").run(id);
+      this.db.prepare("DELETE FROM source_chunks WHERE workspace_id = ?").run(id);
+      this.db.prepare("DELETE FROM sources WHERE workspace_id = ?").run(id);
+      return this.db.prepare("DELETE FROM workspaces WHERE id = ?").run(id);
+    })();
+    if (result.changes > 0) {
+      for (const item of media) {
+        try {
+          unlinkSync(item.path);
+        } catch {
+          // The media row is authoritative; a missing file is already cleaned up.
+        }
+      }
+    }
     return result.changes > 0;
   }
 

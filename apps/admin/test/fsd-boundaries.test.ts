@@ -127,3 +127,10 @@ test("Workspace and source rename/remove preserve workspace-scoped API routes", 
   assert.match(api, /method: "PATCH"/);
   assert.match(api, /method: "DELETE"/);
 });
+
+test("Workspace and source selection changes avoid stale detail state", () => {
+  const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
+  assert.match(page, /setSelectedJobId\(null\)/);
+  assert.match(page, /setDetail\(null\)/);
+  assert.match(page, /setSelectedMediaId\(nextSource\?\.mediaId \?\? null\)/);
+});
