@@ -20,7 +20,14 @@ export function JobCard({
         <strong>{job.outputFormat}</strong>
         <span className={`status status--${job.status}`}>{job.status}</span>
       </span>
-      <span className="progress-track" aria-label={`${percent}% complete`}>
+      <span
+        className="progress-track"
+        role="progressbar"
+        aria-label={`${job.outputFormat} job progress`}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent}
+      >
         <span style={{ width: `${percent}%` }} />
       </span>
       <small>

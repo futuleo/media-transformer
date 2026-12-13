@@ -52,7 +52,6 @@ export class ProviderService {
       return false;
     }
   }
-
   list(): ProviderDto[] {
     return this.providers;
   }

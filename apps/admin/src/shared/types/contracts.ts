@@ -92,3 +92,10 @@ export interface JobDetail extends Job {
   segments: TranscriptSegment[];
   evidence: Evidence[];
 }
+
+export interface Provider {
+  name: string;
+  local: boolean;
+  external: boolean;
+  endpointHost?: string;
+}

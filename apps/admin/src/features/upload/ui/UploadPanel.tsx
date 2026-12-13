@@ -57,22 +57,35 @@ export function UploadPanel({
         <span>01</span>
         <h2>Source media</h2>
       </div>
-      <div className="upload-choice" role="radiogroup" aria-label="Source type">
-        <button
-          type="button"
-          className={choice === "file" ? "is-active" : ""}
-          onClick={() => setChoice("file")}
-        >
-          File
-        </button>
-        <button
-          type="button"
-          className={choice === "url" ? "is-active" : ""}
-          onClick={() => setChoice("url")}
-        >
-          YouTube URL
-        </button>
-      </div>
+      <fieldset className="upload-choice">
+        <legend>Source type</legend>
+        <label className={choice === "file" ? "is-active" : ""}>
+          <input
+            type="radio"
+            name="source-type"
+            value="file"
+            checked={choice === "file"}
+            onChange={() => setChoice("file")}
+          />
+          <span>
+            <strong>Local file</strong>
+            <small>Upload private audio or video</small>
+          </span>
+        </label>
+        <label className={choice === "url" ? "is-active" : ""}>
+          <input
+            type="radio"
+            name="source-type"
+            value="url"
+            checked={choice === "url"}
+            onChange={() => setChoice("url")}
+          />
+          <span>
+            <strong>YouTube URL</strong>
+            <small>Import accessible captions</small>
+          </span>
+        </label>
+      </fieldset>
       {choice === "url" ? (
         <div className="url-import">
           <label htmlFor="youtube-url">YouTube URL</label>
@@ -109,6 +122,12 @@ export function UploadPanel({
             type="button"
             onClick={() => inputRef.current?.click()}
             disabled={uploading}
+            onDragOver={(event) => event.preventDefault()}
+            onDrop={(event) => {
+              event.preventDefault();
+              const file = event.dataTransfer.files?.[0];
+              if (file) void upload(file);
+            }}
           >
             <span className="dropzone__icon" aria-hidden="true">
               ＋

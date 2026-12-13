@@ -11,6 +11,7 @@ export function TranscriptViewer({
   busy,
   externalProvider,
   externalTrafficAcknowledged,
+  providerHost,
   onExternalTrafficAcknowledged,
 }: {
   detail: JobDetail;
@@ -19,6 +20,7 @@ export function TranscriptViewer({
   busy: boolean;
   externalProvider: boolean;
   externalTrafficAcknowledged: boolean;
+  providerHost?: string;
   onExternalTrafficAcknowledged: (value: boolean) => void;
 }) {
   const playerRef = useRef<HTMLAudioElement>(null);
@@ -65,14 +67,14 @@ export function TranscriptViewer({
       </header>
 
       {externalProvider && (detail.status === "failed" || detail.status === "cancelled") ? (
-        <label className="rights-confirmation">
+        <label className="rights-confirmation external-confirmation detail-external-confirmation">
           <input
             type="checkbox"
             checked={externalTrafficAcknowledged}
             onChange={(event) => onExternalTrafficAcknowledged(event.target.checked)}
             disabled={busy}
           />
-          I acknowledge that retrying will send media data to the external provider.
+          Acknowledge retry traffic to {providerHost ?? "the external provider endpoint"}.
         </label>
       ) : null}
 
@@ -84,7 +86,14 @@ export function TranscriptViewer({
             <strong>Processing media</strong>
             <small>{Math.round(detail.progress * 100)}% complete</small>
           </div>
-          <div className="progress-track">
+          <div
+            className="progress-track"
+            role="progressbar"
+            aria-label="Job progress"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(detail.progress * 100)}
+          >
             <span style={{ width: `${detail.progress * 100}%` }} />
           </div>
         </div>
@@ -112,6 +121,7 @@ export function TranscriptViewer({
                   type="button"
                   className={activeSegment === segment.id ? "is-active" : ""}
                   onClick={() => seek(segment)}
+                  aria-label={`Seek to ${formatSeconds(segment.startSeconds)}: ${segment.text}`}
                 >
                   <time>{formatSeconds(segment.startSeconds)}</time>
                   <span>{segment.text}</span>
@@ -151,6 +161,7 @@ export function TranscriptViewer({
                                 text: evidence.excerpt,
                               })
                             }
+                            aria-label={`Seek to evidence at ${formatSeconds(evidence.startSeconds)}: ${evidence.excerpt}`}
                           >
                             {formatSeconds(evidence.startSeconds)} · Evidence
                           </button>
