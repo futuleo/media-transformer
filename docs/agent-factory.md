@@ -18,6 +18,7 @@ single general agent.
 | ai-engineer | Prompt packs and AI pipeline behavior | prompt-engineering, media-pipeline, local-ai-providers |
 | eval-engineer | Prompt/model evaluation and quality gates | model-evaluation, prompt-engineering, testing-ci |
 | senior-ai-engineer | Architecture, contracts, diagrams, standards, and run/eval/privacy guidance | prompt-engineering, media-pipeline, local-ai-providers, testing-ci, pr-lifecycle |
+| documentation-maintainer | Source-backed documentation drift updates | documentation-maintainer, prompt-engineering, pr-lifecycle, testing-ci |
 
 ## Pull request lifecycle
 
@@ -32,7 +33,8 @@ The orchestrator links PRs and blocks merge until CI and review are complete.
 3. Nest and React agents implement against those contracts independently.
 4. Test/CI validates behavior and reproducible checks.
 5. Reviewer performs a read-only review.
-6. The orchestrator integrates and reports the final result.
+6. Documentation maintainer checks repository docs against source truth.
+7. The orchestrator integrates and reports the final result.
 
 ## Branch/session rule
 
