@@ -38,16 +38,22 @@ export function jobSourceId(job: Job, sources: Source[]): string | undefined {
   return sources.find((source) => source.mediaId === job.mediaId)?.id;
 }
 
+/** All sources an outcome draws on, including those of multi-source outcomes. */
+export function jobSourceIds(job: Job, sources: Source[]): string[] {
+  if (job.sourceIds?.length) return job.sourceIds;
+  const id = jobSourceId(job, sources);
+  return id ? [id] : [];
+}
+
 export function countJobsBySource(jobs: Job[], sources: Source[]): Map<string, number> {
   const counts = new Map<string, number>();
   for (const job of jobs) {
-    const id = jobSourceId(job, sources);
-    if (id) counts.set(id, (counts.get(id) ?? 0) + 1);
+    for (const id of jobSourceIds(job, sources)) counts.set(id, (counts.get(id) ?? 0) + 1);
   }
   return counts;
 }
 
 export function jobsForSource(jobs: Job[], sources: Source[], sourceId: string | null): Job[] {
   const sorted = [...jobs].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  return sourceId ? sorted.filter((job) => jobSourceId(job, sources) === sourceId) : sorted;
+  return sourceId ? sorted.filter((job) => jobSourceIds(job, sources).includes(sourceId)) : sorted;
 }

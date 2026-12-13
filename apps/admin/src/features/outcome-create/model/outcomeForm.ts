@@ -22,6 +22,7 @@ export function toJobRequest(draft: JobDraft, source: Source, provider: Provider
     mediaId: source.mediaId as string,
     workspaceId: source.workspaceId,
     sourceId: source.id,
+    sourceIds: [source.id],
     goal: draft.goal.trim(),
     outputFormat: draft.format,
     provider: provider.name,

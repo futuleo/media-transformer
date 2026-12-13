@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NestFactory } from "@nestjs/core";
@@ -646,6 +646,83 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
     else process.env.OPENAI_COMPATIBLE_URL = originalOpenAiCompatibleUrl;
     if (originalDataDir === undefined) delete process.env.MEDIA_TRANSFORMER_DATA_DIR;
     else process.env.MEDIA_TRANSFORMER_DATA_DIR = originalDataDir;
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("POST /jobs accepts sourceIds and validates workspace and readiness", async () => {
+  const { app, baseUrl, dataDir } = await startApp();
+  try {
+    app.get(InMemoryJobQueue).setHandler(async () => {});
+    const store = app.get(StorageService).store;
+    const now = new Date().toISOString();
+    const ws = store.createWorkspace({ id: "ws-1", name: "One", createdAt: now, updatedAt: now });
+    const other = store.createWorkspace({
+      id: "ws-2",
+      name: "Two",
+      createdAt: now,
+      updatedAt: now,
+    });
+    for (const name of ["s1", "s2", "foreign", "pending"])
+      await writeFile(join(dataDir, `${name}.mp4`), "x");
+    const make = (id: string, workspaceId: string, status: "ready" | "processing" = "ready") => {
+      store.addMedia({
+        id: `media-${id}`,
+        workspaceId,
+        originalName: `${id}.mp4`,
+        path: join(dataDir, `${id}.mp4`),
+        sha256: id,
+        createdAt: now,
+      });
+      store.createSource({
+        id,
+        workspaceId,
+        name: id,
+        sourceType: "media",
+        mediaId: `media-${id}`,
+        status,
+        createdAt: now,
+        updatedAt: now,
+      });
+    };
+    make("s1", ws.id);
+    make("s2", ws.id);
+    make("foreign", other.id);
+    make("pending", ws.id, "processing");
+
+    const post = (body: Record<string, unknown>) =>
+      fetch(`${baseUrl}/jobs`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workspaceId: ws.id,
+          goal: "Summarize",
+          provider: "ollama",
+          ...body,
+        }),
+      });
+
+    const created = await post({ sourceIds: ["s1", "s2"] });
+    assert.equal(created.status, 201);
+    const job = (await created.json()) as {
+      sourceId: string;
+      sourceIds: string[];
+      mediaId: string;
+    };
+    assert.deepEqual(job.sourceIds, ["s1", "s2"]);
+    assert.equal(job.sourceId, "s1");
+    assert.equal(job.mediaId, "media-s1");
+    assert.deepEqual(store.listJobSourceIds((job as unknown as { id: string }).id), ["s1", "s2"]);
+
+    assert.equal((await post({ sourceIds: ["s1", "foreign"] })).status, 400);
+    assert.equal((await post({ sourceIds: ["s1", "pending"] })).status, 409);
+    assert.equal((await post({ sourceIds: ["missing"] })).status, 404);
+
+    const legacy = await post({ sourceId: "s2", mediaId: "media-s2" });
+    assert.equal(legacy.status, 201);
+    assert.deepEqual(((await legacy.json()) as { sourceIds: string[] }).sourceIds, ["s2"]);
+  } finally {
+    await app.close();
     await rm(dataDir, { recursive: true, force: true });
   }
 });

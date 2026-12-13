@@ -100,6 +100,7 @@ export const mediaApi = {
     mediaId: string;
     workspaceId?: string;
     sourceId?: string;
+    sourceIds?: string[];
     goal: string;
     outputFormat: string;
     provider: string;

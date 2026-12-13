@@ -1116,3 +1116,129 @@ test("summary hierarchy is bounded and stores hashes and resumable stage metadat
   store.close();
   rmSync(directory, { recursive: true, force: true });
 });
+
+test("multi-source job persists sourceIds and uses media and document evidence", async () => {
+  const { store, directory } = temporaryStore("multi-source");
+  const now = new Date().toISOString();
+  const workspace = store.createWorkspace({
+    id: "workspace-multi",
+    name: "Multi",
+    createdAt: now,
+    updatedAt: now,
+  });
+  const mediaA: Media = {
+    id: "media-a",
+    workspaceId: workspace.id,
+    originalName: "a.mp4",
+    path: "/tmp/a.mp4",
+    sha256: "a",
+    durationSeconds: 60,
+    createdAt: now,
+  };
+  const mediaB: Media = { ...mediaA, id: "media-b", originalName: "b.mp4", sha256: "b" };
+  const docMedia: Media = {
+    ...mediaA,
+    id: "media-doc",
+    originalName: "notes.txt",
+    sha256: "doc",
+    contentType: "text/plain",
+  };
+  store.addMedia(mediaA);
+  store.addMedia(mediaB);
+  const mk = (id: string, sourceType: "media" | "text", mediaId: string) =>
+    store.createSource({
+      id,
+      workspaceId: workspace.id,
+      name: id,
+      sourceType,
+      mediaId,
+      status: "ready",
+      createdAt: now,
+      updatedAt: now,
+    });
+  mk("source-a", "media", "media-a");
+  mk("source-b", "media", "media-b");
+  const docText = "Budget notes: the vendor contract renews in March.";
+  store.addDocumentImport(
+    docMedia,
+    {
+      id: "source-doc",
+      workspaceId: workspace.id,
+      name: "notes",
+      sourceType: "text",
+      status: "ready",
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      chunks: [
+        {
+          sourceId: "source-doc",
+          workspaceId: workspace.id,
+          text: docText,
+          sourceType: "text",
+          startOffset: 0,
+          endOffset: docText.length,
+          sha256: sha256Text(docText),
+        },
+      ],
+    },
+  );
+
+  store.addJob({
+    id: "job-multi",
+    workspaceId: workspace.id,
+    sourceId: "source-a",
+    sourceIds: ["source-a", "source-b", "source-doc", "source-a"],
+    mediaId: "media-a",
+    status: "queued",
+    goal: "Summarize everything",
+    outputFormat: "summary",
+    provider: "fake",
+    progress: 0,
+    stages: {},
+    createdAt: now,
+    updatedAt: now,
+  });
+  assert.deepEqual(store.getJob("job-multi")?.sourceIds, ["source-a", "source-b", "source-doc"]);
+
+  const transcribed: string[] = [];
+  let prompt = "";
+  await runMediaJob(
+    store,
+    "job-multi",
+    (mediaId) => ({
+      async transcribe(): Promise<TranscriptSegment[]> {
+        transcribed.push(mediaId);
+        return [
+          { id: "s1", mediaId, startSeconds: 1, endSeconds: 5, text: `Spoken in ${mediaId}.` },
+        ];
+      },
+    }),
+    {
+      name: "fake",
+      async complete(p: string) {
+        prompt = p;
+        return JSON.stringify({
+          schemaVersion: "1.0",
+          format: "summary",
+          title: "All",
+          claims: [],
+          summary: { statement: "Covered.", citations: [] },
+          decisions: [],
+          openQuestions: [],
+          timeline: [],
+        });
+      },
+    },
+  ).catch(() => undefined);
+
+  assert.deepEqual(transcribed.sort(), ["media-a", "media-b"]);
+  assert.ok(prompt.includes("Spoken in media-a"));
+  assert.ok(prompt.includes("Spoken in media-b"));
+  assert.ok(prompt.includes("vendor contract renews"));
+  assert.deepEqual(store.listJobSourceIds("job-multi"), ["source-a", "source-b", "source-doc"]);
+  assert.equal(store.searchChunks(workspace.id, "vendor", 5, ["source-doc", "source-a"]).length, 1);
+  store.close();
+  rmSync(directory, { recursive: true, force: true });
+});

@@ -737,8 +737,12 @@ export class SQLiteStore {
       if (!media) return { released: false, reason: "media_not_found" };
       if (media.fileStatus === "deleted") return { released: false, reason: "already_deleted" };
       const jobs = this.db
-        .prepare("SELECT status, created_at FROM jobs WHERE media_id = ?")
-        .all(mediaId) as Array<{ status: string; created_at: string }>;
+        .prepare(
+          `SELECT status, created_at FROM jobs WHERE media_id = @mediaId
+           OR id IN (SELECT js.job_id FROM job_sources js JOIN sources s ON s.id = js.source_id
+                     WHERE s.media_id = @mediaId)`,
+        )
+        .all({ mediaId }) as Array<{ status: string; created_at: string }>;
       if (jobs.some((job) => job.status === "queued" || job.status === "running")) {
         return { released: false, reason: "job_active" };
       }
@@ -798,6 +802,10 @@ export class SQLiteStore {
   }
 
   addJob(job: Job): void {
+    const sourceIds = [
+      ...new Set(job.sourceIds?.length ? job.sourceIds : job.sourceId ? [job.sourceId] : []),
+    ];
+    job = { ...job, sourceId: sourceIds[0] ?? job.sourceId, sourceIds };
     this.db
       .prepare(
         `
@@ -827,6 +835,18 @@ export class SQLiteStore {
         createdAt: job.createdAt,
         updatedAt: job.updatedAt,
       });
+    const insertSource = this.db.prepare(
+      "INSERT INTO job_sources (job_id, source_id, position) VALUES (?, ?, ?)",
+    );
+    sourceIds.forEach((sourceId, index) => insertSource.run(job.id, sourceId, index));
+  }
+
+  listJobSourceIds(jobId: string): string[] {
+    return (
+      this.db
+        .prepare("SELECT source_id FROM job_sources WHERE job_id = ? ORDER BY position")
+        .all(jobId) as Array<{ source_id: string }>
+    ).map((row) => row.source_id);
   }
 
   updateJob(
@@ -1567,8 +1587,15 @@ export class SQLiteStore {
     workspaceId: string,
     query: string,
     limit = 8,
-    sourceId?: string,
+    sourceFilter?: string | string[],
   ): ChunkSearchResult[] {
+    const sourceIds = [
+      ...new Set(
+        (Array.isArray(sourceFilter) ? sourceFilter : sourceFilter ? [sourceFilter] : []).filter(
+          Boolean,
+        ),
+      ),
+    ];
     if (!workspaceId.trim()) {
       throw new Error("Workspace ID is required for chunk retrieval");
     }
@@ -1577,7 +1604,7 @@ export class SQLiteStore {
     }
     const trimmed = query.trim();
     if (!trimmed) return [];
-    if (sourceId) {
+    for (const sourceId of sourceIds) {
       const source = this.getSource(sourceId);
       if (!source || source.workspaceId !== workspaceId) {
         throw new Error("Source does not belong to retrieval workspace");
@@ -1590,9 +1617,11 @@ export class SQLiteStore {
       workspaceId,
       limit: Math.max(1, Math.min(limit, 50)),
     };
-    if (sourceId) {
-      conditions.push("source_id = @sourceId");
-      values.sourceId = sourceId;
+    if (sourceIds.length) {
+      conditions.push(`source_id IN (${sourceIds.map((_, i) => `@source${i}`).join(", ")})`);
+      sourceIds.forEach((sourceId, i) => {
+        values[`source${i}`] = sourceId;
+      });
     }
     const rows = this.db
       .prepare(
@@ -1842,9 +1871,16 @@ export class SQLiteStore {
   }
 
   private hasActiveJobs(column: "workspace_id" | "source_id" | "id", value: string): boolean {
+    const linked =
+      column === "source_id"
+        ? ` OR id IN (SELECT job_id FROM job_sources WHERE source_id = @value)`
+        : "";
     return !!this.db
-      .prepare(`SELECT 1 FROM jobs WHERE ${column} = ? AND status IN ('queued', 'running') LIMIT 1`)
-      .get(value);
+      .prepare(
+        `SELECT 1 FROM jobs WHERE (${column} = @value${linked})
+         AND status IN ('queued', 'running') LIMIT 1`,
+      )
+      .get({ value });
   }
 
   private hasActiveJobsForMedia(mediaIds: string[]): boolean {
@@ -1852,10 +1888,12 @@ export class SQLiteStore {
     const placeholders = mediaIds.map(() => "?").join(",");
     return !!this.db
       .prepare(
-        `SELECT 1 FROM jobs WHERE media_id IN (${placeholders})
+        `SELECT 1 FROM jobs WHERE (media_id IN (${placeholders})
+         OR id IN (SELECT js.job_id FROM job_sources js JOIN sources s ON s.id = js.source_id
+                   WHERE s.media_id IN (${placeholders})))
          AND status IN ('queued', 'running') LIMIT 1`,
       )
-      .get(...mediaIds);
+      .get(...mediaIds, ...mediaIds);
   }
 
   /** Deletes media rows and their derived transcript data; files are removed separately. */
@@ -2377,6 +2415,7 @@ export class SQLiteStore {
       id: row.id,
       workspaceId: row.workspace_id ?? undefined,
       sourceId: row.source_id ?? undefined,
+      sourceIds: this.listJobSourceIds(row.id),
       mediaId: row.media_id,
       ragMode: row.rag_mode === 1,
       ragTopK: row.rag_top_k ?? 8,

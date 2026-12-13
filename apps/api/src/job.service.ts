@@ -12,8 +12,10 @@ import {
   MediaCleanupError,
   OUTPUT_FORMATS,
   JobCancelledError,
+  isDocumentSource,
   runMediaJob,
   type Job,
+  type Media,
 } from "@media-transformer/core";
 import type { ArtifactDto, CreateJobDto, JobDetailDto, JobProgressDto } from "./dto.js";
 import { InMemoryJobQueue } from "./job.queue.js";
@@ -56,62 +58,108 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException(`Supported formats: ${OUTPUT_FORMATS.join(", ")}`);
     }
 
-    const media = dto.mediaId
-      ? this.mediaService.get(dto.mediaId)
-      : this.storage.store.listMedia()[0];
-    if (!media) throw new NotFoundException("Media not found");
-    if (media.fileStatus === "deleted") {
-      throw new HttpException(
-        {
-          code: "MEDIA_FILE_DELETED",
-          message: "Original media file was deleted after a successful job; re-upload to run again",
-          details: { mediaId: media.id },
-        },
-        409,
-      );
+    let legacyMedia: Media | undefined;
+    let requestedIds = [
+      ...new Set([...(dto.sourceId ? [dto.sourceId] : []), ...(dto.sourceIds ?? [])]),
+    ];
+    if (requestedIds.length === 0) {
+      legacyMedia = dto.mediaId
+        ? this.mediaService.get(dto.mediaId)
+        : this.storage.store.listMedia()[0];
+      if (!legacyMedia) throw new NotFoundException("Media not found");
+      if (legacyMedia.sourceId) requestedIds = [legacyMedia.sourceId];
     }
+    const explicitMedia = dto.mediaId ? this.mediaService.get(dto.mediaId) : undefined;
 
-    if (!existsSync(media.path)) {
-      throw new HttpException(
-        {
-          code: "MEDIA_FILE_MISSING",
-          message: "Original media file is unavailable",
-          details: { mediaId: media.id },
-        },
-        409,
-      );
-    }
-
+    const sources = requestedIds.map((id) => {
+      const source = this.storage.store.getSource(id);
+      if (!source) throw new NotFoundException("Source not found");
+      return source;
+    });
     const workspaceId =
-      dto.workspaceId ?? media.workspaceId ?? this.storage.store.ensureDefaultWorkspace().id;
+      dto.workspaceId ??
+      sources[0]?.workspaceId ??
+      legacyMedia?.workspaceId ??
+      this.storage.store.ensureDefaultWorkspace().id;
     if (workspaceId && !this.storage.store.getWorkspace(workspaceId)) {
       throw new NotFoundException("Workspace not found");
     }
-    if (workspaceId && media.workspaceId && media.workspaceId !== workspaceId) {
-      throw new BadRequestException("Media belongs to another workspace");
-    }
-    const sourceId = dto.sourceId ?? media.sourceId;
-    if (sourceId) {
-      const source = this.storage.store.getSource(sourceId);
-      if (!source) throw new NotFoundException("Source not found");
+
+    const mediaBySource = new Map<string, Media>();
+    for (const source of sources) {
       if (workspaceId && source.workspaceId !== workspaceId) {
         throw new BadRequestException("Source belongs to another workspace");
       }
-      if (source.mediaId && source.mediaId !== media.id) {
+      const media =
+        source.mediaId !== undefined
+          ? this.mediaService.get(source.mediaId)
+          : sources.length === 1
+            ? (explicitMedia ?? legacyMedia)
+            : undefined;
+      if (explicitMedia && media && explicitMedia.id !== media.id) {
+        throw this.sourceMediaMismatch(source.id, media.id, explicitMedia.id);
+      }
+      if (source.status !== "ready") {
+        throw this.notProcessable(source.id, `Source is ${source.status}`);
+      }
+      if (isDocumentSource(source)) {
+        if (this.storage.store.listSourceChunks(source.id).length === 0) {
+          throw this.notProcessable(source.id, "Source has no extracted text");
+        }
+        if (media) mediaBySource.set(source.id, media);
+        continue;
+      }
+      if (!media) throw this.notProcessable(source.id, "Source has no media");
+      mediaBySource.set(source.id, media);
+    }
+    if (explicitMedia && sources.length > 1) {
+      const owner = sources.find((source) => mediaBySource.get(source.id)?.id === explicitMedia.id);
+      if (!owner) {
+        throw this.sourceMediaMismatch(
+          sources[0].id,
+          mediaBySource.get(sources[0].id)?.id,
+          explicitMedia.id,
+        );
+      }
+    }
+
+    const primarySource = sources.find((source) => !isDocumentSource(source)) ?? sources[0];
+    const media =
+      explicitMedia ??
+      (primarySource ? mediaBySource.get(primarySource.id) : undefined) ??
+      legacyMedia;
+    if (!media) throw new NotFoundException("Media not found");
+
+    for (const item of new Set([media, ...mediaBySource.values()])) {
+      const source = sources.find((candidate) => mediaBySource.get(candidate.id) === item);
+      if (source && isDocumentSource(source)) continue;
+      if (item.fileStatus === "deleted") {
         throw new HttpException(
           {
-            code: "SOURCE_MEDIA_MISMATCH",
-            message: "Source and media do not match",
-            details: {
-              sourceId,
-              sourceMediaId: source.mediaId,
-              mediaId: media.id,
-            },
+            code: "MEDIA_FILE_DELETED",
+            message:
+              "Original media file was deleted after a successful job; re-upload to run again",
+            details: { mediaId: item.id },
           },
           409,
         );
       }
+      if (!existsSync(item.path)) {
+        throw new HttpException(
+          {
+            code: "MEDIA_FILE_MISSING",
+            message: "Original media file is unavailable",
+            details: { mediaId: item.id },
+          },
+          409,
+        );
+      }
+      if (workspaceId && item.workspaceId && item.workspaceId !== workspaceId) {
+        throw new BadRequestException("Media belongs to another workspace");
+      }
     }
+    const sourceIds = sources.map((source) => source.id);
+    const sourceId = sourceIds[0];
 
     const provider = dto.provider ?? "ollama";
     try {
@@ -137,6 +185,7 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
       id,
       workspaceId,
       sourceId,
+      sourceIds,
       mediaId: media.id,
       ragMode: dto.ragMode ?? false,
       ragTopK: dto.ragTopK ?? 8,
@@ -216,6 +265,32 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
     if (!deleted) throw new NotFoundException("Job not found");
   }
 
+  private sourceMediaMismatch(
+    sourceId: string,
+    sourceMediaId: string | undefined,
+    mediaId: string,
+  ) {
+    return new HttpException(
+      {
+        code: "SOURCE_MEDIA_MISMATCH",
+        message: "Source and media do not match",
+        details: { sourceId, sourceMediaId, mediaId },
+      },
+      409,
+    );
+  }
+
+  private notProcessable(sourceId: string, reason: string) {
+    return new HttpException(
+      {
+        code: "SOURCE_NOT_PROCESSABLE",
+        message: reason,
+        details: { sourceId },
+      },
+      409,
+    );
+  }
+
   retry(id: string, workspaceId?: string, externalTrafficAcknowledged?: boolean): Job {
     const job = this.requireJob(id, workspaceId);
     if (job.status !== "failed" && job.status !== "cancelled") {
@@ -224,7 +299,7 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
     return this.create({
       mediaId: job.mediaId,
       workspaceId: job.workspaceId,
-      sourceId: job.sourceId,
+      sourceIds: job.sourceIds,
       goal: job.goal,
       outputFormat: job.outputFormat,
       provider: job.provider,
@@ -254,7 +329,7 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
       await runMediaJob(
         this.storage.store,
         jobId,
-        this.providers.createTranscriber(job.mediaId),
+        (mediaId) => this.providers.createTranscriber(mediaId),
         this.providers.createProvider(job.provider),
         { signal: controller.signal },
       );

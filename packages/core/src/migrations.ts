@@ -315,4 +315,23 @@ export const CORE_MIGRATIONS: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_media_file_status ON media(workspace_id, file_status);
     `,
   },
+  {
+    version: 9,
+    name: "multi_source_jobs",
+    sql: `
+      CREATE TABLE IF NOT EXISTS job_sources (
+        job_id TEXT NOT NULL,
+        source_id TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        PRIMARY KEY (job_id, source_id),
+        FOREIGN KEY(job_id) REFERENCES jobs(id) ON DELETE CASCADE,
+        FOREIGN KEY(source_id) REFERENCES sources(id) ON DELETE CASCADE
+      );
+      CREATE INDEX IF NOT EXISTS idx_job_sources_source ON job_sources(source_id);
+      INSERT OR IGNORE INTO job_sources (job_id, source_id, position)
+      SELECT j.id, j.source_id, 0 FROM jobs j
+      JOIN sources s ON s.id = j.source_id
+      WHERE j.source_id IS NOT NULL;
+    `,
+  },
 ];

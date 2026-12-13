@@ -155,6 +155,17 @@ test("acknowledgement is only sent for external providers", () => {
   assert.equal(localRequest.goal, "Summarize");
   assert.equal(localRequest.workspaceId, "ws-1");
   assert.equal(toJobRequest(draft, source(), external).externalTrafficAcknowledged, true);
+  assert.deepEqual(localRequest.sourceIds, ["source-1"]);
+});
+
+test("multi-source jobs count toward every selected source", () => {
+  const sources = [source(), source({ id: "source-2", mediaId: "media-2" })];
+  const multi = job({ id: "multi", sourceId: "source-1", sourceIds: ["source-1", "source-2"] });
+  assert.equal(countJobsBySource([multi], sources).get("source-2"), 1);
+  assert.deepEqual(
+    jobsForSource([multi], sources, "source-2").map((j) => j.id),
+    ["multi"],
+  );
 });
 
 test("default provider prefers the local default and falls back sensibly", () => {
