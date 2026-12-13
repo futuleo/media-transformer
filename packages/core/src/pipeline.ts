@@ -55,8 +55,20 @@ export function validateTimestampRange(
   }
 }
 
-export function validateEvidence(evidence: Evidence[], mediaDurationSeconds?: number): void {
+export function validateEvidence(
+  evidence: Evidence[],
+  mediaDurationSeconds?: number,
+  mediaId?: string,
+): void {
   for (const item of evidence) {
+    if (!item.id || (mediaId !== undefined && item.mediaId !== mediaId) ||
+        !Number.isFinite(item.confidence) || item.confidence < 0 || item.confidence > 1) {
+      throw new PipelineError(
+        "INVALID_EVIDENCE",
+        "Evidence requires an id, matching media, and confidence between 0 and 1.",
+        false,
+      );
+    }
     validateTimestampRange(item.startSeconds, item.endSeconds, mediaDurationSeconds);
   }
 }
@@ -218,7 +230,15 @@ export async function runMediaJob(
   validateOutputFormat(job.outputFormat);
 
   const existingOutput = store.getOutput(jobId);
-  if (job.status === "completed" && existingOutput) return existingOutput;
+  if (job.status === "completed" && existingOutput) {
+    if (existingOutput.jobId !== jobId || existingOutput.format !== job.outputFormat) {
+      throw new PipelineError("INVALID_OUTPUT", "Stored output does not belong to this job and format.", false);
+    }
+    const evidence = store.listEvidence(job.mediaId);
+    validateEvidence(evidence, media.durationSeconds, media.id);
+    validateOutputContract(existingOutput.contentJson, job.outputFormat, evidence);
+    return existingOutput;
+  }
   if (job.status === "cancelled") {
     throw new PipelineError("JOB_CANCELLED", "Job has been cancelled.", false);
   }
@@ -226,6 +246,12 @@ export async function runMediaJob(
   const currentAttempt = job.retryAttempt ?? 0;
   if (job.status === "failed" && currentAttempt >= maxAttempts) {
     throw new PipelineError("RETRY_EXHAUSTED", "Job retry attempts are exhausted.", false);
+  }
+  if (job.status === "failed" &&
+      typeof job.error === "object" &&
+      job.error !== null &&
+      job.error.retryable === false) {
+    throw new PipelineError("RETRY_NOT_ALLOWED", "Job error is not retryable.", false);
   }
 
   const executionToken = randomUUID();
@@ -297,7 +323,7 @@ export async function runMediaJob(
     stages = transitionStage(stages, "evidence", { status: "running", progress: 0 });
     store.updateJobIfExecution(jobId, executionToken, { progress: 0.48, stages });
     let evidence = store.listEvidence(media.id);
-    validateEvidence(evidence, media.durationSeconds);
+    validateEvidence(evidence, media.durationSeconds, media.id);
     if (evidence.length === 0) {
       evidence = segments.map((segment, index) => ({
         id: `ev:${String(index + 1).padStart(5, "0")}`,
@@ -317,6 +343,7 @@ export async function runMediaJob(
     const resumedOutput = store.getOutput(jobId);
     if (stages.analyze?.status === "completed" && resumedOutput) {
       contentJson = resumedOutput.contentJson;
+      validateOutputContract(contentJson, job.outputFormat, evidence);
     } else {
       activeStage = "analyze";
       stages = transitionStage(stages, "analyze", {

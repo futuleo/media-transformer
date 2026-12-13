@@ -349,6 +349,7 @@ test("running jobs can be resumed after restart", async () => {
     provider: "fake",
     progress: 0.2,
     stages: {},
+    executionToken: "stale-restart-token",
     createdAt: now,
     updatedAt: now,
   });
@@ -392,10 +393,10 @@ test("migration 3 deterministically deduplicates legacy job outputs", () => {
       created_at TEXT NOT NULL
     );
     INSERT INTO output_artifacts VALUES
-      ('output-old', 'job-legacy', 'summary', '{"sections":[]}', '2026-01-01T00:00:00.000Z');
+      ('output-old', 'job-legacy', 'summary', '{"sections":[]}', '2026-01-02T00:00:00.000Z');
     INSERT INTO output_artifacts VALUES
       ('output-new', 'job-legacy', 'summary', '{"sections":[{"title":"kept","content":"latest","evidence_ids":["ev-1"]}]}',
-       '2026-01-02T00:00:00.000Z');
+       '2026-01-01T00:00:00.000Z');
   `);
   legacy.close();
 
@@ -408,7 +409,113 @@ test("migration 3 deterministically deduplicates legacy job outputs", () => {
   const kept = db.prepare(
     "SELECT id FROM output_artifacts WHERE job_id = 'job-legacy'",
   ).get() as { id: string };
-  assert.equal(kept.id, "output-new");
+  assert.equal(kept.id, "output-old");
   db.close();
+  store.close();
+});
+
+test("non-retryable failed jobs are not retried", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "media-transformer-no-retry-"));
+  const store = new SQLiteStore(join(directory, "no-retry.db"));
+  const now = new Date().toISOString();
+  store.addMedia({
+    id: "media-no-retry",
+    originalName: "file.mp4",
+    path: "/tmp/file.mp4",
+    sha256: "hash-no-retry",
+    createdAt: now,
+  });
+  store.addJob({
+    id: "job-no-retry",
+    mediaId: "media-no-retry",
+    status: "failed",
+    goal: "Do not retry",
+    outputFormat: "summary",
+    provider: "fake",
+    progress: 0,
+    error: {
+      code: "INVALID_TRANSCRIPT",
+      message: "Invalid transcript",
+      retryable: false,
+      occurredAt: now,
+    },
+    stages: {},
+    retryAttempt: 0,
+    maxRetryAttempts: 3,
+    createdAt: now,
+    updatedAt: now,
+  });
+  let transcribeCalls = 0;
+  const transcriber: Transcriber = {
+    async transcribe() {
+      transcribeCalls += 1;
+      return [];
+    },
+  };
+  const provider: ChatProvider = {
+    name: "fake",
+    async complete() {
+      return "{}";
+    },
+  };
+
+  await assert.rejects(
+    () => runMediaJob(store, "job-no-retry", transcriber, provider),
+    (error) => error instanceof PipelineError && error.code === "RETRY_NOT_ALLOWED",
+  );
+  assert.equal(transcribeCalls, 0);
+  store.close();
+});
+
+test("atomic completion replaces an existing stale output", () => {
+  const directory = mkdtempSync(join(tmpdir(), "media-transformer-output-"));
+  const store = new SQLiteStore(join(directory, "output.db"));
+  const now = new Date().toISOString();
+  store.addMedia({
+    id: "media-output",
+    originalName: "file.mp4",
+    path: "/tmp/file.mp4",
+    sha256: "hash-output",
+    createdAt: now,
+  });
+  store.addJob({
+    id: "job-output",
+    mediaId: "media-output",
+    status: "running",
+    goal: "Replace stale output",
+    outputFormat: "summary",
+    provider: "fake",
+    progress: 0.5,
+    stages: {},
+    executionToken: "token-output",
+    createdAt: now,
+    updatedAt: now,
+  });
+  store.addOutput({
+    id: "stale-output",
+    jobId: "job-output",
+    format: "summary",
+    contentJson: { sections: [] },
+    createdAt: now,
+  });
+  const replacement = {
+    id: "replacement-output",
+    jobId: "job-output",
+    format: "summary" as const,
+    contentJson: {
+      sections: [{
+        title: "Result",
+        content: "Fresh result",
+        evidence_ids: ["ev-1"],
+      }],
+    },
+    createdAt: now,
+  };
+
+  assert.equal(
+    store.completeJobAtomically("job-output", "token-output", replacement, {}, "hash"),
+    true,
+  );
+  assert.equal(store.getOutput("job-output")?.id, "replacement-output");
   store.close();
 });

@@ -68,7 +68,16 @@ export class SQLiteStore {
           this.db.exec(`
             DELETE FROM output_artifacts
             WHERE rowid NOT IN (
-              SELECT MAX(rowid) FROM output_artifacts GROUP BY job_id
+              SELECT kept.rowid
+              FROM (
+                SELECT rowid, job_id,
+                  ROW_NUMBER() OVER (
+                    PARTITION BY job_id
+                    ORDER BY created_at DESC, rowid DESC
+                  ) AS rn
+                FROM output_artifacts
+              ) AS kept
+              WHERE kept.rn = 1
             )
           `);
           this.db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_output_job_unique ON output_artifacts(job_id)");
@@ -396,8 +405,11 @@ export class SQLiteStore {
         now,
       });
       if (completed.changes !== 1) return false;
+      this.db.prepare("DELETE FROM output_artifacts WHERE job_id = @jobId").run({
+        jobId: output.jobId,
+      });
       this.db.prepare(`
-        INSERT OR IGNORE INTO output_artifacts
+        INSERT INTO output_artifacts
         (id, job_id, format, content_json, created_at)
         VALUES (@id, @jobId, @format, @contentJson, @createdAt)
       `).run({

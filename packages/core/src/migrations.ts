@@ -35,7 +35,16 @@ export const CORE_MIGRATIONS: Migration[] = [
       ALTER TABLE jobs ADD COLUMN execution_token TEXT;
       DELETE FROM output_artifacts
       WHERE rowid NOT IN (
-        SELECT MAX(rowid) FROM output_artifacts GROUP BY job_id
+        SELECT kept.rowid
+        FROM (
+          SELECT rowid, job_id,
+            ROW_NUMBER() OVER (
+              PARTITION BY job_id
+              ORDER BY created_at DESC, rowid DESC
+            ) AS rn
+          FROM output_artifacts
+        ) AS kept
+        WHERE kept.rn = 1
       );
       CREATE UNIQUE INDEX IF NOT EXISTS idx_output_job_unique ON output_artifacts(job_id);
     `,
