@@ -133,4 +133,5 @@ test("Workspace and source selection changes avoid stale detail state", () => {
   assert.match(page, /setSelectedJobId\(null\)/);
   assert.match(page, /setDetail\(null\)/);
   assert.match(page, /setSelectedMediaId\(nextSource\?\.mediaId \?\? null\)/);
+  assert.match(page, /await refreshJobs\(\)/);
 });

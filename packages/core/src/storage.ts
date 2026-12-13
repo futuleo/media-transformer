@@ -1048,6 +1048,9 @@ export class SQLiteStore {
   deleteSource(id: string): boolean {
     const result = this.db.transaction(() => {
       this.db.prepare("UPDATE media SET source_id = NULL WHERE source_id = ?").run(id);
+      this.db.prepare("UPDATE jobs SET source_id = NULL WHERE source_id = ?").run(id);
+      this.db.prepare("DELETE FROM source_chunks WHERE source_id = ?").run(id);
+      this.db.prepare("DELETE FROM content_search WHERE source_id = ?").run(id);
       return this.db.prepare("DELETE FROM sources WHERE id = ?").run(id);
     })();
     return result.changes > 0;

@@ -185,6 +185,9 @@ export function AdminPage() {
       const nextSource = remaining[0];
       setSelectedSourceId(nextSource?.id ?? null);
       setSelectedMediaId(nextSource?.mediaId ?? null);
+      setSelectedJobId(null);
+      setDetail(null);
+      await refreshJobs();
       setSourceManagerOpen(false);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not remove source");
