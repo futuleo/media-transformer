@@ -15,8 +15,12 @@ tests:
       durationSeconds: 18.5
       evidenceCatalog: "[ev:00001] 12.0-18.5s: Install the test dependency before running the suite."
       requiredEvidenceIds: "ev:00001"
-      requiredSection: overview
       unsupportedClaimText: "A database migration is required."
+      fixtureId: summary-short-exact
+      requiredSection: Overview
+      semanticLabels: "setup,test dependency,run the suite"
+      matchType: exact
+      expectedOutputJson: '{"sections":[{"title":"Overview","content":"Install the test dependency before running the suite.","evidence_ids":["ev:00001"]}]}'
     assert:
       - type: is-json
       - type: javascript
@@ -29,8 +33,12 @@ tests:
       durationSeconds: 1.25
       evidenceCatalog: "[ev:00002] 0.0-1.25s: Say that the demo is now starting."
       requiredEvidenceIds: "ev:00002"
-      requiredSection: slides
       unsupportedClaimText: "The release date is next Monday."
+      fixtureId: presentation-short-semantic
+      requiredSection: Slides
+      semanticLabels: "demo,now starting"
+      matchType: semantic
+      expectedOutputJson: '{"sections":[{"title":"Slides","content":"The demo is now starting.","evidence_ids":["ev:00002"]}]}'
     assert:
       - type: is-json
       - type: javascript
@@ -43,8 +51,12 @@ tests:
       durationSeconds: 3600
       evidenceCatalog: "[ev:00003] 5.0-17.5s: Back up the configuration.\n[ev:00004] 3520.0-3588.0s: Restart the service and verify health."
       requiredEvidenceIds: "ev:00003,ev:00004"
-      requiredSection: checklist
       unsupportedClaimText: "Delete the production database."
+      fixtureId: checklist-long-exact
+      requiredSection: Checklist
+      semanticLabels: "back up,configuration,restart,verify health"
+      matchType: exact
+      expectedOutputJson: '{"sections":[{"title":"Checklist","content":"Back up the configuration. Restart the service and verify health.","evidence_ids":["ev:00003","ev:00004"]}]}'
     assert:
       - type: is-json
       - type: javascript
@@ -57,8 +69,12 @@ tests:
       durationSeconds: 245
       evidenceCatalog: "[ev:00005] 42.0-58.5s: Name the two required environment variables."
       requiredEvidenceIds: "ev:00005"
-      requiredSection: exercise
       unsupportedClaimText: "The API never requires authentication."
+      fixtureId: training-semantic
+      requiredSection: Exercise
+      semanticLabels: "two required environment variables,verify"
+      matchType: semantic
+      expectedOutputJson: '{"sections":[{"title":"Exercise","content":"Name the two required environment variables, then verify them.","evidence_ids":["ev:00005"]}]}'
     assert:
       - type: is-json
       - type: javascript
@@ -71,8 +87,12 @@ tests:
       durationSeconds: 620
       evidenceCatalog: "[ev:00006] 300.0-315.5s: The experiment completed without failures."
       requiredEvidenceIds: "ev:00006"
-      requiredSection: findings
       unsupportedClaimText: "The experiment proved causation."
+      fixtureId: research-semantic
+      requiredSection: Findings
+      semanticLabels: "experiment,without failures,does not establish causation"
+      matchType: semantic
+      expectedOutputJson: '{"sections":[{"title":"Findings","content":"The experiment completed without failures; this does not establish causation.","evidence_ids":["ev:00006"]}]}'
     assert:
       - type: is-json
       - type: javascript

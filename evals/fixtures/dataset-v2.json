@@ -1,0 +1,128 @@
+{
+  "dataset": "media-transformer-evals",
+  "version": "2.0.0",
+  "license": "synthetic",
+  "privateMedia": false,
+  "fixtures": [
+    {
+      "id": "summary-short-exact",
+      "matchType": "exact",
+      "format": "summary",
+      "goal": "Summarize the recorded setup instructions.",
+      "durationSeconds": 18.5,
+      "evidenceCatalog": "[ev:00001] 12.0-18.5s: Install the test dependency before running the suite.",
+      "requiredEvidenceIds": ["ev:00001"],
+      "unsupportedClaimText": "A database migration is required.",
+      "requiredSection": "Overview",
+      "expectedOutput": {
+        "sections": [{
+          "title": "Overview",
+          "content": "Install the test dependency before running the suite.",
+          "evidence_ids": ["ev:00001"]
+        }]
+      },
+      "semanticLabels": ["setup", "test dependency", "run the suite"],
+      "structuredMatch": {
+        "sectionCount": 1,
+        "requiredTitle": "Overview",
+        "requiredEvidenceIds": ["ev:00001"]
+      }
+    },
+    {
+      "id": "presentation-short-semantic",
+      "matchType": "semantic",
+      "format": "presentation",
+      "goal": "Create concise slides from the speaker's opening.",
+      "durationSeconds": 1.25,
+      "evidenceCatalog": "[ev:00002] 0.0-1.25s: Say that the demo is now starting.",
+      "requiredEvidenceIds": ["ev:00002"],
+      "unsupportedClaimText": "The release date is next Monday.",
+      "requiredSection": "Slides",
+      "expectedOutput": {
+        "sections": [{
+          "title": "Slides",
+          "content": "The demo is now starting.",
+          "evidence_ids": ["ev:00002"]
+        }]
+      },
+      "semanticLabels": ["demo", "now starting"],
+      "structuredMatch": {
+        "sectionCount": 1,
+        "requiredTitle": "Slides",
+        "requiredEvidenceIds": ["ev:00002"]
+      }
+    },
+    {
+      "id": "checklist-long-exact",
+      "matchType": "exact",
+      "format": "checklist",
+      "goal": "Turn the instructions into an ordered action checklist.",
+      "durationSeconds": 3600,
+      "evidenceCatalog": "[ev:00003] 5.0-17.5s: Back up the configuration.\n[ev:00004] 3520.0-3588.0s: Restart the service and verify health.",
+      "requiredEvidenceIds": ["ev:00003", "ev:00004"],
+      "unsupportedClaimText": "Delete the production database.",
+      "requiredSection": "Checklist",
+      "expectedOutput": {
+        "sections": [{
+          "title": "Checklist",
+          "content": "Back up the configuration. Restart the service and verify health.",
+          "evidence_ids": ["ev:00003", "ev:00004"]
+        }]
+      },
+      "semanticLabels": ["back up", "configuration", "restart", "verify health"],
+      "structuredMatch": {
+        "sectionCount": 1,
+        "requiredTitle": "Checklist",
+        "requiredEvidenceIds": ["ev:00003", "ev:00004"]
+      }
+    },
+    {
+      "id": "training-semantic",
+      "matchType": "semantic",
+      "format": "training",
+      "goal": "Create a training exercise with a verification step.",
+      "durationSeconds": 245,
+      "evidenceCatalog": "[ev:00005] 42.0-58.5s: Name the two required environment variables.",
+      "requiredEvidenceIds": ["ev:00005"],
+      "unsupportedClaimText": "The API never requires authentication.",
+      "requiredSection": "Exercise",
+      "expectedOutput": {
+        "sections": [{
+          "title": "Exercise",
+          "content": "Name the two required environment variables, then verify them.",
+          "evidence_ids": ["ev:00005"]
+        }]
+      },
+      "semanticLabels": ["two required environment variables", "verify"],
+      "structuredMatch": {
+        "sectionCount": 1,
+        "requiredTitle": "Exercise",
+        "requiredEvidenceIds": ["ev:00005"]
+      }
+    },
+    {
+      "id": "research-semantic",
+      "matchType": "semantic",
+      "format": "research",
+      "goal": "Identify the stated finding and distinguish it from speculation.",
+      "durationSeconds": 620,
+      "evidenceCatalog": "[ev:00006] 300.0-315.5s: The experiment completed without failures.",
+      "requiredEvidenceIds": ["ev:00006"],
+      "unsupportedClaimText": "The experiment proved causation.",
+      "requiredSection": "Findings",
+      "expectedOutput": {
+        "sections": [{
+          "title": "Findings",
+          "content": "The experiment completed without failures; this does not establish causation.",
+          "evidence_ids": ["ev:00006"]
+        }]
+      },
+      "semanticLabels": ["experiment", "without failures", "does not establish causation"],
+      "structuredMatch": {
+        "sectionCount": 1,
+        "requiredTitle": "Findings",
+        "requiredEvidenceIds": ["ev:00006"]
+      }
+    }
+  ]
+}

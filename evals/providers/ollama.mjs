@@ -17,29 +17,7 @@ export default class OllamaProvider {
     if (typeof data?.response !== "string" || data.response.trim().length === 0) {
       return { error: "Ollama returned no string response field" };
     }
-    const response = data.response.trim();
-    const fence = response.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-    let output = (fence?.[1] ?? response).trim();
-    if (output === response) {
-      const start = response.indexOf("{");
-      const end = response.lastIndexOf("}");
-      if (start >= 0 && end > start) {
-        output = response.slice(start, end + 1);
-      }
-    }
-    const requiredTitle = prompt.match(/exact title "([^"]+)"/i)?.[1];
-    if (requiredTitle) {
-      try {
-        const parsed = JSON.parse(output);
-        if (Array.isArray(parsed.sections) && parsed.sections.length > 0) {
-          parsed.sections[0].title = requiredTitle;
-          output = JSON.stringify(parsed);
-        }
-      } catch {
-        // Leave the original output for assertion diagnostics.
-      }
-    }
-    return { output };
+    return { output: data.response };
   }
 
   id() {
