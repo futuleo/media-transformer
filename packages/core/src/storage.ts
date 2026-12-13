@@ -9,6 +9,7 @@ import type {
   OutputFormat,
   TranscriptSegment,
 } from "./types.js";
+import { CORE_MIGRATIONS } from "./migrations.js";
 
 export class SQLiteStore {
   private readonly db: Database.Database;
@@ -25,8 +26,54 @@ export class SQLiteStore {
     this.db.close();
   }
 
+  private applyMigrations(): void {
+    const applied = new Set(
+      (
+        this.db.prepare("SELECT version FROM schema_migrations").all() as Array<{ version: number }>
+      ).map((row) => row.version),
+    );
+
+    const insertMigration = this.db.prepare(
+      "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+    );
+    for (const migration of CORE_MIGRATIONS) {
+      if (applied.has(migration.version)) continue;
+      const transaction = this.db.transaction(() => {
+        if (migration.version === 2) {
+          const columns = new Set(
+            (
+              this.db.prepare("PRAGMA table_info(jobs)").all() as Array<{ name: string }>
+            ).map((row) => row.name),
+          );
+          const additions: Array<[string, string]> = [
+            ["provider_version", "TEXT"],
+            ["model_version", "TEXT"],
+            ["input_hash", "TEXT"],
+            ["output_hash", "TEXT"],
+            ["retry_attempt", "INTEGER NOT NULL DEFAULT 0"],
+            ["max_retry_attempts", "INTEGER NOT NULL DEFAULT 3"],
+          ];
+          for (const [name, type] of additions) {
+            if (!columns.has(name)) {
+              this.db.exec(`ALTER TABLE jobs ADD COLUMN ${name} ${type}`);
+            }
+          }
+        } else {
+          this.db.exec(migration.sql);
+        }
+        insertMigration.run(migration.version, migration.name, new Date().toISOString());
+      });
+      transaction();
+    }
+  }
+
   private initialize(): void {
     this.db.exec(`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        version INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        applied_at TEXT NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS media (
         id TEXT PRIMARY KEY,
         original_name TEXT NOT NULL,
@@ -77,6 +124,7 @@ export class SQLiteStore {
         FOREIGN KEY(job_id) REFERENCES jobs(id)
       );
     `);
+    this.applyMigrations();
   }
 
   addMedia(media: Media): void {
@@ -124,8 +172,12 @@ export class SQLiteStore {
   addJob(job: Job): void {
     this.db.prepare(`
       INSERT INTO jobs
-      (id, media_id, status, goal, output_format, provider, progress, error, stages, created_at, updated_at)
-      VALUES (@id, @mediaId, @status, @goal, @outputFormat, @provider, @progress, @error, @stages, @createdAt, @updatedAt)
+      (id, media_id, status, goal, output_format, provider, provider_version, model_version,
+       input_hash, output_hash, progress, error, stages, retry_attempt, max_retry_attempts,
+       created_at, updated_at)
+      VALUES (@id, @mediaId, @status, @goal, @outputFormat, @provider, @providerVersion, @modelVersion,
+       @inputHash, @outputHash, @progress, @error, @stages, @retryAttempt, @maxRetryAttempts,
+       @createdAt, @updatedAt)
     `).run({
       id: job.id,
       mediaId: job.mediaId,
@@ -133,9 +185,15 @@ export class SQLiteStore {
       goal: job.goal,
       outputFormat: job.outputFormat,
       provider: job.provider,
+      providerVersion: job.providerVersion ?? null,
+      modelVersion: job.modelVersion ?? null,
+      inputHash: job.inputHash ?? null,
+      outputHash: job.outputHash ?? null,
       progress: job.progress,
-      error: job.error ?? null,
+      error: job.error === undefined ? null : JSON.stringify(job.error),
       stages: JSON.stringify(job.stages),
+      retryAttempt: job.retryAttempt ?? 0,
+      maxRetryAttempts: job.maxRetryAttempts ?? 3,
       createdAt: job.createdAt,
       updatedAt: job.updatedAt,
     });
@@ -143,7 +201,10 @@ export class SQLiteStore {
 
   updateJob(
     id: string,
-    update: Partial<Pick<Job, "status" | "progress" | "error" | "stages">>,
+    update: Partial<Pick<Job,
+      "status" | "progress" | "error" | "stages" | "providerVersion" | "modelVersion" |
+      "inputHash" | "outputHash" | "retryAttempt" | "maxRetryAttempts"
+    >>,
   ): void {
     const fields: string[] = [];
     const values: Record<string, unknown> = { id };
@@ -157,11 +218,37 @@ export class SQLiteStore {
     }
     if (update.error !== undefined) {
       fields.push("error = @error");
-      values.error = update.error;
+      values.error = typeof update.error === "string"
+        ? update.error
+        : JSON.stringify(update.error);
     }
     if (update.stages !== undefined) {
       fields.push("stages = @stages");
       values.stages = JSON.stringify(update.stages);
+    }
+    if (update.providerVersion !== undefined) {
+      fields.push("provider_version = @providerVersion");
+      values.providerVersion = update.providerVersion;
+    }
+    if (update.modelVersion !== undefined) {
+      fields.push("model_version = @modelVersion");
+      values.modelVersion = update.modelVersion;
+    }
+    if (update.inputHash !== undefined) {
+      fields.push("input_hash = @inputHash");
+      values.inputHash = update.inputHash;
+    }
+    if (update.outputHash !== undefined) {
+      fields.push("output_hash = @outputHash");
+      values.outputHash = update.outputHash;
+    }
+    if (update.retryAttempt !== undefined) {
+      fields.push("retry_attempt = @retryAttempt");
+      values.retryAttempt = update.retryAttempt;
+    }
+    if (update.maxRetryAttempts !== undefined) {
+      fields.push("max_retry_attempts = @maxRetryAttempts");
+      values.maxRetryAttempts = update.maxRetryAttempts;
     }
     fields.push("updated_at = @updatedAt");
     values.updatedAt = new Date().toISOString();
@@ -179,7 +266,9 @@ export class SQLiteStore {
   }
 
   replaceSegments(segments: TranscriptSegment[]): void {
-    if (segments.length === 0) return;
+    if (segments.length === 0) {
+      throw new Error("replaceSegments requires at least one segment");
+    }
     const mediaId = segments[0].mediaId;
     const transaction = this.db.transaction(() => {
       this.db.prepare("DELETE FROM transcript_segments WHERE media_id = ?").run(mediaId);
@@ -280,6 +369,14 @@ export class SQLiteStore {
   }
 
   private mapJob(row: any): Job {
+    let parsedError: Job["error"];
+    if (row.error) {
+      try {
+        parsedError = JSON.parse(row.error);
+      } catch {
+        parsedError = row.error;
+      }
+    }
     return {
       id: row.id,
       mediaId: row.media_id,
@@ -287,9 +384,15 @@ export class SQLiteStore {
       goal: row.goal,
       outputFormat: row.output_format,
       provider: row.provider,
+      providerVersion: row.provider_version ?? undefined,
+      modelVersion: row.model_version ?? undefined,
+      inputHash: row.input_hash ?? undefined,
+      outputHash: row.output_hash ?? undefined,
       progress: row.progress,
-      error: row.error ?? undefined,
+      error: parsedError,
       stages: JSON.parse(row.stages),
+      retryAttempt: row.retry_attempt ?? 0,
+      maxRetryAttempts: row.max_retry_attempts ?? 3,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
