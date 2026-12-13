@@ -33,6 +33,12 @@ export OPENAI_COMPATIBLE_MODEL=local-model
 export OPENAI_COMPATIBLE_API_KEY=
 ```
 
+The Ollama adapter sends `options.num_ctx` from
+`MEDIA_TRANSFORMER_PROVIDER_CONTEXT_TOKENS` (default `8192`) so the model runs
+with the same window that the core uses for prompt budgeting. For an
+OpenAI-compatible server, set that variable to the context length the server
+loads; the core never sends a prompt larger than that budget.
+
 Start an Ollama server and model outside the repository:
 
 ```bash

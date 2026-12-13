@@ -75,6 +75,15 @@ Provider and storage environment variables:
 | `YOUTUBE_API_KEY`            | empty                      | YouTube metadata and validation      |
 | `YOUTUBE_ACCESS_TOKEN`       | empty                      | Authorized YouTube captions          |
 
+Long-media context policy (see
+[RAG and bounded long-context processing](docs/architecture/rag-and-long-context.md)):
+
+| Variable                                    | Default | Purpose                                         |
+| ------------------------------------------- | ------- | ----------------------------------------------- |
+| `MEDIA_TRANSFORMER_PROVIDER_CONTEXT_TOKENS` | `8192`  | Provider context window; sent as Ollama num_ctx |
+| `MEDIA_TRANSFORMER_PROVIDER_OUTPUT_TOKENS`  | `2048`  | Tokens reserved for the provider response       |
+| `MEDIA_TRANSFORMER_LONG_MEDIA_SECONDS`      | `7200`  | Duration that always activates hierarchy        |
+
 The CLI currently stores data under `./data` relative to its working directory;
 the `dev:cli` script runs from `apps/cli`, while the API data directory is
 controlled separately. The CLI does not currently read

@@ -127,6 +127,9 @@ test("Ollama provider validates typed responses", async () => {
     const provider = new OllamaProvider("test-model", "http://127.0.0.1:11434");
     assert.equal(await provider.complete("test"), '{"sections":[]}');
     assert.equal(ollamaRequestBody?.format, "json");
+    assert.deepEqual(ollamaRequestBody?.options, { num_ctx: 8192 });
+    await new OllamaProvider("test-model", "http://127.0.0.1:11434", 1000, 32768).complete("test");
+    assert.deepEqual(ollamaRequestBody?.options, { num_ctx: 32768 });
   } finally {
     globalThis.fetch = originalFetch;
   }

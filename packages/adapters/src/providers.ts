@@ -1,4 +1,4 @@
-import type { ChatProvider } from "@media-transformer/core";
+import { resolveLongContextPolicy, type ChatProvider } from "@media-transformer/core";
 
 export type ProviderErrorCode = "provider_unavailable" | "invalid_provider_response";
 
@@ -22,6 +22,7 @@ export class OllamaProvider implements ChatProvider {
       "",
     ),
     private readonly timeoutMs = 300_000,
+    private readonly contextTokens = resolveLongContextPolicy().contextTokens,
   ) {}
 
   async complete(prompt: string, signal?: AbortSignal): Promise<string> {
@@ -38,6 +39,7 @@ export class OllamaProvider implements ChatProvider {
           prompt,
           stream: false,
           format: "json",
+          options: { num_ctx: this.contextTokens },
         }),
         signal: requestSignal,
       });

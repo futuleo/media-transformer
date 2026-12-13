@@ -891,6 +891,7 @@ test("RAG summarizes long media while keeping the top-ranked original evidence c
   );
 
   assert.equal(output.format, "summary");
+  assert.deepEqual(store.getJob("job-rag")?.stages.context.reasons, ["duration"]);
   const [catalog, navigation] = capturedPrompt.split(
     "\n\nLong-media overview context (bounded; use RAG evidence for claims):\n",
   );

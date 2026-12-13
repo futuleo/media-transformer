@@ -15,7 +15,11 @@ flowchart TD
   Goal --> Job[Start job]
   Job --> Pipeline[Resume or run pipeline]
   Pipeline --> Evidence[Create timestamped transcript evidence]
-  Evidence --> Prompt[Build grounded prompt profile]
+  Evidence --> Context{Fits prompt budget and shorter than long-media threshold?}
+  Context -->|Yes| Full[Full evidence catalog, no summaries]
+  Context -->|No| Bounded[Bounded evidence plus timeline overview]
+  Full --> Prompt[Build grounded prompt profile]
+  Bounded --> Prompt
   Prompt --> Provider[Provider returns structured result]
   Provider --> Validate[Validate JSON citations and timestamps]
   Validate -->|Valid| Output[Review linked output]
@@ -26,6 +30,14 @@ The rights acknowledgement for a YouTube URL and the external-provider
 acknowledgement are separate decisions. Selecting Ollama is local when its
 configured endpoint is local. An OpenAI-compatible endpoint requires explicit
 configuration and UI acknowledgement for external traffic.
+
+Most media fits the provider prompt budget, and the user sees a normal job with
+no summaries. Very long or transcript-dense media, such as a 30-hour recording,
+switches to bounded hierarchical mode automatically. The provider receives
+selected timestamped evidence plus a navigation overview that spans the whole
+timeline, never the full transcript. Claims still cite original transcript
+timestamps. The job's `context` stage records which mode ran and why. See
+[RAG and bounded long-context processing](rag-and-long-context.md).
 
 Sources: `apps/admin/src/pages/admin/ui/AdminPage.tsx`,
 `apps/admin/src/features/upload/ui/UploadPanel.tsx`,
@@ -93,8 +105,12 @@ Sources: `apps/api/src/workspace.service.ts`,
 flowchart TD
   Goal[Enter goal] --> Format[Choose format]
   Format --> Profile[Load format profile]
-  Profile --> Catalog[Add persisted evidence catalog]
+  Profile --> Budget[Compute evidence budget from provider context]
+  Budget --> Mode{Catalog fits and media below duration threshold?}
+  Mode -->|Yes| Catalog[Add full persisted evidence catalog]
+  Mode -->|No| Select[Add RAG or coverage-selected evidence and overview]
   Catalog --> Prompt[Render versioned prompt]
+  Select --> Prompt
   Prompt --> Provider[Call provider]
   Provider --> JSON[Parse JSON]
   JSON --> Validate[Validate evidence and schema]
@@ -103,9 +119,11 @@ flowchart TD
 
 The five profiles are summary, presentation, checklist, training, and research.
 The profile supplies required structure and response fields. The prompt instructs
-the provider to use only supplied evidence and to cite each claim.
+the provider to use only supplied evidence and to cite each claim. Validation
+accepts only evidence IDs that were included in the prompt.
 
-Source: `packages/core/src/prompts.ts`.
+Sources: `packages/core/src/prompts.ts`,
+`packages/core/src/long-context.ts`.
 
 ## Resumable processing flow
 
@@ -115,17 +133,24 @@ flowchart LR
   Claim --> Chunks[Transcribe 300-second chunks]
   Chunks --> Cache[Reuse matching completed chunks]
   Cache --> Evidence[Persist segments and evidence]
-  Evidence --> Generate[Generate and validate output]
+  Evidence --> Decide[Record context decision]
+  Decide -->|Hierarchical| Summaries[Reuse or build chunk and section summaries]
+  Decide -->|Full catalog| Generate[Generate and validate output]
+  Summaries --> Generate
   Generate --> Complete[Complete job]
   Job -->|Restart or retry| Requeue[Requeue running job or create retry]
 ```
 
 Running jobs are requeued after API restart. Completed transcription chunks are
-reused by input and output hashes. Failed work remains retryable, and cancelled
+reused by input and output hashes. Normalized chunks are rewritten only when
+their content changes, and stored summaries are reused when the summarize stage
+hash and summary version match, so a retried 30-hour job does not rebuild its
+hierarchy. Short media never creates summaries. Failed work remains retryable, and cancelled
 work stops at pipeline boundaries.
 
 Sources: `apps/api/src/job.service.ts`,
 `packages/adapters/src/transcription.ts`,
+`packages/core/src/pipeline.ts`,
 `packages/core/src/storage.ts`.
 
 ## Evaluation flow
