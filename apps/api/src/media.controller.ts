@@ -8,12 +8,15 @@ import {
   UploadedFile,
   UseInterceptors,
   Body,
+  Res,
+  StreamableFile,
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
 import { randomUUID } from "node:crypto";
 import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { createReadStream, mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import type { Response } from "express";
 import {
   OUTPUT_FORMATS,
   SQLiteStore,
@@ -49,6 +52,18 @@ export class MediaController {
   @Get("media")
   listMedia(): Media[] {
     return store.listMedia();
+  }
+
+  @Get("media/:id/file")
+  serveMedia(
+    @Param("id") id: string,
+    @Res({ passthrough: true }) response: Response,
+  ): StreamableFile {
+    const media = store.getMedia(id);
+    if (!media) throw new NotFoundException("Media not found");
+    response.setHeader("Content-Type", media.contentType ?? "application/octet-stream");
+    response.setHeader("Accept-Ranges", "bytes");
+    return new StreamableFile(createReadStream(media.path));
   }
 
   @Post("media")
@@ -121,6 +136,34 @@ export class MediaController {
     };
   }
 
+  @Post("jobs/:id/cancel")
+  cancelJob(@Param("id") id: string): { id: string; status: string } {
+    const job = store.getJob(id);
+    if (!job) throw new NotFoundException("Job not found");
+    if (job.status === "completed" || job.status === "failed") {
+      throw new BadRequestException("Only queued or running jobs can be cancelled");
+    }
+    store.updateJob(id, { status: "cancelled", error: "Cancelled by user" });
+    return { id, status: "cancelled" };
+  }
+
+  @Post("jobs/:id/retry")
+  async retryJob(@Param("id") id: string): Promise<{ id: string; status: string }> {
+    const job = store.getJob(id);
+    if (!job) throw new NotFoundException("Job not found");
+    if (job.status !== "failed" && job.status !== "cancelled") {
+      throw new BadRequestException("Only failed or cancelled jobs can be retried");
+    }
+    store.updateJob(id, {
+      status: "queued",
+      progress: 0,
+      error: undefined,
+      stages: { ingest: { status: "completed" } },
+    });
+    void this.executeJob(id);
+    return { id, status: "queued" };
+  }
+
   private async executeJob(jobId: string): Promise<void> {
     const job = store.getJob(jobId);
     if (!job) return;
@@ -132,6 +175,7 @@ export class MediaController {
         createChatProvider(job.provider),
       );
     } catch (error) {
+      if (store.getJob(jobId)?.status === "cancelled") return;
       store.updateJob(jobId, {
         status: "failed",
         error: error instanceof Error ? error.message : String(error),

@@ -65,6 +65,9 @@ export async function runMediaJob(
   };
   store.updateJob(jobId, { progress: 0.1, stages });
   const segments = await transcriber.transcribe(media.path, media.id);
+  if (store.getJob(jobId)?.status === "cancelled") {
+    throw new Error("Job cancelled");
+  }
   store.replaceSegments(segments);
   stages = {
     ...stages,
@@ -92,6 +95,9 @@ export async function runMediaJob(
   };
   store.updateJob(jobId, { progress: 0.55, stages });
   const response = await provider.complete(formatPrompt(job.goal, job.outputFormat, chunks));
+  if (store.getJob(jobId)?.status === "cancelled") {
+    throw new Error("Job cancelled");
+  }
 
   let contentJson: Record<string, unknown>;
   try {
