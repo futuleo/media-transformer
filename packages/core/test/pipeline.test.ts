@@ -3,7 +3,6 @@ import test from "node:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
 import {
   FORMAT_PROFILES,
   PROMPT_THRESHOLDS,
@@ -16,9 +15,13 @@ import {
 } from "../src/index.js";
 import type { ChatProvider, Job, Media, TranscriptSegment, Transcriber } from "../src/types.js";
 
+function temporaryStore(testName: string): { store: SQLiteStore; directory: string } {
+  const directory = mkdtempSync(join(tmpdir(), `media-transformer-${testName}-`));
+  return { store: new SQLiteStore(join(directory, "test.db")), directory };
+}
+
 test("job generates a timestamp-linked checklist", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "media-transformer-"));
-  const store = new SQLiteStore(join(directory, "test.db"));
+  const { store } = temporaryStore("pipeline");
   const now = new Date().toISOString();
   const media: Media = {
     id: "media-1",
@@ -101,6 +104,142 @@ test("job generates a timestamp-linked checklist", async () => {
   assert.equal(output.format, "checklist");
   assert.equal(store.getJob("job-1")?.status, "completed");
   assert.equal(store.listEvidence("media-1")[0].startSeconds, 12);
+  store.close();
+});
+
+test("job status and progress persist through the state transition", () => {
+  const { store } = temporaryStore("transitions");
+  const now = new Date().toISOString();
+  store.addMedia({
+    id: "media-transition",
+    originalName: "transition.mp4",
+    path: "/tmp/transition.mp4",
+    sha256: "sha-transition",
+    createdAt: now,
+  });
+  store.addJob({
+    id: "job-transition",
+    mediaId: "media-transition",
+    status: "queued",
+    goal: "Transition",
+    outputFormat: "summary",
+    provider: "fake",
+    progress: 0,
+    stages: { ingest: { status: "completed" } },
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  store.updateJob("job-transition", {
+    status: "running",
+    progress: 0.25,
+    stages: { ingest: { status: "completed" }, transcribe: { status: "running" } },
+  });
+  assert.equal(store.getJob("job-transition")?.status, "running");
+  assert.equal(store.getJob("job-transition")?.progress, 0.25);
+
+  store.updateJob("job-transition", {
+    status: "cancelled",
+    progress: 0.25,
+    stages: { cancellation: { status: "completed" } },
+  });
+  const cancelled = store.getJob("job-transition");
+  assert.equal(cancelled?.status, "cancelled");
+  assert.equal(cancelled?.stages.cancellation.status, "completed");
+  store.close();
+});
+
+test("segment and evidence replacements are timestamped and transaction-safe", () => {
+  const { store } = temporaryStore("sqlite-transaction");
+  const now = new Date().toISOString();
+  store.addMedia({
+    id: "media-sqlite",
+    originalName: "sqlite.mp4",
+    path: "/tmp/sqlite.mp4",
+    sha256: "sha-sqlite",
+    createdAt: now,
+  });
+  store.replaceSegments([{
+    id: "segment-original",
+    mediaId: "media-sqlite",
+    startSeconds: 1,
+    endSeconds: 2,
+    text: "Original",
+  }]);
+
+  assert.throws(() => store.replaceSegments([
+    {
+      id: "segment-new-1",
+      mediaId: "media-sqlite",
+      startSeconds: 3,
+      endSeconds: 4,
+      text: "New",
+    },
+    {
+      id: "segment-new-1",
+      mediaId: "media-sqlite",
+      startSeconds: 5,
+      endSeconds: 6,
+      text: "Duplicate",
+    },
+  ]));
+
+  const retained = store.listSegments("media-sqlite");
+  assert.equal(retained.length, 1);
+  assert.equal(retained[0].id, "segment-original");
+  assert.equal(retained[0].startSeconds, 1);
+  assert.equal(retained[0].endSeconds, 2);
+  store.close();
+});
+
+test("provider failure rejects and leaves job status available for API failure handling", async () => {
+  const { store } = temporaryStore("provider-failure");
+  const now = new Date().toISOString();
+  store.addMedia({
+    id: "media-failure",
+    originalName: "failure.mp4",
+    path: "/tmp/failure.mp4",
+    sha256: "sha-failure",
+    createdAt: now,
+  });
+  store.addJob({
+    id: "job-failure",
+    mediaId: "media-failure",
+    status: "queued",
+    goal: "Fail safely",
+    outputFormat: "summary",
+    provider: "fake",
+    progress: 0,
+    stages: {},
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  await assert.rejects(
+    runMediaJob(
+      store,
+      "job-failure",
+      {
+        async transcribe(): Promise<TranscriptSegment[]> {
+          return [{
+            id: "segment-failure",
+            mediaId: "media-failure",
+            startSeconds: 0,
+            endSeconds: 1,
+            text: "Evidence",
+          }];
+        },
+      },
+      {
+        name: "fake",
+        async complete(): Promise<string> {
+          throw new Error("provider unavailable");
+        },
+      },
+    ),
+    /provider unavailable/,
+  );
+  assert.equal(store.getJob("job-failure")?.status, "failed");
   store.close();
 });
 
@@ -210,8 +349,7 @@ test("rejects invalid JSON and unsupported claim formats", () => {
 });
 
 test("rejects non-finite and empty transcript evidence", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "media-transformer-"));
-  const store = new SQLiteStore(join(directory, "test.db"));
+  const { store } = temporaryStore("invalid-transcript");
   const now = new Date().toISOString();
   store.addMedia({
     id: "media-1",
@@ -262,8 +400,7 @@ test("rejects non-finite and empty transcript evidence", async () => {
 });
 
 test("clearing transcript evidence removes stale persisted evidence", () => {
-  const directory = mkdtempSync(join(tmpdir(), "media-transformer-"));
-  const store = new SQLiteStore(join(directory, "test.db"));
+  const { store } = temporaryStore("clear-evidence");
   const now = new Date().toISOString();
   store.addMedia({
     id: "media-1",
