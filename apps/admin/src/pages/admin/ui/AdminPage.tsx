@@ -78,6 +78,7 @@ export function AdminPage() {
     }
     setSearchQuery("");
     setSearchResults([]);
+    let active = true;
     void Promise.all([
       mediaApi.listMedia(selectedWorkspaceId).then((items) => {
         return items;
@@ -85,6 +86,7 @@ export function AdminPage() {
       mediaApi.listSources(selectedWorkspaceId),
     ])
       .then(([items, workspaceSources]) => {
+        if (!active) return;
         setMedia(items);
         setSources(workspaceSources);
         const nextMediaId = items.some((item) => item.id === selectedMediaId)
@@ -94,9 +96,14 @@ export function AdminPage() {
         const nextSource = workspaceSources.find((source) => source.mediaId === nextMediaId);
         setSelectedSourceId(nextSource?.id ?? null);
       })
-      .catch((cause) =>
-        setError(cause instanceof Error ? cause.message : "Could not load workspace media"),
-      );
+      .catch((cause) => {
+        if (active) {
+          setError(cause instanceof Error ? cause.message : "Could not load workspace media");
+        }
+      });
+    return () => {
+      active = false;
+    };
   }, [selectedWorkspaceId]);
 
   useEffect(() => {
