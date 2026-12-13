@@ -7,6 +7,7 @@ export default class OllamaProvider {
         model: process.env.OLLAMA_MODEL ?? "llama3.1",
         prompt,
         stream: false,
+        format: "json",
       }),
     });
     if (!fetchResponse.ok) {

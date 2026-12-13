@@ -116,10 +116,24 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
 
     const form = new FormData();
     form.set("file", new Blob(["test media"], { type: "video/mp4" }), "sample.mp4");
+    form.set("workspaceId", workspace.id);
     const upload = await fetch(`${baseUrl}/media`, { method: "POST", body: form });
     assert.equal(upload.status, 201);
-    const media = await upload.json() as { id: string };
+    const media = await upload.json() as {
+      id: string;
+      workspaceId: string;
+      sourceId: string;
+    };
     assert.ok(media.id);
+    assert.equal(media.workspaceId, workspace.id);
+    assert.ok(media.sourceId);
+
+    const scopedMedia = await fetch(
+      `${baseUrl}/media?workspaceId=${encodeURIComponent(workspace.id)}`,
+    );
+    assert.equal(scopedMedia.status, 200);
+    assert.ok((await scopedMedia.json() as Array<{ id: string }>)
+      .some((item) => item.id === media.id));
 
     const invalidProvider = await fetch(`${baseUrl}/jobs`, {
       method: "POST",
