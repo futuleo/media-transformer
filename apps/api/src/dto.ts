@@ -11,6 +11,8 @@ import type {
   TranscriptSegment,
 } from "@media-transformer/core";
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsIn,
   IsInt,
@@ -21,6 +23,8 @@ import {
   Min,
   ValidateIf,
 } from "class-validator";
+
+export const MAX_JOB_SOURCES = 25;
 
 export class CreateJobDto {
   @IsOptional()
@@ -34,6 +38,13 @@ export class CreateJobDto {
   @IsOptional()
   @IsString()
   sourceId?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_JOB_SOURCES)
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  sourceIds?: string[];
 
   @IsString()
   @IsNotEmpty()

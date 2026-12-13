@@ -293,8 +293,14 @@ export interface RetrievalPort {
 export interface Job {
   id: string;
   workspaceId?: WorkspaceId;
+  /** Primary source; kept for compatibility. Equals sourceIds[0] when present. */
   sourceId?: SourceId;
+  /** Every source selected for the outcome, in selection order. */
+  sourceIds: SourceId[];
+  /** Every media backing selected sources, in selection order. */
+  mediaIds?: string[];
   executionId?: string;
+  /** Primary media; kept for compatibility. */
   mediaId: string;
   ragMode?: boolean;
   ragTopK?: number;

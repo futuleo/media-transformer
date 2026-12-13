@@ -33,6 +33,9 @@ export interface Job {
   id: string;
   workspaceId?: string;
   sourceId?: string;
+  /** Every source selected for the outcome; sourceId is the primary one. */
+  sourceIds?: string[];
+  mediaIds?: string[];
   mediaId: string;
   status: JobStatus;
   goal: string;
