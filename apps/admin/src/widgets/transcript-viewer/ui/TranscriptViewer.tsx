@@ -4,11 +4,15 @@ import { API_URL } from "../../../shared/api/mediaApi";
 import { formatSeconds } from "../../../shared/lib/format";
 import { parseOutputSections } from "../../../shared/lib/output";
 
-export function TranscriptViewer({ detail, onCancel, onRetry, busy }: {
+export function TranscriptViewer({ detail, onCancel, onRetry, busy, externalProvider, externalTrafficAcknowledged, providerHost, onExternalTrafficAcknowledged }: {
   detail: JobDetail;
   onCancel: () => void;
   onRetry: () => void;
   busy: boolean;
+  externalProvider: boolean;
+  externalTrafficAcknowledged: boolean;
+  providerHost?: string;
+  onExternalTrafficAcknowledged: (value: boolean) => void;
 }) {
   const playerRef = useRef<HTMLAudioElement>(null);
   const [activeSegment, setActiveSegment] = useState<string | null>(null);
@@ -39,17 +43,45 @@ export function TranscriptViewer({ detail, onCancel, onRetry, busy }: {
             <button className="secondary-button" type="button" onClick={onCancel} disabled={busy}>Cancel</button>
           ) : null}
           {(detail.status === "failed" || detail.status === "cancelled") ? (
-            <button className="secondary-button" type="button" onClick={onRetry} disabled={busy}>Retry</button>
+            <button
+              className="secondary-button"
+              type="button"
+              onClick={onRetry}
+              disabled={busy || (externalProvider && !externalTrafficAcknowledged)}
+            >
+              Retry
+            </button>
           ) : null}
         </div>
       </header>
+
+      {externalProvider && (detail.status === "failed" || detail.status === "cancelled") ? (
+        <label className="rights-confirmation external-confirmation detail-external-confirmation">
+          <input
+            type="checkbox"
+            checked={externalTrafficAcknowledged}
+            onChange={(event) => onExternalTrafficAcknowledged(event.target.checked)}
+            disabled={busy}
+          />
+          Acknowledge retry traffic to {providerHost ?? "the external provider endpoint"}.
+        </label>
+      ) : null}
 
       {detail.error ? <p className="inline-error">{detail.error}</p> : null}
       {(detail.status === "queued" || detail.status === "running") ? (
         <div className="in-progress">
           <span className="spinner" aria-hidden="true" />
           <div><strong>Processing media</strong><small>{Math.round(detail.progress * 100)}% complete</small></div>
-          <div className="progress-track"><span style={{ width: `${detail.progress * 100}%` }} /></div>
+          <div
+            className="progress-track"
+            role="progressbar"
+            aria-label="Job progress"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(detail.progress * 100)}
+          >
+            <span style={{ width: `${detail.progress * 100}%` }} />
+          </div>
         </div>
       ) : null}
 
@@ -72,6 +104,7 @@ export function TranscriptViewer({ detail, onCancel, onRetry, busy }: {
                   type="button"
                   className={activeSegment === segment.id ? "is-active" : ""}
                   onClick={() => seek(segment)}
+                  aria-label={`Seek to ${formatSeconds(segment.startSeconds)}: ${segment.text}`}
                 >
                   <time>{formatSeconds(segment.startSeconds)}</time>
                   <span>{segment.text}</span>
@@ -100,7 +133,7 @@ export function TranscriptViewer({ detail, onCancel, onRetry, busy }: {
                             startSeconds: evidence.startSeconds,
                             endSeconds: evidence.endSeconds,
                             text: evidence.excerpt,
-                          })}>
+                          })} aria-label={`Seek to evidence at ${formatSeconds(evidence.startSeconds)}: ${evidence.excerpt}`}>
                             {formatSeconds(evidence.startSeconds)} · Evidence
                           </button>
                         ) : null;

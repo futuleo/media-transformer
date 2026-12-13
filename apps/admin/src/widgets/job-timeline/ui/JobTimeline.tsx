@@ -11,8 +11,8 @@ export function JobTimeline({ jobs, activeId, loading, error, onSelect }: {
   return (
     <section className="jobs-section">
       <div className="section-title"><h2>Processing jobs</h2><span>{jobs.length}</span></div>
-      {loading ? <p className="empty-state">Loading jobs…</p> : null}
-      {error ? <p className="inline-error">{error}</p> : null}
+      {loading ? <p className="empty-state" role="status">Loading jobs…</p> : null}
+      {error ? <p className="inline-error" role="alert">{error}</p> : null}
       {!loading && !error && jobs.length === 0 ? <p className="empty-state">No jobs yet. Configure a goal to begin.</p> : null}
       <div className="job-list">
         {jobs.map((job) => <JobCard key={job.id} job={job} active={job.id === activeId} onSelect={onSelect} />)}

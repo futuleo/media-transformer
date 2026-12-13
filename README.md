@@ -130,6 +130,7 @@ The repository includes coordinated Copilot custom agents:
 - `ai-engineer`: prompt packs, format profiles, and evidence-grounded generation;
 - `eval-engineer`: prompt/model evaluation suites and quality gates.
 - `senior-ai-engineer`: architecture, contracts, diagrams, standards, run/eval guidance, and privacy/evidence direction.
+- `documentation-maintainer`: source-backed, narrow documentation drift updates.
 
 Agent definitions are in `.github/agents/`. Repository skills are in
 `.github/skills/` and are explicitly named in each role.

@@ -9,7 +9,7 @@ test("health endpoint returns a stable response", () => {
   assert.deepEqual(controller.get(), { status: "ok" });
 });
 
-test("media controller delegates list and upload to media service", () => {
+test("media controller delegates list and upload to media service", async () => {
   const media = {
     id: "media-1",
     originalName: "sample.mp4",
@@ -25,5 +25,6 @@ test("media controller delegates list and upload to media service", () => {
   });
   const controller = new MediaController(mediaService);
   assert.deepEqual(controller.list(), [media]);
-  assert.equal(controller.upload({ originalname: "other.mp4" } as Express.Multer.File).originalName, "other.mp4");
+  const uploaded = await controller.upload({ originalname: "other.mp4" } as Express.Multer.File);
+  assert.equal(uploaded.originalName, "other.mp4");
 });

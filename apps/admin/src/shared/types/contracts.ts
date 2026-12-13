@@ -1,6 +1,13 @@
 export type JobStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
 export type OutputFormat = "summary" | "presentation" | "checklist" | "training" | "research";
 
+export interface Provider {
+  name: string;
+  local: boolean;
+  external: boolean;
+  endpointHost?: string;
+}
+
 export interface Media {
   id: string;
   originalName: string;
@@ -84,4 +91,11 @@ export interface JobDetail extends Job {
   output: Record<string, unknown> | null;
   segments: TranscriptSegment[];
   evidence: Evidence[];
+}
+
+export interface Provider {
+  name: string;
+  local: boolean;
+  external: boolean;
+  endpointHost?: string;
 }

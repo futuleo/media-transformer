@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Job, JobDetail, Media, OutputFormat, SearchResult, Source, Workspace } from "../../../shared/types/contracts";
+import type { Job, JobDetail, Media, OutputFormat, Provider, SearchResult, Source, Workspace } from "../../../shared/types/contracts";
 import { mediaApi } from "../../../shared/api/mediaApi";
 import { UploadPanel } from "../../../features/upload/ui/UploadPanel";
 import { JobConfig } from "../../../features/job-config/ui/JobConfig";
@@ -16,6 +16,9 @@ export function AdminPage() {
   const [goal, setGoal] = useState("Create a practical learning checklist");
   const [format, setFormat] = useState<OutputFormat>("checklist");
   const [provider, setProvider] = useState("ollama");
+  const [providers, setProviders] = useState<Provider[]>([]);
+  const [externalTrafficAcknowledged, setExternalTrafficAcknowledged] = useState(false);
+  const [retryExternalAcknowledged, setRetryExternalAcknowledged] = useState(false);
   const [loading, setLoading] = useState(true);
   const [actionBusy, setActionBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,6 +45,7 @@ export function AdminPage() {
   useEffect(() => {
     void Promise.all([
       refreshJobs(),
+      mediaApi.listProviders().then(setProviders),
       mediaApi.listWorkspaces().then((items) => {
         setWorkspaces(items);
         setSelectedWorkspaceId(items[0]?.id ?? null);
@@ -141,13 +145,24 @@ export function AdminPage() {
 
   function selectMedia(item: Media) {
     setSelectedMediaId(item.id);
+    setExternalTrafficAcknowledged(false);
+    setRetryExternalAcknowledged(false);
     const source = sources.find((candidate) => candidate.mediaId === item.id);
     setSelectedSourceId(source?.id ?? null);
+  }
+
+  function selectSource(source: Source) {
+    setSelectedSourceId(source.id);
+    setExternalTrafficAcknowledged(false);
+    setRetryExternalAcknowledged(false);
+    if (source.mediaId) setSelectedMediaId(source.mediaId);
   }
 
   function handleUploaded(item: Media) {
     setMedia((current) => [item, ...current.filter((mediaItem) => mediaItem.id !== item.id)]);
     setSelectedMediaId(item.id);
+    setExternalTrafficAcknowledged(false);
+    setRetryExternalAcknowledged(false);
     if (selectedWorkspaceId) {
       void Promise.all([
         mediaApi.listMedia(selectedWorkspaceId).then((items) => setMedia(items)),
@@ -162,6 +177,16 @@ export function AdminPage() {
 
   async function createJob() {
     if (!selectedMediaId) return;
+    const selectedSource = sources.find((source) => source.id === selectedSourceId);
+    if (selectedSource?.mediaId && selectedSource.mediaId !== selectedMediaId) {
+      setError("The selected source and media do not match");
+      return;
+    }
+    const providerDetails = providers.find((item) => item.name === provider);
+    if (providerDetails?.external && !externalTrafficAcknowledged) {
+      setError("External provider acknowledgement is required");
+      return;
+    }
     setActionBusy(true);
     try {
       const created = await mediaApi.createJob({
@@ -171,8 +196,13 @@ export function AdminPage() {
         goal,
         outputFormat: format,
         provider,
+        externalTrafficAcknowledged:
+          providers.find((item) => item.name === provider)?.external
+            ? externalTrafficAcknowledged
+            : undefined,
       });
       setSelectedJobId(created.id);
+      setExternalTrafficAcknowledged(false);
       await refreshJobs();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not create job");
@@ -183,15 +213,32 @@ export function AdminPage() {
 
   async function cancelOrRetry(action: "cancel" | "retry") {
     if (!selectedJobId) return;
+    let retriedJobId: string | null = null;
     setActionBusy(true);
     try {
       if (action === "retry") {
-        await mediaApi.retryJob(selectedJobId, selectedWorkspaceId ?? undefined);
+        const providerDetails = providers.find((item) => item.name === detail?.provider);
+        if (providerDetails?.external && !retryExternalAcknowledged) {
+          setError("External provider acknowledgement is required before retry");
+          setActionBusy(false);
+          return;
+        }
+        const retried = await mediaApi.retryJob(
+          selectedJobId,
+          selectedWorkspaceId ?? undefined,
+          providerDetails?.external ? retryExternalAcknowledged : undefined,
+        );
+        retriedJobId = retried.id;
+        setSelectedJobId(retried.id);
+        setRetryExternalAcknowledged(false);
       } else {
         await mediaApi.cancelJob(selectedJobId, selectedWorkspaceId ?? undefined);
       }
       await refreshJobs();
-      setDetail(await mediaApi.getJob(selectedJobId, selectedWorkspaceId ?? undefined));
+      setDetail(await mediaApi.getJob(
+        action === "retry" ? (retriedJobId ?? selectedJobId) : selectedJobId,
+        selectedWorkspaceId ?? undefined,
+      ));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : `Could not ${action} job`);
     } finally {
@@ -202,6 +249,7 @@ export function AdminPage() {
   function selectJob(job: Job) {
     setDetail(null);
     setSelectedJobId(job.id);
+    setRetryExternalAcknowledged(false);
   }
 
   return (
@@ -213,12 +261,23 @@ export function AdminPage() {
       </header>
 
       <div className="workspace">
+        <section className="workflow-intro" aria-labelledby="workflow-title">
+          <div>
+            <span className="workflow-kicker">Workspace workflow</span>
+            <h1 id="workflow-title">Transform media into evidence-linked output</h1>
+          </div>
+          <p>1. Choose a source · 2. Set the goal · 3. Monitor the job · 4. Seek transcript evidence</p>
+        </section>
         <nav className="workspace-nav" aria-label="Workspace navigation">
           <div className="workspace-switcher">
             <span>Workspace</span>
             <select
               value={selectedWorkspaceId ?? ""}
-              onChange={(event) => setSelectedWorkspaceId(event.target.value || null)}
+              onChange={(event) => {
+                setSelectedWorkspaceId(event.target.value || null);
+                setExternalTrafficAcknowledged(false);
+                setRetryExternalAcknowledged(false);
+              }}
             >
               {workspaces.map((workspace) => (
                 <option key={workspace.id} value={workspace.id}>{workspace.name}</option>
@@ -242,7 +301,9 @@ export function AdminPage() {
                 type="button"
                 key={source.id}
                 className={selectedSourceId === source.id ? "is-selected" : ""}
-                onClick={() => setSelectedSourceId(source.id)}
+                onClick={() => selectSource(source)}
+                title={`${source.sourceType} source · ${source.status}`}
+                aria-label={`${source.name}, ${source.sourceType} source, ${source.status}`}
               >
                 {source.name}
               </button>
@@ -306,11 +367,22 @@ export function AdminPage() {
             goal={goal}
             format={format}
             provider={provider}
+            providers={providers}
+            providerName={providers.find((item) => item.name === provider)?.name ?? provider}
+            providerHost={providers.find((item) => item.name === provider)?.endpointHost}
+            externalProvider={providers.find((item) => item.name === provider)?.external ?? false}
+            externalTrafficAcknowledged={externalTrafficAcknowledged}
             mediaSelected={Boolean(selectedMediaId)}
+            sourceMatched={!sources.find((source) => source.id === selectedSourceId)?.mediaId ||
+              sources.find((source) => source.id === selectedSourceId)?.mediaId === selectedMediaId}
             busy={actionBusy}
             onGoal={setGoal}
             onFormat={setFormat}
-            onProvider={setProvider}
+            onProvider={(value) => {
+              setProvider(value);
+              setExternalTrafficAcknowledged(false);
+            }}
+            onExternalTrafficAcknowledged={setExternalTrafficAcknowledged}
             onSubmit={() => void createJob()}
           />
         </div>
@@ -327,6 +399,10 @@ export function AdminPage() {
           <TranscriptViewer
             detail={detail}
             busy={actionBusy}
+            externalProvider={providers.find((item) => item.name === detail.provider)?.external === true}
+            externalTrafficAcknowledged={retryExternalAcknowledged}
+            onExternalTrafficAcknowledged={setRetryExternalAcknowledged}
+            providerHost={providers.find((item) => item.name === detail.provider)?.endpointHost}
             onCancel={() => void cancelOrRetry("cancel")}
             onRetry={() => void cancelOrRetry("retry")}
           />

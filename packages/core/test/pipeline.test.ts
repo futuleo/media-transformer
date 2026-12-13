@@ -815,4 +815,56 @@ test("RAG mode sends only selected-workspace evidence to the provider", async ()
   assert.equal(store.getIngestStage("document:media-rag", "normalize")?.status, "completed");
   store.close();
   rmSync(directory, { recursive: true, force: true });
+test("document imports persist chunks and support workspace-scoped FTS search", () => {
+  const { store } = temporaryStore("document-search");
+  const now = new Date().toISOString();
+  const workspace = store.createWorkspace({
+    id: "workspace-doc",
+    name: "Documents",
+    createdAt: now,
+    updatedAt: now,
+  });
+  store.addDocumentImport(
+    {
+      id: "media-doc",
+      workspaceId: workspace.id,
+      sourceId: "source-doc",
+      originalName: "runbook.md",
+      path: "/tmp/runbook.md",
+      sha256: "doc-sha",
+      contentType: "text/markdown",
+      createdAt: now,
+    },
+    {
+      id: "source-doc",
+      workspaceId: workspace.id,
+      name: "runbook.md",
+      sourceType: "text",
+      kind: "document",
+      mediaId: "media-doc",
+      status: "ready",
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      chunks: [{
+        sourceId: "source-doc",
+        workspaceId: workspace.id,
+        text: "Upload text sources locally.",
+        sourceType: "text",
+        startOffset: 0,
+        endOffset: 26,
+        sha256: "chunk-sha",
+      }],
+      unavailable: [],
+    },
+  );
+
+  assert.equal(store.listSourceChunks("source-doc").length, 1);
+  assert.equal(store.listSourceChunks("source-doc")[0].text, "Upload text sources locally.");
+  const results = store.search("text sources", workspace.id, "source-doc");
+  assert.equal(results.length, 1);
+  assert.equal(results[0].entityType, "document");
+  assert.equal(results[0].sourceId, "source-doc");
+  store.close();
 });

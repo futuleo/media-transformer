@@ -9,10 +9,39 @@ export class ProviderService {
   constructor(private readonly storage: StorageService) {}
 
   readonly providers: ProviderDto[] = [
-    { name: "ollama", local: true },
-    { name: "openai-compatible", local: true },
+    {
+      name: "ollama",
+      local: this.isLocalEndpoint(process.env.OLLAMA_URL ?? "http://127.0.0.1:11434"),
+      external: !this.isLocalEndpoint(process.env.OLLAMA_URL ?? "http://127.0.0.1:11434"),
+      endpointHost: this.endpointHost(process.env.OLLAMA_URL ?? "http://127.0.0.1:11434"),
+    },
+    {
+      name: "openai-compatible",
+      local: this.isLocalEndpoint(process.env.OPENAI_COMPATIBLE_URL ?? "http://127.0.0.1:1234/v1"),
+      external: !this.isLocalEndpoint(process.env.OPENAI_COMPATIBLE_URL ?? "http://127.0.0.1:1234/v1"),
+      endpointHost: this.endpointHost(process.env.OPENAI_COMPATIBLE_URL ?? "http://127.0.0.1:1234/v1"),
+    },
   ];
 
+  private endpointHost(url: string): string {
+    try {
+      return new URL(url).host;
+    } catch {
+      return url;
+    }
+  }
+
+  private isLocalEndpoint(url: string): boolean {
+    try {
+      const host = new URL(url).hostname.toLowerCase().replace(/^\[|\]$/g, "");
+      return host === "localhost" ||
+        host.startsWith("127.") ||
+        host === "::1" ||
+        host.endsWith(".localhost");
+    } catch {
+      return false;
+    }
+  }
   list(): ProviderDto[] {
     return this.providers;
   }
