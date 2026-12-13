@@ -32,6 +32,7 @@ export function JobDetail({
   onReload,
   onCancel,
   onRetry,
+  onDelete,
 }: {
   jobId: string | null;
   detail: JobDetailData | null;
@@ -47,6 +48,7 @@ export function JobDetail({
   onReload: () => void;
   onCancel: () => void;
   onRetry: () => void;
+  onDelete: () => void;
 }) {
   if (!jobId) {
     return (
@@ -54,7 +56,7 @@ export function JobDetail({
         <h2 id="detail-title" ref={headingRef} tabIndex={-1} className="sr-only">
           Job details
         </h2>
-        <EmptyState title="Select a job">
+        <EmptyState title="Select an outcome">
           Choose a job to review its progress, transcript, and evidence-backed output.
         </EmptyState>
       </section>
@@ -73,14 +75,14 @@ export function JobDetail({
         {status === "error" ? (
           <Notice
             tone="error"
-            title="Job details could not be loaded"
+            title="Outcome details could not be loaded"
             actionLabel="Retry"
             onAction={onReload}
           >
             {error}
           </Notice>
         ) : (
-          <LoadingState label="Loading job details…" />
+          <LoadingState label="Loading outcome details…" />
         )}
       </section>
     );
@@ -100,6 +102,7 @@ export function JobDetail({
       onReload={onReload}
       onCancel={onCancel}
       onRetry={onRetry}
+      onDelete={onDelete}
     />
   );
 }
@@ -142,6 +145,7 @@ function JobDetailContent({
   onReload,
   onCancel,
   onRetry,
+  onDelete,
 }: {
   detail: JobDetailData;
   refreshFailed: string | null;
@@ -155,6 +159,7 @@ function JobDetailContent({
   onReload: () => void;
   onCancel: () => void;
   onRetry: () => void;
+  onDelete: () => void;
 }) {
   const [tab, setTab] = useState<DetailTab>("output");
   const [highlightedSegment, setHighlightedSegment] = useState<string | null>(null);
@@ -217,12 +222,17 @@ function JobDetailContent({
         <div className="detail__actions">
           {active ? (
             <button type="button" className="button button--danger" onClick={onCancel}>
-              Cancel job
+              Cancel outcome
             </button>
           ) : null}
           {isRetryableStatus(detail.status) ? (
             <button type="button" className="button button--primary" onClick={onRetry}>
-              Retry job
+              Retry outcome
+            </button>
+          ) : null}
+          {!active ? (
+            <button type="button" className="button button--secondary" onClick={onDelete}>
+              Delete
             </button>
           ) : null}
         </div>
@@ -236,7 +246,7 @@ function JobDetailContent({
 
       {active ? (
         <div className="stages">
-          <ProgressBar value={detail.progress} label="Job progress" />
+          <ProgressBar value={detail.progress} label="Outcome progress" />
           <p>{detail.status === "queued" ? "Waiting to start" : `${percent}% complete`}</p>
           <ul className="stage-list">
             {Object.entries(detail.stages).map(([name, stage]) => (
@@ -250,13 +260,18 @@ function JobDetailContent({
       ) : null}
 
       {detail.status === "failed" ? (
-        <Notice tone="error" title="This job failed" actionLabel="Retry job" onAction={onRetry}>
+        <Notice
+          tone="error"
+          title="This outcome failed"
+          actionLabel="Retry outcome"
+          onAction={onRetry}
+        >
           {detail.error ?? "No error detail was recorded."} Retrying creates a new job with the same
           settings.
         </Notice>
       ) : null}
       {detail.status === "cancelled" ? (
-        <Notice tone="warning" title="This job was cancelled">
+        <Notice tone="warning" title="This outcome was cancelled">
           Partial results are not kept. Retry to run it again.
         </Notice>
       ) : null}
@@ -283,7 +298,7 @@ function JobDetailContent({
 
       <Tabs
         prefix={TAB_PREFIX}
-        label="Job results"
+        label="Outcome results"
         tabs={tabs}
         active={tab}
         onChange={(id) => setTab(id as DetailTab)}
@@ -312,7 +327,7 @@ function JobDetailContent({
                 <EmptyState title="No transcript yet">
                   {active
                     ? "The transcript appears as soon as transcription finishes."
-                    : "This job did not produce a transcript."}
+                    : "This outcome did not produce a transcript."}
                 </EmptyState>
               </li>
             ) : null}
@@ -426,8 +441,8 @@ function OutputPanel({
   return (
     <EmptyState title="No output">
       {detail.status === "completed"
-        ? "The job completed without generating output."
-        : "No output was produced. Retry the job to generate it."}
+        ? "The outcome completed without generating output."
+        : "No output was produced. Retry the outcome to generate it."}
     </EmptyState>
   );
 }

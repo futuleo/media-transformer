@@ -20,11 +20,11 @@ export function resolveSearchTarget(result: SearchResult, sources: Source[]): Se
       kind: "job",
       jobId: result.jobId,
       seconds,
-      label: seconds === undefined ? "Open job" : `Open job at ${formatSeconds(seconds)}`,
+      label: seconds === undefined ? "Open outcome" : `Open outcome at ${formatSeconds(seconds)}`,
     };
   }
   const sourceId =
     result.sourceId ?? sources.find((source) => source.mediaId === result.mediaId)?.id;
-  if (sourceId) return { kind: "source", sourceId, label: "Show source jobs" };
+  if (sourceId) return { kind: "source", sourceId, label: "Show in Sources" };
   return null;
 }

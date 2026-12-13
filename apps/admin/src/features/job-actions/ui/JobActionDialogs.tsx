@@ -28,15 +28,15 @@ export function CancelJobDialog({
       await mediaApi.cancelJob(job.id, workspaceId);
       onCancelled();
     } catch (cause) {
-      setError(errorMessage(cause, "Could not cancel the job."));
+      setError(errorMessage(cause, "Could not cancel the outcome."));
       setBusy(false);
     }
   }
 
   return (
     <Dialog
-      title="Cancel this job?"
-      description={`The ${formatLabel(job.outputFormat)} job stops and partial progress is discarded. You can retry it later.`}
+      title="Cancel this outcome?"
+      description={`The ${formatLabel(job.outputFormat)} outcome stops and partial progress is discarded. You can retry it later.`}
       onClose={onClose}
       onSubmit={() => void submit()}
       busy={busy}
@@ -52,17 +52,18 @@ export function CancelJobDialog({
             Keep running
           </button>
           <button type="submit" className="button button--danger" disabled={busy}>
-            {busy ? "Cancelling…" : "Cancel job"}
+            {busy ? "Cancelling…" : "Cancel outcome"}
           </button>
         </>
       }
     >
       {error ? (
         <Notice tone="error" title="Could not cancel">
-          {error} The job may have already finished. Close this dialog to see its current status.
+          {error} The outcome may have already finished. Close this dialog to see its current
+          status.
         </Notice>
       ) : (
-        <p className="hint">Nothing is deleted; the job stays in the list as cancelled.</p>
+        <p className="hint">Nothing is deleted; the outcome stays in the list as cancelled.</p>
       )}
     </Dialog>
   );
@@ -99,15 +100,15 @@ export function RetryJobDialog({
       );
       onRetried(retried.id);
     } catch (cause) {
-      setError(errorMessage(cause, "Could not retry the job."));
+      setError(errorMessage(cause, "Could not retry the outcome."));
       setBusy(false);
     }
   }
 
   return (
     <Dialog
-      title="Retry this job?"
-      description={`Starts a new ${formatLabel(job.outputFormat)} job with the same goal, format, and provider (${job.provider}). The failed job stays in the list.`}
+      title="Retry this outcome?"
+      description={`Starts a new ${formatLabel(job.outputFormat)} outcome with the same goal, format, and provider (${job.provider}). The failed outcome stays in the list.`}
       onClose={onClose}
       onSubmit={() => void submit()}
       busy={busy}
@@ -127,7 +128,7 @@ export function RetryJobDialog({
             data-autofocus={external ? undefined : true}
             disabled={busy || !providerKnown || (external && !acknowledged)}
           >
-            {busy ? "Retrying…" : "Retry job"}
+            {busy ? "Retrying…" : "Retry outcome"}
           </button>
         </>
       }
@@ -165,6 +166,69 @@ export function RetryJobDialog({
           </Notice>
         ) : null}
       </div>
+    </Dialog>
+  );
+}
+
+export function DeleteJobDialog({
+  job,
+  workspaceId,
+  onClose,
+  onDeleted,
+}: {
+  job: Job;
+  workspaceId: string;
+  onClose: () => void;
+  onDeleted: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit() {
+    setBusy(true);
+    setError(null);
+    try {
+      await mediaApi.deleteJob(job.id, workspaceId);
+      onDeleted();
+    } catch (cause) {
+      setError(errorMessage(cause, "Could not delete the outcome."));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog
+      title="Delete this outcome?"
+      description={`The ${formatLabel(job.outputFormat)} outcome, its generated output, and its transcript evidence are permanently deleted.`}
+      onClose={onClose}
+      onSubmit={() => void submit()}
+      busy={busy}
+      footer={
+        <>
+          <button
+            type="button"
+            className="button button--secondary"
+            onClick={onClose}
+            disabled={busy}
+            data-autofocus
+          >
+            Keep outcome
+          </button>
+          <button type="submit" className="button button--danger" disabled={busy}>
+            {busy ? "Deleting…" : "Delete outcome"}
+          </button>
+        </>
+      }
+    >
+      {error ? (
+        <Notice tone="error" title="Could not delete">
+          {error}
+        </Notice>
+      ) : (
+        <p className="hint">
+          The source stays in the library, and you can create a new outcome from it at any time.
+        </p>
+      )}
     </Dialog>
   );
 }

@@ -30,6 +30,10 @@ export class WorkspaceService {
   }
 
   update(id: string, dto: UpdateWorkspaceDto): Workspace {
+    if (dto.name !== undefined && !dto.name.trim()) {
+      throw new BadRequestException("Name cannot be blank");
+    }
+    if (dto.name === undefined && dto.description === undefined) return this.get(id);
     const updated = this.storage.store.updateWorkspace(id, dto);
     if (!updated) throw new NotFoundException("Workspace not found");
     return updated;
@@ -190,6 +194,10 @@ export class WorkspaceService {
     if (!source || source.workspaceId !== workspaceId) {
       throw new NotFoundException("Source not found");
     }
+    if (dto.name !== undefined && !dto.name.trim()) {
+      throw new BadRequestException("Name cannot be blank");
+    }
+    if (dto.name === undefined) return source;
     return this.storage.store.updateSource(sourceId, dto) ?? source;
   }
 

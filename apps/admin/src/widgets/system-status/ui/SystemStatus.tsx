@@ -19,13 +19,13 @@ export function SystemStatus({
 
   return (
     <details className="system-status">
-      <summary role="status" aria-live="polite">
+      <summary>
         <span>System check</span>
         <strong className={failed ? "is-failed" : pending ? "is-pending" : "is-success"}>
           {summary}
         </strong>
       </summary>
-      <div className="system-status__list" role="status" aria-live="polite">
+      <div className="system-status__list">
         {checks.map((check) => (
           <div className="system-status__row" key={check.label}>
             <span
@@ -41,7 +41,7 @@ export function SystemStatus({
         ))}
       </div>
       {failed ? (
-        <button type="button" className="secondary-button" onClick={onRetry}>
+        <button type="button" className="button button--on-dark button--small" onClick={onRetry}>
           Retry checks
         </button>
       ) : null}

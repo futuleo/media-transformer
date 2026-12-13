@@ -1,4 +1,5 @@
 import { ArgumentsHost, Catch, HttpException, HttpStatus, Logger } from "@nestjs/common";
+import { MediaCleanupError, ResourceInUseError } from "@media-transformer/core";
 import type { Request, Response } from "express";
 import type { ApiErrorDto } from "./dto.js";
 
@@ -35,6 +36,13 @@ export class StructuredErrorsFilter {
         if (Array.isArray(body.message)) details = { validationErrors: body.message };
         if (body.details) details = body.details;
       }
+    } else if (exception instanceof ResourceInUseError) {
+      status = HttpStatus.CONFLICT;
+      code = exception.code;
+      message = exception.message;
+    } else if (exception instanceof MediaCleanupError) {
+      code = exception.code;
+      message = exception.message;
     } else if (exception instanceof Error) {
       message = exception.message;
       if (/unknown provider|provider/i.test(message)) {

@@ -29,7 +29,10 @@ export function JobCard({
       </span>
       <span className="job-card__source">{sourceName ?? "Unknown source"}</span>
       {active ? (
-        <ProgressBar value={job.progress} label={`${formatLabel(job.outputFormat)} job progress`} />
+        <ProgressBar
+          value={job.progress}
+          label={`${formatLabel(job.outputFormat)} outcome progress`}
+        />
       ) : null}
       <small>
         {active ? `${Math.round(job.progress * 100)}% · ` : ""}

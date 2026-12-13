@@ -28,3 +28,24 @@ export function toJobRequest(draft: JobDraft, source: Source, provider: Provider
     externalTrafficAcknowledged: provider.external ? draft.externalTrafficAcknowledged : undefined,
   };
 }
+
+export type WizardStep = 1 | 2 | 3;
+
+export const WIZARD_STEPS: Array<{ step: WizardStep; label: string }> = [
+  { step: 1, label: "Source" },
+  { step: 2, label: "Goal and format" },
+  { step: 3, label: "Provider and review" },
+];
+
+/** A step may be left only when the inputs it owns are valid. */
+export function canLeaveStep(
+  step: WizardStep,
+  draft: JobDraft,
+  sources: Source[],
+  providers: Provider[],
+): boolean {
+  if (step === 1)
+    return sources.some((item) => item.id === draft.sourceId && Boolean(item.mediaId));
+  if (step === 2) return Boolean(draft.goal.trim());
+  return canStartJob(draft, sources, providers);
+}
