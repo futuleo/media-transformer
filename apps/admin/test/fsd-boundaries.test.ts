@@ -36,7 +36,10 @@ test("Upload panel imports YouTube URLs with workspace and rights context", () =
 
 test("Upload and job controls expose explicit rights and workspace-scoped actions", () => {
   const panel = readFileSync(join(process.cwd(), "src/features/upload/ui/UploadPanel.tsx"), "utf8");
-  const jobConfig = readFileSync(join(process.cwd(), "src/features/job-config/ui/JobConfig.tsx"), "utf8");
+  const jobConfig = readFileSync(
+    join(process.cwd(), "src/features/job-config/ui/JobConfig.tsx"),
+    "utf8",
+  );
   const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
   const api = readFileSync(join(process.cwd(), "src/shared/api/mediaApi.ts"), "utf8");
 
@@ -50,7 +53,10 @@ test("Upload and job controls expose explicit rights and workspace-scoped action
 });
 
 test("Job UI loads providers and requires explicit external traffic acknowledgement", () => {
-  const jobConfig = readFileSync(join(process.cwd(), "src/features/job-config/ui/JobConfig.tsx"), "utf8");
+  const jobConfig = readFileSync(
+    join(process.cwd(), "src/features/job-config/ui/JobConfig.tsx"),
+    "utf8",
+  );
   const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
   const api = readFileSync(join(process.cwd(), "src/shared/api/mediaApi.ts"), "utf8");
   assert.match(jobConfig, /providers\.map/);
@@ -60,10 +66,16 @@ test("Job UI loads providers and requires explicit external traffic acknowledgem
 });
 
 test("External provider retry requires explicit acknowledgement", () => {
-  const viewer = readFileSync(join(process.cwd(), "src/widgets/transcript-viewer/ui/TranscriptViewer.tsx"), "utf8");
+  const viewer = readFileSync(
+    join(process.cwd(), "src/widgets/transcript-viewer/ui/TranscriptViewer.tsx"),
+    "utf8",
+  );
   const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
   assert.match(viewer, /retryExternalAcknowledged|externalTrafficAcknowledged/);
-  assert.match(viewer, /disabled=\{busy \|\| \(externalProvider && !externalTrafficAcknowledged\)\}/);
+  assert.match(
+    viewer,
+    /disabled=\{busy \|\| \(externalProvider && !externalTrafficAcknowledged\)\}/,
+  );
   assert.match(page, /retryExternalAcknowledged/);
 });
 
@@ -72,4 +84,22 @@ test("Retry result selects the new job", () => {
   assert.match(page, /setSelectedJobId\(retried\.id\)/);
   assert.match(page, /retriedJobId \?\? selectedJobId/);
   assert.match(page, /setRetryExternalAcknowledged\(false\)/);
+});
+
+test("Source selection and external providers remain acknowledgement-aware", () => {
+  const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
+  const jobConfig = readFileSync(
+    join(process.cwd(), "src/features/job-config/ui/JobConfig.tsx"),
+    "utf8",
+  );
+  const api = readFileSync(join(process.cwd(), "src/shared/api/mediaApi.ts"), "utf8");
+
+  assert.match(page, /externalTrafficAcknowledged/);
+  assert.match(jobConfig, /externalTrafficAcknowledged/);
+  assert.match(api, /retryJob[\s\S]*externalTrafficAcknowledged/);
+  assert.match(page, /retryExternalAcknowledged/);
+  assert.match(page, /setExternalTrafficAcknowledged\(false\)/);
+  assert.match(page, /setRetryExternalAcknowledged\(false\)/);
+  assert.match(page, /setSelectedJobId\(retried\.id\)/);
+  assert.match(api, /listProviders/);
 });

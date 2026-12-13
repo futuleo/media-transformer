@@ -27,13 +27,15 @@ export class MediaController {
   }
 
   @Post()
-  @UseInterceptors(FileInterceptor("file", {
-    limits: { fileSize: 500 * 1024 * 1024 },
-  }))
-  upload(
+  @UseInterceptors(
+    FileInterceptor("file", {
+      limits: { fileSize: 500 * 1024 * 1024 },
+    }),
+  )
+  async upload(
     @UploadedFile() file: Express.Multer.File,
     @Body() body?: { workspaceId?: string },
-  ): MediaDto {
+  ): Promise<MediaDto> {
     return this.mediaService.upload(file, body?.workspaceId);
   }
 
@@ -43,10 +45,7 @@ export class MediaController {
   }
 
   @Get(":id/file")
-  file(
-    @Param("id") id: string,
-    @Query("workspaceId") workspaceId?: string,
-  ): StreamableFile {
+  file(@Param("id") id: string, @Query("workspaceId") workspaceId?: string): StreamableFile {
     if (!workspaceId) throw new BadRequestException("workspaceId is required");
     const media = this.mediaService.get(id);
     if (!media) throw new NotFoundException("Media not found");

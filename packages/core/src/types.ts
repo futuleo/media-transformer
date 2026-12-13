@@ -14,6 +14,54 @@ export interface Workspace {
 export type SourceType = "media" | "url" | "text";
 export type SourceStatus = "ready" | "processing" | "failed";
 
+export type ChunkSourceType = "text" | "pdf" | "youtube" | "audio" | "video";
+
+export interface ChunkDocument {
+  sourceId: SourceId;
+  workspaceId: WorkspaceId;
+  text: string;
+  sourceType: ChunkSourceType;
+  startOffset: number;
+  endOffset: number;
+  pageStart?: number;
+  pageEnd?: number;
+  startTimestampSeconds?: number;
+  endTimestampSeconds?: number;
+  sha256: string;
+}
+
+export interface SourceUnavailable {
+  code: string;
+  message: string;
+  pageStart?: number;
+  pageEnd?: number;
+  startOffset?: number;
+  endOffset?: number;
+  retryable: boolean;
+}
+
+export interface SourceExtractionResult {
+  chunks: ChunkDocument[];
+  unavailable: SourceUnavailable[];
+}
+
+export interface SourceExtractor {
+  supportedExtensions: readonly string[];
+  extract(
+    sourcePath: string,
+    sourceId: SourceId,
+    workspaceId: WorkspaceId,
+  ): Promise<SourceExtractionResult>;
+}
+
+export interface SourceAdapterError {
+  code: string;
+  message: string;
+  status: number;
+  retryable: boolean;
+  details?: Record<string, unknown>;
+}
+
 export interface Source {
   id: SourceId;
   workspaceId: WorkspaceId;
@@ -45,7 +93,7 @@ export interface SourceTag {
 }
 
 export interface SearchResult {
-  entityType: "transcript" | "output";
+  entityType: "transcript" | "output" | "document";
   entityId: string;
   workspaceId?: WorkspaceId;
   sourceId?: SourceId;
@@ -56,7 +104,7 @@ export interface SearchResult {
   excerpt: string;
   rank: number;
   id?: string;
-  kind?: "transcript" | "output";
+  kind?: "transcript" | "output" | "document";
   text?: string;
   timestampUrl?: string;
 }
@@ -131,11 +179,7 @@ export interface ChatProvider {
   complete(prompt: string, signal?: AbortSignal): Promise<string>;
 }
 
-export type TranscriptionChunkStatus =
-  | "queued"
-  | "running"
-  | "completed"
-  | "failed";
+export type TranscriptionChunkStatus = "queued" | "running" | "completed" | "failed";
 
 export interface TranscriptionChunk {
   id: string;

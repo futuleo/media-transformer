@@ -10,17 +10,30 @@ Work primarily in `README.md`, `docs/`, and repository configuration.
 ## Model guidance
 
 Use a fast but capable model for source-backed documentation drafts. Escalate
-subtle architecture or privacy wording to `senior-ai-engineer`.
+architecture, privacy, or evidence ambiguity to `senior-ai-engineer`.
 
 ## Required skills
 
-Load `pr-lifecycle`, `testing-ci`, `prompt-engineering`, and `media-pipeline`.
+Load `documentation-maintainer`, `prompt-engineering`, `pr-lifecycle`, and `testing-ci`.
+
+## Review scope
+
+- `README.md`, `docs/**/*.md`, and `docs/adr/**/*.md`
+- `.github/agents/**/*.md` and `.github/skills/**/*.md`
+- `package.json` scripts and workspace package scripts
+- Environment-variable names and defaults in `.env.example`, source, and docs
+- Nest API route definitions and React UI screen names
+- Repository setup, verification, and architecture statements
 
 ## Responsibilities
 
+- Compare every claim with current `main` code and report stale or incorrect text.
 - Keep runtime architecture, repository agents, and eval assets clearly separated.
 - Explain product flows from the user perspective.
 - Add canonical Mermaid diagrams for source ingestion, prompting, retrieval,
   resumability, evidence, and evaluation.
 - Link new documentation sections from the main documentation entry point.
-- Verify every claim against current code and scripts.
+- Preserve accurate historical ADR decisions unless they claim current behavior.
+- Use synthetic values only and never copy secrets or credential values.
+- Run `npm ci`, `npm test`, `npm run build`, and available docs validation.
+- Do not change implementation logic or mark a PR ready without verification.

@@ -3,7 +3,12 @@ import type { Media } from "../../../shared/types/contracts";
 import { mediaApi } from "../../../shared/api/mediaApi";
 import { MediaCard } from "../../../entities/media/ui/MediaCard";
 
-export function UploadPanel({ media, selectedId, workspaceId, onMedia }: {
+export function UploadPanel({
+  media,
+  selectedId,
+  workspaceId,
+  onMedia,
+}: {
   media: Media[];
   selectedId: string | null;
   workspaceId: string | null;
@@ -32,11 +37,13 @@ export function UploadPanel({ media, selectedId, workspaceId, onMedia }: {
     setUploading(true);
     setError(null);
     try {
-      onMedia(await mediaApi.importUrl({
-        url,
-        workspaceId: workspaceId ?? undefined,
-        rightsConfirmed,
-      }));
+      onMedia(
+        await mediaApi.importUrl({
+          url,
+          workspaceId: workspaceId ?? undefined,
+          rightsConfirmed,
+        }),
+      );
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "YouTube import failed");
     } finally {
@@ -46,11 +53,39 @@ export function UploadPanel({ media, selectedId, workspaceId, onMedia }: {
 
   return (
     <section className="panel">
-      <div className="panel__heading"><span>01</span><h2>Source media</h2></div>
-      <div className="upload-choice" role="radiogroup" aria-label="Source type">
-        <button type="button" className={choice === "file" ? "is-active" : ""} onClick={() => setChoice("file")}>File</button>
-        <button type="button" className={choice === "url" ? "is-active" : ""} onClick={() => setChoice("url")}>YouTube URL</button>
+      <div className="panel__heading">
+        <span>01</span>
+        <h2>Source media</h2>
       </div>
+      <fieldset className="upload-choice">
+        <legend>Source type</legend>
+        <label className={choice === "file" ? "is-active" : ""}>
+          <input
+            type="radio"
+            name="source-type"
+            value="file"
+            checked={choice === "file"}
+            onChange={() => setChoice("file")}
+          />
+          <span>
+            <strong>Local file</strong>
+            <small>Upload private audio or video</small>
+          </span>
+        </label>
+        <label className={choice === "url" ? "is-active" : ""}>
+          <input
+            type="radio"
+            name="source-type"
+            value="url"
+            checked={choice === "url"}
+            onChange={() => setChoice("url")}
+          />
+          <span>
+            <strong>YouTube URL</strong>
+            <small>Import accessible captions</small>
+          </span>
+        </label>
+      </fieldset>
       {choice === "url" ? (
         <div className="url-import">
           <label htmlFor="youtube-url">YouTube URL</label>
@@ -81,38 +116,53 @@ export function UploadPanel({ media, selectedId, workspaceId, onMedia }: {
           </button>
         </div>
       ) : (
-      <>
-      <button
-        className="dropzone"
-        type="button"
-        onClick={() => inputRef.current?.click()}
-        disabled={uploading}
-      >
-        <span className="dropzone__icon" aria-hidden="true">＋</span>
-        <strong>{uploading ? "Uploading…" : "Choose or drop a file"}</strong>
-        <small>MP3, MP4, WAV, MOV, M4A</small>
-      </button>
-      <input
-        ref={inputRef}
-        hidden
-        type="file"
-        accept="audio/*,video/*"
-        onChange={(event) => {
-          const file = event.target.files?.[0];
-          if (file) void upload(file);
-          event.target.value = "";
-        }}
-      />
-      </>
+        <>
+          <button
+            className="dropzone"
+            type="button"
+            onClick={() => inputRef.current?.click()}
+            disabled={uploading}
+            onDragOver={(event) => event.preventDefault()}
+            onDrop={(event) => {
+              event.preventDefault();
+              const file = event.dataTransfer.files?.[0];
+              if (file) void upload(file);
+            }}
+          >
+            <span className="dropzone__icon" aria-hidden="true">
+              ＋
+            </span>
+            <strong>{uploading ? "Uploading…" : "Choose or drop a file"}</strong>
+            <small>MP3, MP4, WAV, MOV, M4A</small>
+          </button>
+          <input
+            ref={inputRef}
+            hidden
+            type="file"
+            accept="audio/*,video/*"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) void upload(file);
+              event.target.value = "";
+            }}
+          />
+        </>
       )}
       {error ? <p className="inline-error">{error}</p> : null}
       {media.length ? (
         <div className="media-list">
           {media.slice(0, 4).map((item) => (
-            <MediaCard key={item.id} media={item} selected={item.id === selectedId} onSelect={onMedia} />
+            <MediaCard
+              key={item.id}
+              media={item}
+              selected={item.id === selectedId}
+              onSelect={onMedia}
+            />
           ))}
         </div>
-      ) : <p className="empty-text">No media uploaded yet.</p>}
+      ) : (
+        <p className="empty-text">No media uploaded yet.</p>
+      )}
     </section>
   );
 }

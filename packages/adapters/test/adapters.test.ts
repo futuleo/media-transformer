@@ -4,30 +4,28 @@ import { createHash } from "node:crypto";
 import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type {
-  TranscriptionChunk,
-  TranscriptionChunkStore,
-} from "@media-transformer/core";
+import type { TranscriptionChunk, TranscriptionChunkStore } from "@media-transformer/core";
 import {
   CaptionVttTranscriber,
   ChatProviderError,
   importYouTubeCaptions,
+  LocalSourceError,
   OllamaProvider,
   OpenAICompatibleProvider,
   parseVtt,
   parseYouTubeVideoId,
   WhisperCppTranscriber,
+  PdfSourceExtractor,
   createChatProvider,
+  TextFileSourceExtractor,
+  transcriptSegmentsToChunks,
   YouTubeSourceError,
 } from "../src/index.js";
 
 class MemoryChunkStore implements TranscriptionChunkStore {
   readonly chunks = new Map<string, TranscriptionChunk>();
 
-  getTranscriptionChunk(
-    mediaId: string,
-    chunkIndex: number,
-  ): TranscriptionChunk | undefined {
+  getTranscriptionChunk(mediaId: string, chunkIndex: number): TranscriptionChunk | undefined {
     return this.chunks.get(`${mediaId}:${chunkIndex}`);
   }
 
@@ -50,17 +48,11 @@ test("Whisper adapter resumes completed chunks and preserves absolute offsets", 
   await writeFile(mediaPath, "native-media");
 
   const ffprobePath = join(binDirectory, "ffprobe");
-  await writeFile(
-    ffprobePath,
-    '#!/bin/sh\necho \'{"format":{"duration":"65"}}\'\n',
-  );
+  await writeFile(ffprobePath, '#!/bin/sh\necho \'{"format":{"duration":"65"}}\'\n');
   await chmod(ffprobePath, 0o755);
 
   const ffmpegPath = join(binDirectory, "ffmpeg");
-  await writeFile(
-    ffmpegPath,
-    '#!/bin/sh\nfor arg in "$@"; do last="$arg"; done\n: > "$last"\n',
-  );
+  await writeFile(ffmpegPath, '#!/bin/sh\nfor arg in "$@"; do last="$arg"; done\n: > "$last"\n');
   await chmod(ffmpegPath, 0o755);
 
   const countPath = join(directory, "count");
@@ -127,10 +119,10 @@ test("Ollama provider validates typed responses", async () => {
   let ollamaRequestBody: Record<string, unknown> | undefined;
   globalThis.fetch = (async (_input, init) => {
     ollamaRequestBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
-    return new Response(
-    JSON.stringify({ response: '{"sections":[]}' }),
-    { status: 200, headers: { "Content-Type": "application/json" } },
-    );
+    return new Response(JSON.stringify({ response: '{"sections":[]}' }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
   }) as typeof fetch;
   try {
     const provider = new OllamaProvider("test-model", "http://127.0.0.1:11434");
@@ -140,33 +132,33 @@ test("Ollama provider validates typed responses", async () => {
     globalThis.fetch = originalFetch;
   }
 
-  globalThis.fetch = (async () => new Response(
-    JSON.stringify({ unexpected: true }),
-    { status: 200, headers: { "Content-Type": "application/json" } },
-  )) as typeof fetch;
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify({ unexpected: true }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    })) as typeof fetch;
   try {
     const provider = new OllamaProvider();
     await assert.rejects(
       provider.complete("test"),
       (error: unknown) =>
-        error instanceof ChatProviderError &&
-        error.code === "invalid_provider_response",
+        error instanceof ChatProviderError && error.code === "invalid_provider_response",
     );
   } finally {
     globalThis.fetch = originalFetch;
   }
 
-  globalThis.fetch = (async () => new Response(
-    "not-json",
-    { status: 200, headers: { "Content-Type": "text/plain" } },
-  )) as typeof fetch;
+  globalThis.fetch = (async () =>
+    new Response("not-json", {
+      status: 200,
+      headers: { "Content-Type": "text/plain" },
+    })) as typeof fetch;
   try {
     const provider = new OllamaProvider();
     await assert.rejects(
       provider.complete("test"),
       (error: unknown) =>
-        error instanceof ChatProviderError &&
-        error.code === "invalid_provider_response",
+        error instanceof ChatProviderError && error.code === "invalid_provider_response",
     );
   } finally {
     globalThis.fetch = originalFetch;
@@ -177,12 +169,11 @@ test("OpenAI-compatible provider validates choices and supports explicit auth", 
   let receivedAuthorization: string | null = null;
   const originalFetch = globalThis.fetch;
   globalThis.fetch = (async (_input, init) => {
-    receivedAuthorization =
-      new Headers(init?.headers).get("Authorization");
-    return new Response(
-      JSON.stringify({ choices: [{ message: { content: "parsed" } }] }),
-      { status: 200, headers: { "Content-Type": "application/json" } },
-    );
+    receivedAuthorization = new Headers(init?.headers).get("Authorization");
+    return new Response(JSON.stringify({ choices: [{ message: { content: "parsed" } }] }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
   }) as typeof fetch;
   try {
     const provider = new OpenAICompatibleProvider(
@@ -198,10 +189,7 @@ test("OpenAI-compatible provider validates choices and supports explicit auth", 
 });
 
 test("provider factory accepts the explicit openai alias", () => {
-  assert.equal(
-    createChatProvider("openai-compatible").name,
-    "openai-compatible",
-  );
+  assert.equal(createChatProvider("openai-compatible").name, "openai-compatible");
   assert.throws(() => createChatProvider("unknown"), /Unknown provider/);
 });
 
@@ -214,11 +202,13 @@ test("YouTube URL validation and rights guards use typed errors", async () => {
   );
   await assert.rejects(
     importYouTubeCaptions("https://youtu.be/dQw4w9WgXcQ", false),
-    (error: unknown) => error instanceof YouTubeSourceError && error.code === "RIGHTS_NOT_CONFIRMED",
+    (error: unknown) =>
+      error instanceof YouTubeSourceError && error.code === "RIGHTS_NOT_CONFIRMED",
   );
   await assert.rejects(
     importYouTubeCaptions("https://youtu.be/dQw4w9WgXcQ", true, "test-key", ""),
-    (error: unknown) => error instanceof YouTubeSourceError && error.code === "MISSING_YOUTUBE_CREDENTIALS",
+    (error: unknown) =>
+      error instanceof YouTubeSourceError && error.code === "MISSING_YOUTUBE_CREDENTIALS",
   );
 });
 
@@ -228,21 +218,20 @@ test("YouTube captions report unavailable tracks and VTT parses to transcript se
   globalThis.fetch = (async () => {
     call++;
     if (call === 1) {
-      return new Response(JSON.stringify({
-        items: [{ snippet: { title: "Test video" }, contentDetails: { duration: "PT1M5S" } }],
-      }), { status: 200 });
+      return new Response(
+        JSON.stringify({
+          items: [{ snippet: { title: "Test video" }, contentDetails: { duration: "PT1M5S" } }],
+        }),
+        { status: 200 },
+      );
     }
     return new Response(JSON.stringify({ items: [] }), { status: 200 });
   }) as typeof fetch;
   try {
     await assert.rejects(
-      importYouTubeCaptions(
-        "https://youtu.be/dQw4w9WgXcQ",
-        true,
-        "test-key",
-        "test-token",
-      ),
-      (error: unknown) => error instanceof YouTubeSourceError && error.code === "CAPTIONS_UNAVAILABLE",
+      importYouTubeCaptions("https://youtu.be/dQw4w9WgXcQ", true, "test-key", "test-token"),
+      (error: unknown) =>
+        error instanceof YouTubeSourceError && error.code === "CAPTIONS_UNAVAILABLE",
     );
   } finally {
     globalThis.fetch = originalFetch;
@@ -257,9 +246,155 @@ test("YouTube captions report unavailable tracks and VTT parses to transcript se
 Second cue`;
   const segments = parseVtt(vtt, "media-1");
   assert.deepEqual(segments, [
-    { id: "media-1-segment-0", mediaId: "media-1", startSeconds: 0, endSeconds: 2.5, text: "Hello world" },
-    { id: "media-1-segment-1", mediaId: "media-1", startSeconds: 2.5, endSeconds: 4, text: "Second cue" },
+    {
+      id: "media-1-segment-0",
+      mediaId: "media-1",
+      startSeconds: 0,
+      endSeconds: 2.5,
+      text: "Hello world",
+    },
+    {
+      id: "media-1-segment-1",
+      mediaId: "media-1",
+      startSeconds: 2.5,
+      endSeconds: 4,
+      text: "Second cue",
+    },
   ]);
   const transcriber = new CaptionVttTranscriber();
   assert.equal(typeof transcriber.transcribe, "function");
+});
+
+test("text source extraction validates UTF-8 and returns normalized chunks", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "text-source-"));
+  const textPath = join(directory, "notes.md");
+  await writeFile(textPath, "# Hello\n\nUTF-8 text", "utf8");
+
+  const extractor = new TextFileSourceExtractor();
+  const result = await extractor.extract(textPath, "source-1", "workspace-1");
+  assert.equal(result.unavailable.length, 0);
+  assert.equal(result.chunks.length, 1);
+  assert.equal(result.chunks[0].text, "# Hello\n\nUTF-8 text");
+  assert.equal(result.chunks[0].sourceType, "text");
+  assert.equal(result.chunks[0].workspaceId, "workspace-1");
+  assert.equal(result.chunks[0].sha256.length, 64);
+
+  const invalidPath = join(directory, "invalid.txt");
+  await writeFile(invalidPath, Buffer.from([0xc3, 0x28]));
+  await assert.rejects(
+    extractor.extract(invalidPath, "source-2", "workspace-1"),
+    (error: unknown) => error instanceof LocalSourceError && error.code === "UNSUPPORTED_ENCODING",
+  );
+
+  await assert.rejects(
+    extractor.extract(join(directory, "notes.bin"), "source-3", "workspace-1"),
+    (error: unknown) =>
+      error instanceof LocalSourceError && error.code === "UNSUPPORTED_SOURCE_TYPE",
+  );
+});
+
+function createMinimalPdf(text: string | null): Buffer {
+  const stream =
+    text === null ? "" : `BT\n/F1 12 Tf\n72 720 Td\n(${text.replace(/[()\\]/g, "\\$&")}) Tj\nET`;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Length ${Buffer.byteLength(stream, "ascii")} >>\nstream\n${stream}\nendstream`,
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets = [0];
+  for (let index = 0; index < objects.length; index++) {
+    offsets.push(Buffer.byteLength(pdf, "ascii"));
+    pdf += `${index + 1} 0 obj\n${objects[index]}\nendobj\n`;
+  }
+  const xrefOffset = Buffer.byteLength(pdf, "ascii");
+  pdf += `xref\n0 ${objects.length + 1}\n`;
+  pdf += "0000000000 65535 f \n";
+  for (let index = 1; index < offsets.length; index++) {
+    pdf += `${offsets[index].toString().padStart(10, "0")} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+  return Buffer.from(pdf, "ascii");
+}
+
+test("PDF extraction preserves page and character offsets", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "pdf-source-"));
+  const pdfPath = join(directory, "document.pdf");
+  await writeFile(pdfPath, createMinimalPdf("Hello PDF"));
+
+  const extractor = new PdfSourceExtractor();
+  const result = await extractor.extract(pdfPath, "source-pdf", "workspace-1");
+  assert.equal(result.unavailable.length, 0);
+  assert.equal(result.chunks.length, 1);
+  assert.equal(result.chunks[0].text, "Hello PDF");
+  assert.equal(result.chunks[0].pageStart, 1);
+  assert.equal(result.chunks[0].pageEnd, 1);
+  assert.equal(result.chunks[0].startOffset, 0);
+  assert.equal(result.chunks[0].endOffset, 9);
+});
+
+test("scanned PDF pages return OCR unavailable evidence without text loss", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "pdf-scanned-"));
+  const pdfPath = join(directory, "scanned.pdf");
+  await writeFile(pdfPath, createMinimalPdf(null));
+
+  const result = await new PdfSourceExtractor().extract(pdfPath, "source-scanned", "workspace-1");
+  assert.equal(result.chunks.length, 0);
+  assert.equal(result.unavailable.length, 1);
+  assert.equal(result.unavailable[0].code, "OCR_REQUIRED");
+  assert.equal(result.unavailable[0].pageStart, 1);
+  assert.equal(result.unavailable[0].retryable, true);
+});
+
+test("fake source and transcript conversions produce shared ChunkDocument shape", async () => {
+  const textExtractor: {
+    supportedExtensions: readonly string[];
+    extract: (
+      sourcePath: string,
+      sourceId: string,
+      workspaceId: string,
+    ) => Promise<{
+      chunks: import("@media-transformer/core").ChunkDocument[];
+      unavailable: never[];
+    }>;
+  } = {
+    supportedExtensions: [".txt"],
+    extract: async (sourcePath, sourceId, workspaceId) => ({
+      chunks: [
+        {
+          sourceId,
+          workspaceId,
+          text: sourcePath,
+          sourceType: "text",
+          startOffset: 0,
+          endOffset: sourcePath.length,
+          sha256: createHash("sha256").update(sourcePath).digest("hex"),
+        },
+      ],
+      unavailable: [],
+    }),
+  };
+  const fake = await textExtractor.extract("/tmp/fake.txt", "fake", "workspace-1");
+  assert.equal(fake.chunks[0].sourceType, "text");
+
+  const chunks = transcriptSegmentsToChunks(
+    [
+      {
+        id: "segment-1",
+        mediaId: "media-1",
+        startSeconds: 12,
+        endSeconds: 15,
+        text: "Timed text",
+      },
+    ],
+    "source-video",
+    "workspace-1",
+    "video",
+  );
+  assert.equal(chunks[0].startTimestampSeconds, 12);
+  assert.equal(chunks[0].endTimestampSeconds, 15);
+  assert.equal(chunks[0].startOffset, 0);
+  assert.equal(chunks[0].endOffset, 10);
 });
