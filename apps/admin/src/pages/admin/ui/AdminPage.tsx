@@ -1,14 +1,5 @@
-import { useEffect, useState } from "react";
-import type {
-  Job,
-  JobDetail,
-  Media,
-  OutputFormat,
-  Provider,
-  SearchResult,
-  Source,
-  Workspace,
-} from "../../../shared/types/contracts";
+import { useEffect, useRef, useState } from "react";
+import type { Job, JobDetail, Media, OutputFormat, Provider, SearchResult, Source, Workspace } from "../../../shared/types/contracts";
 import { mediaApi } from "../../../shared/api/mediaApi";
 import { UploadPanel } from "../../../features/upload/ui/UploadPanel";
 import { JobConfig } from "../../../features/job-config/ui/JobConfig";
@@ -39,6 +30,16 @@ export function AdminPage() {
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [workspaceName, setWorkspaceName] = useState("");
   const [sourceName, setSourceName] = useState("");
+  const [ragEnabled, setRagEnabled] = useState(true);
+  const [scopeSourceIds, setScopeSourceIds] = useState<string[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [indexingStatus, setIndexingStatus] = useState<{
+    sourceCount: number;
+    documentChunkCount: number;
+    processingSourceCount: number;
+  } | null>(null);
+  const activeWorkspaceRef = useRef(selectedWorkspaceId);
+  activeWorkspaceRef.current = selectedWorkspaceId;
 
   async function refreshJobs() {
     try {
@@ -68,27 +69,34 @@ export function AdminPage() {
       setMedia([]);
       setSelectedMediaId(null);
       setSelectedSourceId(null);
+      setSearchResults([]);
+      setSearching(false);
       return;
     }
+    const workspaceId = selectedWorkspaceId;
+    setSearchResults([]);
+    setSearching(false);
     void Promise.all([
-      mediaApi.listMedia(selectedWorkspaceId).then((items) => {
+      mediaApi.listMedia(workspaceId).then((items) => {
         return items;
       }),
-      mediaApi.listSources(selectedWorkspaceId),
-    ])
-      .then(([items, workspaceSources]) => {
-        setMedia(items);
-        setSources(workspaceSources);
-        const nextMediaId = items.some((item) => item.id === selectedMediaId)
-          ? selectedMediaId
-          : (items[0]?.id ?? null);
-        setSelectedMediaId(nextMediaId);
-        const nextSource = workspaceSources.find((source) => source.mediaId === nextMediaId);
-        setSelectedSourceId(nextSource?.id ?? null);
-      })
-      .catch((cause) =>
-        setError(cause instanceof Error ? cause.message : "Could not load workspace media"),
-      );
+      mediaApi.listSources(workspaceId),
+      mediaApi.indexingStatus(workspaceId).catch(() => null),
+    ]).then(([items, workspaceSources, status]) => {
+      if (activeWorkspaceRef.current !== workspaceId) return;
+      setMedia(items);
+      setSources(workspaceSources);
+      setIndexingStatus(status);
+      setScopeSourceIds((current) => current.filter((id) => workspaceSources.some((source) => source.id === id)));
+      const nextMediaId = items.some((item) => item.id === selectedMediaId)
+        ? selectedMediaId
+        : (items[0]?.id ?? null);
+      setSelectedMediaId(nextMediaId);
+      const nextSource = workspaceSources.find((source) => source.mediaId === nextMediaId);
+      setSelectedSourceId(nextSource?.id ?? null);
+    }).catch((cause) =>
+      setError(cause instanceof Error ? cause.message : "Could not load workspace media"),
+    );
   }, [selectedWorkspaceId]);
 
   useEffect(() => {
@@ -147,11 +155,44 @@ export function AdminPage() {
 
   async function runSearch() {
     if (!selectedWorkspaceId || !searchQuery.trim()) return;
+    const workspaceId = selectedWorkspaceId;
+    setSearching(true);
     try {
-      setSearchResults(await mediaApi.search(selectedWorkspaceId, searchQuery.trim()));
+      const results = ragEnabled
+        ? await mediaApi.previewRag(
+            workspaceId,
+            searchQuery.trim(),
+            scopeSourceIds,
+          )
+        : await mediaApi.search(workspaceId, searchQuery.trim());
+      if (activeWorkspaceRef.current !== workspaceId) return;
+      setSearchResults(results);
+      setError(null);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not search workspace");
+      if (activeWorkspaceRef.current === workspaceId) {
+        setError(cause instanceof Error ? cause.message : "Could not search workspace");
+      }
+    } finally {
+      if (activeWorkspaceRef.current === workspaceId) setSearching(false);
     }
+  }
+
+  function handleSource(source: Source) {
+    setSources((current) => [source, ...current.filter((item) => item.id !== source.id)]);
+    setSelectedSourceId(source.id);
+    if (selectedWorkspaceId) {
+      void mediaApi.indexingStatus(selectedWorkspaceId)
+        .then(setIndexingStatus)
+        .catch((cause) => setError(cause instanceof Error ? cause.message : "Could not load indexing status"));
+    }
+  }
+
+  function selectMedia(item: Media) {
+    setSelectedMediaId(item.id);
+    setExternalTrafficAcknowledged(false);
+    setRetryExternalAcknowledged(false);
+    const source = sources.find((candidate) => candidate.mediaId === item.id);
+    setSelectedSourceId(source?.id ?? null);
   }
 
   function selectSource(source: Source) {
@@ -174,9 +215,7 @@ export function AdminPage() {
           const source = items.find((candidate) => candidate.mediaId === item.id);
           setSelectedSourceId(source?.id ?? null);
         }),
-      ]).catch((cause) =>
-        setError(cause instanceof Error ? cause.message : "Could not load workspace data"),
-      );
+      ]).catch((cause) => setError(cause instanceof Error ? cause.message : "Could not load workspace data"));
     }
   }
 
@@ -201,9 +240,10 @@ export function AdminPage() {
         goal,
         outputFormat: format,
         provider,
-        externalTrafficAcknowledged: providers.find((item) => item.name === provider)?.external
-          ? externalTrafficAcknowledged
-          : undefined,
+        externalTrafficAcknowledged:
+          providers.find((item) => item.name === provider)?.external
+            ? externalTrafficAcknowledged
+            : undefined,
       });
       setSelectedJobId(created.id);
       setExternalTrafficAcknowledged(false);
@@ -239,12 +279,10 @@ export function AdminPage() {
         await mediaApi.cancelJob(selectedJobId, selectedWorkspaceId ?? undefined);
       }
       await refreshJobs();
-      setDetail(
-        await mediaApi.getJob(
-          action === "retry" ? (retriedJobId ?? selectedJobId) : selectedJobId,
-          selectedWorkspaceId ?? undefined,
-        ),
-      );
+      setDetail(await mediaApi.getJob(
+        action === "retry" ? (retriedJobId ?? selectedJobId) : selectedJobId,
+        selectedWorkspaceId ?? undefined,
+      ));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : `Could not ${action} job`);
     } finally {
@@ -261,16 +299,9 @@ export function AdminPage() {
   return (
     <main className="app-shell">
       <header className="app-header">
-        <div className="brand-mark" aria-hidden="true">
-          MT
-        </div>
-        <div>
-          <strong>Media Transformer</strong>
-          <small>Local AI workspace</small>
-        </div>
-        <span className="privacy">
-          <span /> Local processing
-        </span>
+        <div className="brand-mark" aria-hidden="true">MT</div>
+        <div><strong>Media Transformer</strong><small>Local AI workspace</small></div>
+        <span className="privacy"><span /> Local processing</span>
       </header>
 
       <div className="workspace">
@@ -279,9 +310,7 @@ export function AdminPage() {
             <span className="workflow-kicker">Workspace workflow</span>
             <h1 id="workflow-title">Transform media into evidence-linked output</h1>
           </div>
-          <p>
-            1. Choose a source · 2. Set the goal · 3. Monitor the job · 4. Seek transcript evidence
-          </p>
+          <p>1. Choose a source · 2. Set the goal · 3. Monitor the job · 4. Seek transcript evidence</p>
         </section>
         <nav className="workspace-nav" aria-label="Workspace navigation">
           <div className="workspace-switcher">
@@ -295,9 +324,7 @@ export function AdminPage() {
               }}
             >
               {workspaces.map((workspace) => (
-                <option key={workspace.id} value={workspace.id}>
-                  {workspace.name}
-                </option>
+                <option key={workspace.id} value={workspace.id}>{workspace.name}</option>
               ))}
             </select>
             <input
@@ -306,11 +333,7 @@ export function AdminPage() {
               value={workspaceName}
               onChange={(event) => setWorkspaceName(event.target.value)}
             />
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() => void createWorkspace()}
-            >
+            <button type="button" className="secondary-button" onClick={() => void createWorkspace()}>
               Create
             </button>
           </div>
@@ -335,18 +358,52 @@ export function AdminPage() {
               value={sourceName}
               onChange={(event) => setSourceName(event.target.value)}
             />
-            <button
-              type="button"
-              className="secondary-button"
-              disabled={!selectedWorkspaceId}
-              onClick={() => void createSource()}
-            >
+            <button type="button" className="secondary-button" disabled={!selectedWorkspaceId} onClick={() => void createSource()}>
               Add
             </button>
           </div>
         </nav>
 
         <section className="search-panel">
+          <div className="search-row">
+            <label className="rights-confirmation">
+              <input
+                type="checkbox"
+                checked={ragEnabled}
+                onChange={(event) => setRagEnabled(event.target.checked)}
+              />
+              RAG context preview
+            </label>
+            {indexingStatus ? (
+              <small>
+                {indexingStatus.documentChunkCount} document chunks · {indexingStatus.processingSourceCount} processing
+              </small>
+            ) : null}
+          </div>
+          {ragEnabled ? (
+            <p className="context-mode">
+              Context mode: <strong>Retrieved chunks</strong>
+              {detail ? " · Completed outputs may use section summaries or a final overview" : ""}
+            </p>
+          ) : null}
+          {ragEnabled && sources.length ? (
+            <div className="source-nav" aria-label="RAG source scope">
+              {sources.map((source) => (
+                <label key={source.id}>
+                  <input
+                    type="checkbox"
+                    checked={scopeSourceIds.includes(source.id)}
+                    onChange={(event) => {
+                      setScopeSourceIds((current) => event.target.checked
+                        ? [...current, source.id]
+                        : current.filter((id) => id !== source.id));
+                    }}
+                  />
+                  {source.name}
+                </label>
+              ))}
+            </div>
+          ) : null}
           <div className="search-row">
             <input
               aria-label="Search transcripts and output"
@@ -357,16 +414,11 @@ export function AdminPage() {
                 if (event.key === "Enter") void runSearch();
               }}
             />
-            <button
-              type="button"
-              className="primary-button"
-              disabled={!selectedWorkspaceId}
-              onClick={() => void runSearch()}
-            >
-              Search
+            <button type="button" className="primary-button" disabled={!selectedWorkspaceId || searching} onClick={() => void runSearch()}>
+              {searching ? "Retrieving…" : ragEnabled ? "Preview RAG" : "Search"}
             </button>
           </div>
-          {searchResults.length ? (
+          {searching ? <p className="empty-text">Retrieving workspace context…</p> : searchResults.length ? (
             <div className="search-results">
               {searchResults.map((result) => (
                 <button
@@ -380,13 +432,17 @@ export function AdminPage() {
                   {typeof result.startSeconds === "number" ? (
                     <time>{formatSeconds(result.startSeconds)}</time>
                   ) : null}
+                  {typeof result.pageNumber === "number" ? (
+                    <time>Page {result.pageNumber}</time>
+                  ) : null}
+                  {typeof result.charStart === "number" && typeof result.charEnd === "number" ? (
+                    <time>Chars {result.charStart}-{result.charEnd}</time>
+                  ) : null}
                   <span>{result.excerpt}</span>
                 </button>
               ))}
             </div>
-          ) : searchQuery ? (
-            <p className="empty-text">No matching workspace content.</p>
-          ) : null}
+          ) : searchQuery ? <p className="empty-text">No matching workspace content.</p> : null}
         </section>
 
         <div className="setup-grid">
@@ -395,6 +451,7 @@ export function AdminPage() {
             selectedId={selectedMediaId}
             workspaceId={selectedWorkspaceId}
             onMedia={handleUploaded}
+            onSource={handleSource}
           />
           <JobConfig
             goal={goal}
@@ -406,10 +463,8 @@ export function AdminPage() {
             externalProvider={providers.find((item) => item.name === provider)?.external ?? false}
             externalTrafficAcknowledged={externalTrafficAcknowledged}
             mediaSelected={Boolean(selectedMediaId)}
-            sourceMatched={
-              !sources.find((source) => source.id === selectedSourceId)?.mediaId ||
-              sources.find((source) => source.id === selectedSourceId)?.mediaId === selectedMediaId
-            }
+            sourceMatched={!sources.find((source) => source.id === selectedSourceId)?.mediaId ||
+              sources.find((source) => source.id === selectedSourceId)?.mediaId === selectedMediaId}
             busy={actionBusy}
             onGoal={setGoal}
             onFormat={setFormat}
@@ -434,9 +489,7 @@ export function AdminPage() {
           <TranscriptViewer
             detail={detail}
             busy={actionBusy}
-            externalProvider={
-              providers.find((item) => item.name === detail.provider)?.external === true
-            }
+            externalProvider={providers.find((item) => item.name === detail.provider)?.external === true}
             externalTrafficAcknowledged={retryExternalAcknowledged}
             onExternalTrafficAcknowledged={setRetryExternalAcknowledged}
             providerHost={providers.find((item) => item.name === detail.provider)?.endpointHost}
