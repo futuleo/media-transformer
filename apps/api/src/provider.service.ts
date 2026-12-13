@@ -11,8 +11,8 @@ export class ProviderService {
   readonly providers: ProviderDto[] = [
     {
       name: "ollama",
-      local: true,
-      external: false,
+      local: this.isLocalEndpoint(process.env.OLLAMA_URL ?? "http://127.0.0.1:11434"),
+      external: !this.isLocalEndpoint(process.env.OLLAMA_URL ?? "http://127.0.0.1:11434"),
       endpointHost: this.endpointHost(process.env.OLLAMA_URL ?? "http://127.0.0.1:11434"),
     },
     {
@@ -28,6 +28,18 @@ export class ProviderService {
       return new URL(url).host;
     } catch {
       return url;
+    }
+  }
+
+  private isLocalEndpoint(url: string): boolean {
+    try {
+      const host = new URL(url).hostname.toLowerCase();
+      return host === "localhost" ||
+        host === "127.0.0.1" ||
+        host === "::1" ||
+        host.endsWith(".localhost");
+    } catch {
+      return false;
     }
   }
 
