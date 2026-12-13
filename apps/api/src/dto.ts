@@ -48,6 +48,12 @@ export class CancelJobDto {
   reason?: string;
 }
 
+export class RetryJobDto {
+  @IsOptional()
+  @IsBoolean()
+  externalTrafficAcknowledged?: boolean;
+}
+
 export class CreateWorkspaceDto {
   @IsString()
   @IsNotEmpty()

@@ -1,6 +1,13 @@
 export type JobStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
 export type OutputFormat = "summary" | "presentation" | "checklist" | "training" | "research";
 
+export interface Provider {
+  name: string;
+  local: boolean;
+  external: boolean;
+  endpointHost?: string;
+}
+
 export interface Media {
   id: string;
   originalName: string;

@@ -185,7 +185,11 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
     return cancelled;
   }
 
-  retry(id: string, workspaceId?: string): Job {
+  retry(
+    id: string,
+    workspaceId?: string,
+    externalTrafficAcknowledged?: boolean,
+  ): Job {
     const job = this.requireJob(id, workspaceId);
     if (job.status !== "failed" && job.status !== "cancelled") {
       throw new BadRequestException(`Job cannot be retried from ${job.status}`);
@@ -197,6 +201,7 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
       goal: job.goal,
       outputFormat: job.outputFormat,
       provider: job.provider,
+      externalTrafficAcknowledged,
     });
   }
 

@@ -48,3 +48,13 @@ test("Upload and job controls expose explicit rights and workspace-scoped action
   assert.match(api, /\/jobs\/\$\{id\}\/cancel/);
   assert.match(api, /\/jobs\/\$\{id\}\/retry/);
 });
+
+test("Job UI loads providers and requires explicit external traffic acknowledgement", () => {
+  const jobConfig = readFileSync(join(process.cwd(), "src/features/job-config/ui/JobConfig.tsx"), "utf8");
+  const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
+  const api = readFileSync(join(process.cwd(), "src/shared/api/mediaApi.ts"), "utf8");
+  assert.match(jobConfig, /providers\.map/);
+  assert.match(jobConfig, /externalTrafficAcknowledged/);
+  assert.match(page, /listProviders/);
+  assert.match(api, /listProviders/);
+});
