@@ -1,10 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
-import type {
-  SearchResult,
-  Source,
-  Workspace,
-} from "@media-transformer/core";
+import type { SearchResult, Source, Workspace } from "@media-transformer/core";
 import type { CreateSourceDto, CreateWorkspaceDto } from "./dto.js";
 import { StorageService } from "./storage.service.js";
 

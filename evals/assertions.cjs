@@ -1,5 +1,8 @@
 function parseJson(output) {
-  const text = String(output).replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trim();
+  const text = String(output)
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/```$/, "")
+    .trim();
   return JSON.parse(text);
 }
 
@@ -13,9 +16,7 @@ function assertGroundedOutput(output, context) {
     throw new Error("Output must contain at least one section");
   }
 
-  const validIds = new Set(
-    String(vars.evidenceCatalog).match(/ev:\d+/g) ?? [],
-  );
+  const validIds = new Set(String(vars.evidenceCatalog).match(/ev:\d+/g) ?? []);
   const evidenceIds = data.sections.flatMap((section) =>
     Array.isArray(section.evidence_ids) ? section.evidence_ids : [],
   );
@@ -68,9 +69,9 @@ function assertGroundedOutput(output, context) {
 
   if (vars.requiredSection) {
     const requiredSection = String(vars.requiredSection).toLowerCase();
-    const hasRequiredSection = data.sections.some((section) =>
-      typeof section.title === "string"
-      && section.title.trim().toLowerCase() === requiredSection,
+    const hasRequiredSection = data.sections.some(
+      (section) =>
+        typeof section.title === "string" && section.title.trim().toLowerCase() === requiredSection,
     );
     if (!hasRequiredSection) {
       throw new Error(`Missing required section: ${vars.requiredSection}`);

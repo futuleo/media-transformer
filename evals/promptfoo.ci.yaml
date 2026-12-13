@@ -24,7 +24,7 @@ tests:
     assert:
       - type: is-json
       - type: javascript
-        value: file://assertions.js
+        value: file://assertions.cjs
 
   - description: Presentation format and sub-second timestamp edge
     vars:
@@ -42,7 +42,7 @@ tests:
     assert:
       - type: is-json
       - type: javascript
-        value: file://assertions.js
+        value: file://assertions.cjs
 
   - description: Checklist format and long-duration evidence
     vars:
@@ -60,7 +60,7 @@ tests:
     assert:
       - type: is-json
       - type: javascript
-        value: file://assertions.js
+        value: file://assertions.cjs
 
   - description: Training format
     vars:
@@ -78,7 +78,7 @@ tests:
     assert:
       - type: is-json
       - type: javascript
-        value: file://assertions.js
+        value: file://assertions.cjs
 
   - description: Research format
     vars:
@@ -96,4 +96,4 @@ tests:
     assert:
       - type: is-json
       - type: javascript
-        value: file://assertions.js
+        value: file://assertions.cjs

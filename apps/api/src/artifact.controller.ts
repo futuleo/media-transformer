@@ -7,10 +7,7 @@ export class ArtifactController {
   constructor(private readonly jobs: JobService) {}
 
   @Get(":jobId")
-  get(
-    @Param("jobId") jobId: string,
-    @Query("workspaceId") workspaceId?: string,
-  ): ArtifactDto {
+  get(@Param("jobId") jobId: string, @Query("workspaceId") workspaceId?: string): ArtifactDto {
     if (!workspaceId) throw new BadRequestException("workspaceId is required");
     return this.jobs.artifact(jobId, workspaceId);
   }

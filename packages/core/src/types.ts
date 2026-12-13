@@ -179,11 +179,7 @@ export interface ChatProvider {
   complete(prompt: string, signal?: AbortSignal): Promise<string>;
 }
 
-export type TranscriptionChunkStatus =
-  | "queued"
-  | "running"
-  | "completed"
-  | "failed";
+export type TranscriptionChunkStatus = "queued" | "running" | "completed" | "failed";
 
 export interface TranscriptionChunk {
   id: string;

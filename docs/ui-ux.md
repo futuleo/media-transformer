@@ -49,9 +49,9 @@ flowchart TB
 
 The setup card accepts one goal, one output format, and one provider.
 
-| Provider | UI state |
-|---|---|
-| Ollama | Default local provider; no external credential entry. |
+| Provider          | UI state                                                                                             |
+| ----------------- | ---------------------------------------------------------------------------------------------------- |
+| Ollama            | Default local provider; no external credential entry.                                                |
 | OpenAI-compatible | Explicit local/external warning; requires endpoint credentials configured in the server environment. |
 
 The UI must not collect or display secrets. Credentials remain server
@@ -60,17 +60,17 @@ state.
 
 ## Jobs and result states
 
-| State | User guidance | Controls |
-|---|---|---|
-| Empty | Add or select media, then configure the outcome. | Source/setup controls |
-| Loading | State the resource being loaded. | Disabled stale actions |
-| Queued/running | Show status and progress. | Cancel |
-| Completed | Link transcript and evidence to media timestamps. | Select output |
-| Failed | Explain the failure and a recovery action. | Retry |
-| Cancelled | Preserve details and make retry available. | Retry |
-| No captions | Explain that a YouTube source has no usable captions. | Select another source or import another URL |
-| Credential/provider error | Do not imply external traffic is accepted. | Reconfigure provider or retry |
-| Malformed output | Distinguish provider response parsing failure from no output yet. | Retry or reconfigure |
+| State                     | User guidance                                                     | Controls                                    |
+| ------------------------- | ----------------------------------------------------------------- | ------------------------------------------- |
+| Empty                     | Add or select media, then configure the outcome.                  | Source/setup controls                       |
+| Loading                   | State the resource being loaded.                                  | Disabled stale actions                      |
+| Queued/running            | Show status and progress.                                         | Cancel                                      |
+| Completed                 | Link transcript and evidence to media timestamps.                 | Select output                               |
+| Failed                    | Explain the failure and a recovery action.                        | Retry                                       |
+| Cancelled                 | Preserve details and make retry available.                        | Retry                                       |
+| No captions               | Explain that a YouTube source has no usable captions.             | Select another source or import another URL |
+| Credential/provider error | Do not imply external traffic is accepted.                        | Reconfigure provider or retry               |
+| Malformed output          | Distinguish provider response parsing failure from no output yet. | Retry or reconfigure                        |
 
 ## Transcript and evidence
 

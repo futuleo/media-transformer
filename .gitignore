@@ -8,6 +8,7 @@ coverage/
 *.tsbuildinfo
 *.db
 data/
+data/media/
 models/*.bin
 evals/results/
 models/*.bin

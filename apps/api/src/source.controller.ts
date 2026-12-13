@@ -18,19 +18,13 @@ export class SourceController {
   }
 
   @Get("search")
-  search(
-    @Query("q") query: string,
-    @Query("workspaceId") workspaceId?: string,
-  ): SearchResultDto[] {
+  search(@Query("q") query: string, @Query("workspaceId") workspaceId?: string): SearchResultDto[] {
     if (workspaceId) this.workspaces.get(workspaceId);
     return this.storage.store.search(query ?? "", workspaceId);
   }
 
   @Get(":id")
-  get(
-    @Param("id") id: string,
-    @Query("workspaceId") workspaceId?: string,
-  ): SourceDto {
+  get(@Param("id") id: string, @Query("workspaceId") workspaceId?: string): SourceDto {
     if (!workspaceId) throw new BadRequestException("workspaceId is required");
     const source = this.storage.store.getSource(id);
     if (!source) throw new NotFoundException("Source not found");
