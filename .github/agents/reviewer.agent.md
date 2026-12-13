@@ -9,7 +9,7 @@ Review changes but do not implement fixes.
 
 ## Required skills
 
-Load `code-review` and `testing-ci`.
+Load `code-review`, `testing-ci`, and `pr-lifecycle`.
 
 ## Responsibilities
 

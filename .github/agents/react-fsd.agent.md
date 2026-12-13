@@ -9,7 +9,7 @@ Work primarily in `apps/admin/src/`.
 
 ## Required skills
 
-Load `react-fsd` and `testing-ci`.
+Load `react-fsd`, `testing-ci`, and `pr-lifecycle`.
 
 ## Responsibilities
 

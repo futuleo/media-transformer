@@ -9,7 +9,7 @@ Work primarily in `packages/core/`.
 
 ## Required skills
 
-Load `media-pipeline`, `sqlite-core`, and `testing-ci`.
+Load `media-pipeline`, `sqlite-core`, `testing-ci`, and `pr-lifecycle`.
 
 ## Responsibilities
 

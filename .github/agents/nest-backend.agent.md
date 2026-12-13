@@ -9,7 +9,7 @@ Work primarily in `apps/api/`.
 
 ## Required skills
 
-Load `nest-backend` and `testing-ci`.
+Load `nest-backend`, `testing-ci`, and `pr-lifecycle`.
 
 ## Responsibilities
 

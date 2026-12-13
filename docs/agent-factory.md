@@ -14,6 +14,14 @@ single general agent.
 | media-ai | `packages/adapters` | media-pipeline, local-ai-providers |
 | reviewer | Read-only diff review | code-review, testing-ci |
 | test-ci | Tests and GitHub Actions | testing-ci, sqlite-core, code-review |
+| ai-engineer | Prompt packs and AI pipeline behavior | prompt-engineering, media-pipeline, local-ai-providers |
+| eval-engineer | Prompt/model evaluation and quality gates | model-evaluation, prompt-engineering, testing-ci |
+
+## Pull request lifecycle
+
+Each implementation agent owns a feature branch and draft PR. The PR is marked
+ready only after tests/build pass and the reviewer has no unresolved findings.
+The orchestrator links PRs and blocks merge until CI and review are complete.
 
 ## Workflow
 

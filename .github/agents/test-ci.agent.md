@@ -7,7 +7,7 @@ description: Adds focused tests, validates the monorepo build, and maintains CI 
 
 ## Required skills
 
-Load `testing-ci`, `sqlite-core`, and `code-review`.
+Load `testing-ci`, `sqlite-core`, `code-review`, and `pr-lifecycle`.
 
 ## Responsibilities
 

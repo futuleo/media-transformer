@@ -1,0 +1,28 @@
+description: Media Transformer prompt quality suite
+
+providers:
+  - id: http
+    config:
+      url: http://127.0.0.1:11434/api/generate
+      method: POST
+      headers:
+        Content-Type: application/json
+      body:
+        model: llama3.1
+        prompt: "{{prompt}}"
+        stream: false
+
+tests:
+  - description: Output must contain the checklist structure
+    vars:
+      prompt: |
+        Return JSON only:
+        {"sections":[{"title":"","content":"","evidence_ids":[]}]}
+        Create a checklist from this evidence:
+        [ev:00001] 12.0-18.5s: Install the test dependency.
+    assert:
+      - type: is-json
+      - type: javascript
+        value: "JSON.parse(output).sections?.length > 0"
+      - type: javascript
+        value: "JSON.parse(output).sections.every((section) => Array.isArray(section.evidence_ids))"

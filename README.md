@@ -31,6 +31,8 @@ The repository includes coordinated Copilot custom agents:
 - `media-ai`: transcription and model provider adapters;
 - `reviewer`: read-only correctness and privacy review;
 - `test-ci`: focused tests and build/CI validation.
+- `ai-engineer`: prompt packs, format profiles, and evidence-grounded generation;
+- `eval-engineer`: prompt/model evaluation suites and quality gates.
 
 Agent definitions are in `.github/agents/`. Repository skills are in
 `.github/skills/` and are explicitly named in each role.

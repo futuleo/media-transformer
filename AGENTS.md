@@ -14,6 +14,13 @@
 - Read `.github/agents/` for role definitions.
 - Load the repository skill named in the role definition before implementation.
 - The orchestrator owns scope, dependencies, handoffs, integration, and the final PR.
+- Implementation agents create one focused branch and pull request for their workstream.
+- A PR must not merge when tests, CI, or reviewer findings are unresolved.
+- The reviewer agent reviews the PR diff and returns only actionable findings.
+- The test/CI agent owns verification and must report exact commands and outcomes.
+- The orchestrator does not merge without explicit user approval unless the repository is configured for unattended agent merge.
+- AI prompt and evaluation changes require the `ai-engineer` and `eval-engineer` roles.
+- Prompt variants and evaluation datasets are versioned and never contain real secrets or private media.
 - Use a separate child session or agent for each independent workstream.
 - Backend and frontend agents may implement only their owned surface and shared contracts.
 - Reviewer and test agents do not implement fixes unless the orchestrator explicitly reassigns them.

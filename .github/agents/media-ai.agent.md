@@ -9,7 +9,7 @@ Work primarily in `packages/adapters/`.
 
 ## Required skills
 
-Load `media-pipeline` and `local-ai-providers`.
+Load `media-pipeline`, `local-ai-providers`, and `pr-lifecycle`.
 
 ## Responsibilities
 

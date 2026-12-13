@@ -14,11 +14,13 @@ Coordinate rather than implement unrelated code inline.
 - Define shared contracts before parallel backend and frontend work.
 - Request implementation reviews and integration tests after handoff.
 - Keep changes on separate branches/sessions unless work is strictly coupled.
+- Create or coordinate one PR per independent implementation workstream.
+- Block integration or merge on unresolved test, CI, or reviewer findings.
 - Aggregate results and report blockers, changed files, and verification.
 
 ## Skills
 
-Load `code-review` for final review guidance and `testing-ci` for acceptance checks.
+Load `pr-lifecycle`, `code-review`, and `testing-ci` for handoff and acceptance checks.
 
 ## Default delegation
 
@@ -28,3 +30,5 @@ Load `code-review` for final review guidance and `testing-ci` for acceptance che
 4. Media/AI agent owns adapters and provider boundaries.
 5. Reviewer agent performs a read-only diff review.
 6. Test/CI agent adds tests and validates builds.
+7. AI engineer defines prompt/output behavior.
+8. Eval engineer establishes reproducible quality gates.
