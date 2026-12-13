@@ -1045,6 +1045,17 @@ export class SQLiteStore {
     return this.getSource(id);
   }
 
+  deleteJob(id: string): boolean {
+    const result = this.db.transaction(() => {
+      this.db.prepare("DELETE FROM output_artifacts WHERE job_id = ?").run(id);
+      this.db.prepare("DELETE FROM evidence WHERE job_id = ?").run(id);
+      this.db.prepare("DELETE FROM transcript_segments WHERE job_id = ?").run(id);
+      this.db.prepare("DELETE FROM content_search WHERE job_id = ?").run(id);
+      return this.db.prepare("DELETE FROM jobs WHERE id = ?").run(id);
+    })();
+    return result.changes > 0;
+  }
+
   deleteSource(id: string): boolean {
     const result = this.db.transaction(() => {
       const affectedMediaIds = (

@@ -93,6 +93,11 @@ export const mediaApi = {
         body: JSON.stringify({ externalTrafficAcknowledged }),
       },
     ),
+  deleteJob: (id: string, workspaceId: string) =>
+    request<{ deleted: true }>(
+      `/jobs/${id}${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ""}`,
+      { method: "DELETE" },
+    ),
   listSources: (workspaceId: string) => request<Source[]>(`/workspaces/${workspaceId}/sources`),
   createSource: (
     workspaceId: string,

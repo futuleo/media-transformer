@@ -173,6 +173,13 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
     return cancelled;
   }
 
+  delete(id: string, workspaceId: string): void {
+    this.requireJob(id, workspaceId);
+    if (!this.storage.store.deleteJob(id)) {
+      throw new NotFoundException("Job not found");
+    }
+  }
+
   retry(id: string, workspaceId?: string, externalTrafficAcknowledged?: boolean): Job {
     const job = this.requireJob(id, workspaceId);
     if (job.status !== "failed" && job.status !== "cancelled") {

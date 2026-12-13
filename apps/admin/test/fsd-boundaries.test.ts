@@ -23,143 +23,61 @@ test("React source stays inside the admin package and has no core/adapters bound
   }
 });
 
-test("Upload panel imports YouTube URLs with workspace and rights context", () => {
-  const panel = readFileSync(join(process.cwd(), "src/features/upload/ui/UploadPanel.tsx"), "utf8");
+test("Admin uses an Outcomes-first navigation with no Sources route", () => {
   const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
-  const api = readFileSync(join(process.cwd(), "src/shared/api/mediaApi.ts"), "utf8");
-  assert.match(panel, /workspaceId/);
-  assert.match(panel, /rightsConfirmed/);
-  assert.match(panel, /mediaApi\.importUrl/);
-  assert.match(page, /workspaceId=\{selectedWorkspaceId\}/);
-  assert.match(api, /\/media\/url/);
+  assert.match(page, /aria-label="Primary navigation"/);
+  assert.match(page, /Outcomes/);
+  assert.match(page, /New outcome/);
+  assert.match(page, /Active workspace/);
+  assert.doesNotMatch(page, /aria-label="Workspace views"[\s\S]*Sources/);
 });
 
-test("Upload and job controls expose explicit rights and workspace-scoped actions", () => {
-  const panel = readFileSync(join(process.cwd(), "src/features/upload/ui/UploadPanel.tsx"), "utf8");
-  const jobConfig = readFileSync(
-    join(process.cwd(), "src/features/job-config/ui/JobConfig.tsx"),
+test("New Outcome wizard owns source selection and import", () => {
+  const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
+  const upload = readFileSync(
+    join(process.cwd(), "src/features/upload/ui/UploadPanel.tsx"),
     "utf8",
   );
+  assert.match(page, /Choose sources/);
+  assert.match(page, /Add a source/);
+  assert.match(page, /Configure outcome/);
+  assert.match(upload, /YouTube URL/);
+  assert.match(upload, /Paste text/);
+  assert.match(upload, /PDF document/);
+  assert.match(upload, /rightsConfirmed/);
+});
+
+test("Outcomes page exposes open, download, delete, and retry/cancel actions", () => {
   const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
   const api = readFileSync(join(process.cwd(), "src/shared/api/mediaApi.ts"), "utf8");
-
-  assert.match(panel, /!rightsConfirmed/);
-  assert.match(jobConfig, /provider/);
-  assert.match(jobConfig, /mediaSelected/);
-  assert.match(page, /mediaApi\.cancelJob/);
-  assert.match(page, /mediaApi\.retryJob/);
-  assert.match(api, /\/jobs\/\$\{id\}\/cancel/);
-  assert.match(api, /\/jobs\/\$\{id\}\/retry/);
-});
-
-test("Job UI loads providers and requires explicit external traffic acknowledgement", () => {
-  const jobConfig = readFileSync(
-    join(process.cwd(), "src/features/job-config/ui/JobConfig.tsx"),
-    "utf8",
-  );
-  const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
-  const api = readFileSync(join(process.cwd(), "src/shared/api/mediaApi.ts"), "utf8");
-  assert.match(jobConfig, /providers\.map/);
-  assert.match(jobConfig, /externalTrafficAcknowledged/);
-  assert.match(page, /listProviders/);
-  assert.match(api, /listProviders/);
-});
-
-test("External provider retry requires explicit acknowledgement", () => {
-  const viewer = readFileSync(
-    join(process.cwd(), "src/widgets/transcript-viewer/ui/TranscriptViewer.tsx"),
-    "utf8",
-  );
-  const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
-  assert.match(viewer, /retryExternalAcknowledged|externalTrafficAcknowledged/);
-  assert.match(
-    viewer,
-    /disabled=\{busy \|\| \(externalProvider && !externalTrafficAcknowledged\)\}/,
-  );
-  assert.match(page, /retryExternalAcknowledged/);
-});
-
-test("Retry result selects the new job", () => {
-  const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
-  assert.match(page, /setSelectedJobId\(retried\.id\)/);
-  assert.match(page, /retriedJobId \?\? selectedJobId/);
-  assert.match(page, /setRetryExternalAcknowledged\(false\)/);
-});
-
-test("Source selection and external providers remain acknowledgement-aware", () => {
-  const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
-  const jobConfig = readFileSync(
-    join(process.cwd(), "src/features/job-config/ui/JobConfig.tsx"),
-    "utf8",
-  );
-  const api = readFileSync(join(process.cwd(), "src/shared/api/mediaApi.ts"), "utf8");
-
-  assert.match(page, /externalTrafficAcknowledged/);
-  assert.match(jobConfig, /externalTrafficAcknowledged/);
-  assert.match(api, /retryJob[\s\S]*externalTrafficAcknowledged/);
-  assert.match(page, /retryExternalAcknowledged/);
-  assert.match(page, /setExternalTrafficAcknowledged\(false\)/);
-  assert.match(page, /setRetryExternalAcknowledged\(false\)/);
-  assert.match(page, /setSelectedJobId\(retried\.id\)/);
-  assert.match(api, /listProviders/);
-});
-
-test("Admin UI offers stable source types and contextual workspace/source management", () => {
-  const panel = readFileSync(join(process.cwd(), "src/features/upload/ui/UploadPanel.tsx"), "utf8");
-  const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
-  assert.match(panel, /Paste text/);
-  assert.match(panel, /PDF document/);
-  assert.match(panel, /YouTube URL/);
-  assert.match(panel, /Local file/);
-  assert.match(page, /Manage workspace/);
-  assert.match(page, /Manage source/);
-  assert.doesNotMatch(page, /placeholder="New workspace"/);
-  assert.doesNotMatch(page, /placeholder="New source"/);
-});
-
-test("Workspace and source rename/remove preserve workspace-scoped API routes", () => {
-  const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
-  const api = readFileSync(join(process.cwd(), "src/shared/api/mediaApi.ts"), "utf8");
-  assert.match(page, /mediaApi\.updateWorkspace/);
-  assert.match(page, /mediaApi\.deleteWorkspace/);
-  assert.match(page, /mediaApi\.updateSource/);
-  assert.match(page, /mediaApi\.deleteSource/);
-  assert.match(api, /method: "PATCH"/);
+  assert.match(page, /downloadOutcome/);
+  assert.match(page, /deleteOutcome/);
+  assert.match(page, /cancelOrRetry/);
+  assert.match(page, /JobTimeline/);
+  assert.match(api, /deleteJob/);
   assert.match(api, /method: "DELETE"/);
 });
 
-test("Workspace and source selection changes avoid stale detail state", () => {
+test("Workspace controls stay in the sidebar and preserve scoped API actions", () => {
   const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
-  assert.match(page, /setSelectedJobId\(null\)/);
-  assert.match(page, /setDetail\(null\)/);
-  assert.match(page, /setSelectedMediaId\(nextSource\?\.mediaId \?\? null\)/);
-  assert.match(page, /await refreshJobs\(\)/);
+  const api = readFileSync(join(process.cwd(), "src/shared/api/mediaApi.ts"), "utf8");
+  assert.match(page, /Active workspace/);
+  assert.match(page, /Manage workspace/);
+  assert.match(page, /createWorkspace/);
+  assert.match(page, /renameWorkspace/);
+  assert.match(page, /removeWorkspace/);
+  assert.match(api, /updateWorkspace/);
+  assert.match(api, /deleteWorkspace/);
 });
 
-test("Admin UI exposes compact smoke-test readiness checks", () => {
+test("New Outcome setup preserves provider and external traffic acknowledgements", () => {
   const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
-  const status = readFileSync(
-    join(process.cwd(), "src/widgets/system-status/ui/SystemStatus.tsx"),
+  const jobConfig = readFileSync(
+    join(process.cwd(), "src/features/job-config/ui/JobConfig.tsx"),
     "utf8",
   );
-  assert.match(page, /Base recording/);
-  assert.match(page, /API & provider/);
-  assert.match(page, /Source import/);
-  assert.match(page, /Job execution/);
-  assert.match(page, /Evidence & output/);
-  assert.match(status, /Retry checks/);
-  assert.match(status, /aria-live="polite"/);
-});
-
-test("Readiness checks propagate job failures and guard stale workspace data", () => {
-  const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
-  const status = readFileSync(
-    join(process.cwd(), "src/widgets/system-status/ui/SystemStatus.tsx"),
-    "utf8",
-  );
-  assert.match(page, /refreshJobs\(true\)/);
-  assert.match(page, /job\.status === "failed"/);
-  assert.match(page, /workspaceAtRequest === selectedWorkspaceRef\.current/);
-  assert.match(page, /setMedia\(\[\]\)/);
-  assert.match(status, /<summary role="status" aria-live="polite"/);
+  assert.match(page, /createJob/);
+  assert.match(page, /externalTrafficAcknowledged/);
+  assert.match(jobConfig, /externalTrafficAcknowledged/);
+  assert.match(jobConfig, /provider/);
 });

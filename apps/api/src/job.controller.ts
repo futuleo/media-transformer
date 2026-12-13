@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -61,6 +62,13 @@ export class JobController {
   ) {
     if (!workspaceId) throw new BadRequestException("workspaceId is required");
     return this.jobs.retry(id, workspaceId, dto.externalTrafficAcknowledged);
+  }
+
+  @Delete(":id")
+  delete(@Param("id") id: string, @Query("workspaceId") workspaceId?: string): { deleted: true } {
+    if (!workspaceId) throw new BadRequestException("workspaceId is required");
+    this.jobs.delete(id, workspaceId);
+    return { deleted: true };
   }
 
   @Get(":id/artifact")

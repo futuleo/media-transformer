@@ -59,6 +59,199 @@ select:focus-visible {
 .app-shell {
   min-height: 100vh;
 }
+.app-shell--sidebar {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  background: #f2f4ef;
+}
+.app-sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+  background: #173b2b;
+  color: white;
+  padding: 18px 14px;
+}
+.sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 4px 12px;
+}
+.sidebar-brand > div:last-child {
+  display: flex;
+  flex-direction: column;
+}
+.sidebar-brand small {
+  color: #bed0c4;
+  margin-top: 2px;
+}
+.sidebar-workspace {
+  display: grid;
+  gap: 7px;
+  border-bottom: 1px solid rgba(220, 231, 223, 0.16);
+  padding-bottom: 16px;
+}
+.sidebar-workspace > span {
+  color: #bed0c4;
+  font-size: 12px;
+  font-weight: 700;
+}
+.sidebar-workspace select,
+.sidebar-manager input {
+  width: 100%;
+  border: 1px solid #6d8977;
+  border-radius: 8px;
+  background: #1f4a36;
+  color: white;
+  padding: 9px 10px;
+}
+.sidebar-workspace .secondary-button,
+.sidebar-manager .secondary-button {
+  border-color: #6d8977;
+  background: transparent;
+  color: white;
+}
+.sidebar-manager {
+  display: grid;
+  gap: 8px;
+  border-radius: 9px;
+  background: #1f4a36;
+  padding: 10px;
+}
+.sidebar-manager__actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.sidebar-manager .field {
+  margin: 0;
+  color: #dce7df;
+}
+.sidebar-nav {
+  display: grid;
+  gap: 6px;
+}
+.sidebar-nav button {
+  min-height: 44px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #dce7df;
+  padding: 10px 12px;
+  text-align: left;
+}
+.sidebar-nav button.is-active {
+  background: #eef4ef;
+  color: #173b2b;
+  font-weight: 800;
+}
+.sidebar-nav button span {
+  border-radius: 999px;
+  background: rgba(23, 59, 43, 0.12);
+  min-width: 24px;
+  padding: 3px 7px;
+  text-align: center;
+  font-size: 12px;
+}
+.app-sidebar .system-status {
+  margin-top: auto;
+  border-color: #52705f;
+  background: #1f4a36;
+  color: white;
+}
+.app-sidebar .system-status summary {
+  color: white;
+}
+.app-sidebar .system-status__list {
+  grid-template-columns: 1fr;
+}
+.app-main {
+  min-width: 0;
+  min-height: 100vh;
+  padding: 28px 32px 48px;
+}
+.page-view {
+  max-width: 1180px;
+  margin: 0 auto;
+}
+.page-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.page-header span {
+  color: #557861;
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.page-header h1 {
+  margin: 4px 0 0;
+  font-size: 26px;
+}
+.source-picker {
+  margin-bottom: 18px;
+  border: 1px solid #dde3dc;
+  border-radius: 12px;
+  background: white;
+  padding: 14px;
+}
+.source-picker__list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.source-picker__list button {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  border: 1px solid #dde3dc;
+  border-radius: 8px;
+  background: white;
+  color: inherit;
+  padding: 10px;
+  text-align: left;
+}
+.source-picker__list button.is-selected {
+  border-color: #769681;
+  background: #f3f7f2;
+  box-shadow: 0 0 0 2px #dde8df;
+}
+.source-picker__list small {
+  color: #738076;
+  text-transform: capitalize;
+}
+.create-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+}
+.outcomes-search {
+  margin-bottom: 18px;
+}
+.outcome-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  border: 1px solid #dde3dc;
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+  background: white;
+  margin-top: -18px;
+  margin-bottom: 18px;
+  padding: 12px 22px;
+}
 .app-header {
   height: 72px;
   display: flex;
@@ -955,6 +1148,27 @@ select:focus-visible {
 }
 
 @media (max-width: 800px) {
+  .app-shell--sidebar {
+    grid-template-columns: 1fr;
+  }
+  .app-sidebar {
+    position: static;
+    height: auto;
+    min-height: auto;
+  }
+  .sidebar-nav {
+    grid-template-columns: 1fr 1fr;
+  }
+  .app-main {
+    padding: 20px 14px 40px;
+  }
+  .page-header {
+    align-items: start;
+  }
+  .source-picker__list,
+  .create-grid {
+    grid-template-columns: 1fr;
+  }
   .workspace {
     padding: 20px 14px 40px;
   }
