@@ -1,5 +1,6 @@
 import {
   Controller,
+  Body,
   Get,
   NotFoundException,
   Param,
@@ -11,6 +12,7 @@ import {
 import { createReadStream } from "node:fs";
 import { FileInterceptor } from "@nestjs/platform-express";
 import type { MediaDto } from "./dto.js";
+import { ImportUrlDto } from "./dto.js";
 import { MediaService } from "./media.service.js";
 
 @Controller("media")
@@ -28,6 +30,11 @@ export class MediaController {
   }))
   upload(@UploadedFile() file: Express.Multer.File): MediaDto {
     return this.mediaService.upload(file);
+  }
+
+  @Post("url")
+  async importUrl(@Body() dto: ImportUrlDto): Promise<MediaDto> {
+    return this.mediaService.importUrl(dto);
   }
 
   @Get(":id/file")

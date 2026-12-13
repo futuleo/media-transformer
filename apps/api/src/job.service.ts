@@ -64,7 +64,10 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
       : this.storage.store.listMedia()[0];
     if (!media) throw new NotFoundException("Media not found");
 
-    const workspaceId = dto.workspaceId ?? media.workspaceId;
+    const workspaceId =
+      dto.workspaceId ??
+      media.workspaceId ??
+      this.storage.store.ensureDefaultWorkspace().id;
     if (workspaceId && !this.storage.store.getWorkspace(workspaceId)) {
       throw new NotFoundException("Workspace not found");
     }
@@ -94,17 +97,11 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
 
     const id = randomUUID();
     const now = new Date().toISOString();
-    const workspaceId = dto.workspaceId
-      ?? this.storage.store.ensureDefaultWorkspace().id;
-    if (!this.storage.store.getWorkspace(workspaceId)) {
-      throw new NotFoundException("Workspace not found");
-    }
     const job: Job = {
       id,
       workspaceId,
       sourceId,
       mediaId: media.id,
-      workspaceId,
       status: "queued",
       goal: dto.goal.trim(),
       outputFormat,
@@ -201,7 +198,7 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
       await runMediaJob(
         this.storage.store,
         jobId,
-        this.providers.createTranscriber(),
+        this.providers.createTranscriber(job.mediaId),
         this.providers.createProvider(job.provider),
         { signal: controller.signal },
       );

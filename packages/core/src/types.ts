@@ -22,6 +22,8 @@ export interface Source {
   mediaId?: string;
   externalUri?: string;
   status: SourceStatus;
+  kind?: "media" | "document";
+  tags?: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -53,6 +55,10 @@ export interface SearchResult {
   endSeconds?: number;
   excerpt: string;
   rank: number;
+  id?: string;
+  kind?: "transcript" | "output";
+  text?: string;
+  timestampUrl?: string;
 }
 
 export interface Media {
@@ -65,51 +71,6 @@ export interface Media {
   durationSeconds?: number;
   contentType?: string;
   createdAt: string;
-}
-
-export interface Workspace {
-  id: string;
-  name: string;
-  description?: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export type SourceKind = "media" | "document";
-
-export interface Source {
-  id: string;
-  workspaceId: string;
-  mediaId?: string;
-  name: string;
-  kind: SourceKind;
-  tags: string[];
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface DocumentCollection {
-  id: string;
-  workspaceId: string;
-  name: string;
-  sourceIds: string[];
-  createdAt: string;
-  updatedAt: string;
-}
-
-export type SearchResultKind = "transcript" | "output";
-
-export interface SearchResult {
-  id: string;
-  kind: SearchResultKind;
-  workspaceId?: string;
-  sourceId?: string;
-  mediaId: string;
-  jobId?: string;
-  startSeconds?: number;
-  endSeconds?: number;
-  text: string;
-  timestampUrl?: string;
 }
 
 export interface TranscriptSegment {
@@ -138,7 +99,6 @@ export interface Job {
   sourceId?: SourceId;
   executionId?: string;
   mediaId: string;
-  workspaceId?: string;
   status: JobStatus;
   goal: string;
   outputFormat: OutputFormat;

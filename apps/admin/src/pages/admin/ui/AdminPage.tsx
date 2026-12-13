@@ -137,6 +137,11 @@ export function AdminPage() {
   function handleUploaded(item: Media) {
     setMedia((current) => [item, ...current.filter((mediaItem) => mediaItem.id !== item.id)]);
     setSelectedMediaId(item.id);
+    if (selectedWorkspaceId) {
+      void mediaApi.listSources(selectedWorkspaceId)
+        .then((items) => setSources(items))
+        .catch((cause) => setError(cause instanceof Error ? cause.message : "Could not load sources"));
+    }
   }
 
   async function createJob() {
@@ -275,7 +280,12 @@ export function AdminPage() {
         </section>
 
         <div className="setup-grid">
-          <UploadPanel media={media} selectedId={selectedMediaId} onMedia={handleUploaded} />
+          <UploadPanel
+            media={media}
+            selectedId={selectedMediaId}
+            workspaceId={selectedWorkspaceId}
+            onMedia={handleUploaded}
+          />
           <JobConfig
             goal={goal}
             format={format}

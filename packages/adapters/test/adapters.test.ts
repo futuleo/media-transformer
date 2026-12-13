@@ -9,11 +9,16 @@ import type {
   TranscriptionChunkStore,
 } from "@media-transformer/core";
 import {
+  CaptionVttTranscriber,
   ChatProviderError,
+  importYouTubeCaptions,
   OllamaProvider,
   OpenAICompatibleProvider,
+  parseVtt,
+  parseYouTubeVideoId,
   WhisperCppTranscriber,
   createChatProvider,
+  YouTubeSourceError,
 } from "../src/index.js";
 
 class MemoryChunkStore implements TranscriptionChunkStore {
@@ -193,4 +198,63 @@ test("provider factory accepts the explicit openai alias", () => {
     "openai-compatible",
   );
   assert.throws(() => createChatProvider("unknown"), /Unknown provider/);
+});
+
+test("YouTube URL validation and rights guards use typed errors", async () => {
+  assert.equal(parseYouTubeVideoId("https://youtu.be/dQw4w9WgXcQ"), "dQw4w9WgXcQ");
+  assert.equal(parseYouTubeVideoId("https://example.com/watch?v=dQw4w9WgXcQ"), null);
+  await assert.rejects(
+    importYouTubeCaptions("https://example.com/video", false),
+    (error: unknown) => error instanceof YouTubeSourceError && error.code === "INVALID_YOUTUBE_URL",
+  );
+  await assert.rejects(
+    importYouTubeCaptions("https://youtu.be/dQw4w9WgXcQ", false),
+    (error: unknown) => error instanceof YouTubeSourceError && error.code === "RIGHTS_NOT_CONFIRMED",
+  );
+  await assert.rejects(
+    importYouTubeCaptions("https://youtu.be/dQw4w9WgXcQ", true, "test-key", ""),
+    (error: unknown) => error instanceof YouTubeSourceError && error.code === "MISSING_YOUTUBE_CREDENTIALS",
+  );
+});
+
+test("YouTube captions report unavailable tracks and VTT parses to transcript segments", async () => {
+  const originalFetch = globalThis.fetch;
+  let call = 0;
+  globalThis.fetch = (async () => {
+    call++;
+    if (call === 1) {
+      return new Response(JSON.stringify({
+        items: [{ snippet: { title: "Test video" }, contentDetails: { duration: "PT1M5S" } }],
+      }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ items: [] }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    await assert.rejects(
+      importYouTubeCaptions(
+        "https://youtu.be/dQw4w9WgXcQ",
+        true,
+        "test-key",
+        "test-token",
+      ),
+      (error: unknown) => error instanceof YouTubeSourceError && error.code === "CAPTIONS_UNAVAILABLE",
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  const vtt = `WEBVTT
+
+00:00.000 --> 00:02.500
+<b>Hello</b> world
+
+00:02.500 --> 00:04.000
+Second cue`;
+  const segments = parseVtt(vtt, "media-1");
+  assert.deepEqual(segments, [
+    { id: "media-1-segment-0", mediaId: "media-1", startSeconds: 0, endSeconds: 2.5, text: "Hello world" },
+    { id: "media-1-segment-1", mediaId: "media-1", startSeconds: 2.5, endSeconds: 4, text: "Second cue" },
+  ]);
+  const transcriber = new CaptionVttTranscriber();
+  assert.equal(typeof transcriber.transcribe, "function");
 });

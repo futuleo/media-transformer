@@ -3,14 +3,18 @@ import type { Media } from "../../../shared/types/contracts";
 import { mediaApi } from "../../../shared/api/mediaApi";
 import { MediaCard } from "../../../entities/media/ui/MediaCard";
 
-export function UploadPanel({ media, selectedId, onMedia }: {
+export function UploadPanel({ media, selectedId, workspaceId, onMedia }: {
   media: Media[];
   selectedId: string | null;
+  workspaceId: string | null;
   onMedia: (item: Media) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [choice, setChoice] = useState<"file" | "url">("file");
+  const [url, setUrl] = useState("");
+  const [rightsConfirmed, setRightsConfirmed] = useState(false);
 
   async function upload(file: File) {
     setUploading(true);
@@ -24,9 +28,60 @@ export function UploadPanel({ media, selectedId, onMedia }: {
     }
   }
 
+  async function importUrl() {
+    setUploading(true);
+    setError(null);
+    try {
+      onMedia(await mediaApi.importUrl({
+        url,
+        workspaceId: workspaceId ?? undefined,
+        rightsConfirmed,
+      }));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "YouTube import failed");
+    } finally {
+      setUploading(false);
+    }
+  }
+
   return (
     <section className="panel">
       <div className="panel__heading"><span>01</span><h2>Source media</h2></div>
+      <div className="upload-choice" role="radiogroup" aria-label="Source type">
+        <button type="button" className={choice === "file" ? "is-active" : ""} onClick={() => setChoice("file")}>File</button>
+        <button type="button" className={choice === "url" ? "is-active" : ""} onClick={() => setChoice("url")}>YouTube URL</button>
+      </div>
+      {choice === "url" ? (
+        <div className="url-import">
+          <label htmlFor="youtube-url">YouTube URL</label>
+          <input
+            id="youtube-url"
+            type="url"
+            value={url}
+            onChange={(event) => setUrl(event.target.value)}
+            placeholder="https://youtube.com/watch?v=..."
+            disabled={uploading}
+          />
+          <label className="rights-confirmation">
+            <input
+              type="checkbox"
+              checked={rightsConfirmed}
+              onChange={(event) => setRightsConfirmed(event.target.checked)}
+              disabled={uploading}
+            />
+            I confirm I have the rights to use and process this content.
+          </label>
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={uploading || !url.trim() || !rightsConfirmed}
+            onClick={() => void importUrl()}
+          >
+            {uploading ? "Importing…" : "Import captions"}
+          </button>
+        </div>
+      ) : (
+      <>
       <button
         className="dropzone"
         type="button"
@@ -48,6 +103,8 @@ export function UploadPanel({ media, selectedId, onMedia }: {
           event.target.value = "";
         }}
       />
+      </>
+      )}
       {error ? <p className="inline-error">{error}</p> : null}
       {media.length ? (
         <div className="media-list">

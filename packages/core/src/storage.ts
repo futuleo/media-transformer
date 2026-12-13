@@ -1,4 +1,5 @@
 import Database from "better-sqlite3";
+import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type {
@@ -581,6 +582,19 @@ export class SQLiteStore {
     return this.getWorkspace(workspace.id) ?? workspace;
   }
 
+  ensureDefaultWorkspace(): Workspace {
+    const existing = this.listWorkspaces()[0];
+    if (existing) return existing;
+    const now = new Date().toISOString();
+    return this.createWorkspace({
+      id: "workspace-default",
+      name: "Personal Workspace",
+      description: "Default workspace for local media",
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+
   getWorkspace(id: string): Workspace | undefined {
     const row = this.db.prepare("SELECT * FROM workspaces WHERE id = ?").get(id) as any;
     return row ? {
@@ -648,6 +662,52 @@ export class SQLiteStore {
     });
     create();
     return this.getSource(source.id) ?? source;
+  }
+
+  addSource(source: Source & { kind?: "media" | "document"; tags?: string[] }): Source {
+    const created = this.createSource({
+      id: source.id,
+      workspaceId: source.workspaceId,
+      name: source.name,
+      sourceType: source.sourceType ?? (source.kind === "document" ? "text" : "media"),
+      mediaId: source.mediaId,
+      externalUri: source.externalUri,
+      status: source.status ?? "ready",
+      createdAt: source.createdAt,
+      updatedAt: source.updatedAt,
+    });
+    for (const name of source.tags ?? []) {
+      const existing = this.db.prepare(
+        "SELECT id FROM source_tags WHERE workspace_id = ? AND name = ?",
+      ).get(source.workspaceId, name) as { id: string } | undefined;
+      const tagId = existing?.id ?? randomUUID();
+      if (!existing) {
+        this.createSourceTag({
+          id: tagId,
+          workspaceId: source.workspaceId,
+          name,
+          createdAt: source.createdAt,
+        });
+      }
+      this.tagSource(source.id, tagId);
+    }
+    return this.getSource(created.id) ?? created;
+  }
+
+  search(query: string, workspaceId?: string, sourceId?: string): SearchResult[] {
+    return this.searchContent(query, workspaceId, sourceId).map((result) => {
+      const kind = result.entityType;
+      const startSeconds = result.startSeconds;
+      return {
+        ...result,
+        id: result.entityId,
+        kind,
+        text: result.excerpt,
+        timestampUrl: result.mediaId && typeof startSeconds === "number"
+          ? `/media/${result.mediaId}/file?t=${Math.floor(startSeconds)}`
+          : undefined,
+      };
+    });
   }
 
   private reindexMedia(mediaId: string): void {
@@ -822,6 +882,13 @@ export class SQLiteStore {
   }
 
   private mapSource(row: any): Source {
+    const tags = this.db.prepare(`
+      SELECT st.name
+      FROM source_tags st
+      JOIN source_tag_assignments sta ON sta.tag_id = st.id
+      WHERE sta.source_id = ?
+      ORDER BY st.name
+    `).all(row.id) as Array<{ name: string }>;
     return {
       id: row.id,
       workspaceId: row.workspace_id,
@@ -830,6 +897,8 @@ export class SQLiteStore {
       mediaId: row.media_id ?? undefined,
       externalUri: row.external_uri ?? undefined,
       status: row.status,
+      kind: row.source_type === "media" ? "media" : "document",
+      tags: tags.map((tag) => tag.name),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };

@@ -7,8 +7,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     let message = `Request failed (${response.status})`;
     try {
-      const body = (await response.json()) as { message?: string };
-      if (body.message) message = body.message;
+      const body = (await response.json()) as { message?: string; error?: { message?: string } };
+      if (body.error?.message) message = body.error.message;
+      else if (body.message) message = body.message;
     } catch {
       // Keep the status-based fallback.
     }
@@ -25,16 +26,18 @@ export const mediaApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }),
-  listSources: (workspaceId?: string) =>
-    request<Source[]>(`/sources${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ""}`),
-  search: (q: string, workspaceId?: string) =>
-    request<SearchResult[]>(`/search?q=${encodeURIComponent(q)}${workspaceId ? `&workspaceId=${encodeURIComponent(workspaceId)}` : ""}`),
   listMedia: () => request<Media[]>("/media"),
   uploadMedia: (file: File) => {
     const body = new FormData();
     body.append("file", file);
     return request<Media>("/media", { method: "POST", body });
   },
+  importUrl: (body: { url: string; workspaceId?: string; rightsConfirmed: boolean }) =>
+    request<Media>("/media/url", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
   listJobs: () => request<Job[]>("/jobs"),
   getJob: (id: string) => request<JobDetail>(`/jobs/${id}`),
   createJob: (body: { mediaId: string; workspaceId?: string; sourceId?: string; goal: string; outputFormat: string; provider: string }) =>
@@ -45,13 +48,6 @@ export const mediaApi = {
     }),
   cancelJob: (id: string) => request<{ id: string; status: string }>(`/jobs/${id}/cancel`, { method: "POST" }),
   retryJob: (id: string) => request<{ id: string; status: string }>(`/jobs/${id}/retry`, { method: "POST" }),
-  listWorkspaces: () => request<Workspace[]>("/workspaces"),
-  createWorkspace: (body: { name: string; description?: string }) =>
-    request<Workspace>("/workspaces", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }),
   listSources: (workspaceId: string) =>
     request<Source[]>(`/workspaces/${workspaceId}/sources`),
   createSource: (workspaceId: string, body: { name: string; sourceType?: "media" | "url" | "text"; mediaId?: string; externalUri?: string }) =>

@@ -22,3 +22,14 @@ test("React source stays inside the admin package and has no core/adapters bound
     assert.equal(relative(sourceRoot, file).startsWith(".."), false);
   }
 });
+
+test("Upload panel imports YouTube URLs with workspace and rights context", () => {
+  const panel = readFileSync(join(process.cwd(), "src/features/upload/ui/UploadPanel.tsx"), "utf8");
+  const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
+  const api = readFileSync(join(process.cwd(), "src/shared/api/mediaApi.ts"), "utf8");
+  assert.match(panel, /workspaceId/);
+  assert.match(panel, /rightsConfirmed/);
+  assert.match(panel, /mediaApi\.importUrl/);
+  assert.match(page, /workspaceId=\{selectedWorkspaceId\}/);
+  assert.match(api, /\/media\/url/);
+});
