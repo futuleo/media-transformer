@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -37,6 +38,7 @@ export class JobController {
     @Param("id") id: string,
     @Query("workspaceId") workspaceId?: string,
   ): JobDetailDto {
+    if (!workspaceId) throw new BadRequestException("workspaceId is required");
     return this.jobs.get(id, workspaceId);
   }
 
@@ -45,6 +47,7 @@ export class JobController {
     @Param("id") id: string,
     @Query("workspaceId") workspaceId?: string,
   ): JobProgressDto {
+    if (!workspaceId) throw new BadRequestException("workspaceId is required");
     return this.jobs.progress(id, workspaceId);
   }
 
@@ -55,6 +58,7 @@ export class JobController {
     @Body() dto: CancelJobDto = {},
     @Query("workspaceId") workspaceId?: string,
   ) {
+    if (!workspaceId) throw new BadRequestException("workspaceId is required");
     return this.jobs.cancel(id, dto.reason, workspaceId);
   }
 
@@ -63,6 +67,7 @@ export class JobController {
     @Param("id") id: string,
     @Query("workspaceId") workspaceId?: string,
   ) {
+    if (!workspaceId) throw new BadRequestException("workspaceId is required");
     return this.jobs.retry(id, workspaceId);
   }
 
@@ -71,6 +76,7 @@ export class JobController {
     @Param("id") id: string,
     @Query("workspaceId") workspaceId?: string,
   ) {
+    if (!workspaceId) throw new BadRequestException("workspaceId is required");
     return this.jobs.artifact(id, workspaceId);
   }
 
@@ -79,6 +85,7 @@ export class JobController {
     @Param("id") id: string,
     @Query("workspaceId") workspaceId?: string,
   ) {
+    if (!workspaceId) throw new BadRequestException("workspaceId is required");
     return timer(0, 500).pipe(
       map(() => {
         const detail = this.jobs.progress(id, workspaceId);

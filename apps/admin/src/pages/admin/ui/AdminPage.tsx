@@ -191,7 +191,7 @@ export function AdminPage() {
         await mediaApi.cancelJob(selectedJobId, selectedWorkspaceId ?? undefined);
       }
       await refreshJobs();
-      setDetail(await mediaApi.getJob(selectedJobId));
+      setDetail(await mediaApi.getJob(selectedJobId, selectedWorkspaceId ?? undefined));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : `Could not ${action} job`);
     } finally {

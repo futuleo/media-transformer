@@ -182,7 +182,7 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       assert.notEqual(retriedJob.id, job.id);
     }
 
-    const missing = await fetch(`${baseUrl}/jobs/not-found`);
+    const missing = await fetch(`${baseUrl}/jobs/not-found?workspaceId=${encodeURIComponent(workspace.id)}`);
     assert.equal(missing.status, 404);
     const missingBody = await missing.json() as { error: { code: string } };
     assert.equal(missingBody.error.code, "NOT_FOUND");

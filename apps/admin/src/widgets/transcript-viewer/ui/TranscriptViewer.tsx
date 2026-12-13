@@ -58,7 +58,7 @@ export function TranscriptViewer({ detail, onCancel, onRetry, busy }: {
         className="media-player"
         controls
         preload="metadata"
-        src={`${API_URL}/media/${detail.mediaId}/file`}
+        src={`${API_URL}/media/${detail.mediaId}/file?workspaceId=${encodeURIComponent(detail.workspaceId ?? "")}`}
       />
 
       <div className="detail-grid">
