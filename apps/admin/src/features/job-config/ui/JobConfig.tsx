@@ -1,4 +1,4 @@
-import type { OutputFormat } from "../../../shared/types/contracts";
+import type { OutputFormat, Provider } from "../../../shared/types/contracts";
 
 const FORMATS: Array<{ value: OutputFormat; label: string }> = [
   { value: "summary", label: "Summary" },
@@ -8,15 +8,18 @@ const FORMATS: Array<{ value: OutputFormat; label: string }> = [
   { value: "research", label: "Research" },
 ];
 
-export function JobConfig({ goal, format, provider, mediaSelected, busy, onGoal, onFormat, onProvider, onSubmit }: {
+export function JobConfig({ goal, format, provider, providers, externalTrafficAcknowledged, mediaSelected, busy, onGoal, onFormat, onProvider, onExternalTrafficAcknowledged, onSubmit }: {
   goal: string;
   format: OutputFormat;
   provider: string;
+  providers: Provider[];
+  externalTrafficAcknowledged: boolean;
   mediaSelected: boolean;
   busy: boolean;
   onGoal: (value: string) => void;
   onFormat: (value: OutputFormat) => void;
   onProvider: (value: string) => void;
+  onExternalTrafficAcknowledged: (value: boolean) => void;
   onSubmit: () => void;
 }) {
   return (
@@ -36,12 +39,36 @@ export function JobConfig({ goal, format, provider, mediaSelected, busy, onGoal,
         <label className="field">
           <span>Provider</span>
           <select value={provider} onChange={(event) => onProvider(event.target.value)}>
-            <option value="ollama">Ollama · Local</option>
-            <option value="openai-compatible">OpenAI-compatible · Local/External</option>
+            {providers.map((item) => (
+              <option key={item.name} value={item.name}>
+                {item.name} · {item.external ? "External" : "Local"}
+              </option>
+            ))}
           </select>
         </label>
       </div>
-      <button className="primary-button" type="button" onClick={onSubmit} disabled={!mediaSelected || busy || !goal.trim()}>
+      {providers.find((item) => item.name === provider)?.external ? (
+        <label className="rights-confirmation">
+          <input
+            type="checkbox"
+            checked={externalTrafficAcknowledged}
+            onChange={(event) => onExternalTrafficAcknowledged(event.target.checked)}
+          />
+          I acknowledge that processing will send media data to the external provider.
+        </label>
+      ) : null}
+      <button
+        className="primary-button"
+        type="button"
+        onClick={onSubmit}
+        disabled={
+          !mediaSelected ||
+          busy ||
+          !goal.trim() ||
+          (providers.find((item) => item.name === provider)?.external === true &&
+            !externalTrafficAcknowledged)
+        }
+      >
         {busy ? "Starting…" : "Start processing"}
       </button>
     </section>

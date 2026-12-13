@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Job, JobDetail, Media, OutputFormat, SearchResult, Source, Workspace } from "../../../shared/types/contracts";
+import type { Job, JobDetail, Media, OutputFormat, Provider, SearchResult, Source, Workspace } from "../../../shared/types/contracts";
 import { mediaApi } from "../../../shared/api/mediaApi";
 import { UploadPanel } from "../../../features/upload/ui/UploadPanel";
 import { JobConfig } from "../../../features/job-config/ui/JobConfig";
@@ -16,6 +16,9 @@ export function AdminPage() {
   const [goal, setGoal] = useState("Create a practical learning checklist");
   const [format, setFormat] = useState<OutputFormat>("checklist");
   const [provider, setProvider] = useState("ollama");
+  const [providers, setProviders] = useState<Provider[]>([]);
+  const [externalTrafficAcknowledged, setExternalTrafficAcknowledged] = useState(false);
+  const [retryExternalAcknowledged, setRetryExternalAcknowledged] = useState(false);
   const [loading, setLoading] = useState(true);
   const [actionBusy, setActionBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,6 +45,7 @@ export function AdminPage() {
   useEffect(() => {
     void Promise.all([
       refreshJobs(),
+      mediaApi.listProviders().then(setProviders),
       mediaApi.listWorkspaces().then((items) => {
         setWorkspaces(items);
         setSelectedWorkspaceId(items[0]?.id ?? null);
@@ -171,6 +175,10 @@ export function AdminPage() {
         goal,
         outputFormat: format,
         provider,
+        externalTrafficAcknowledged:
+          providers.find((item) => item.name === provider)?.external
+            ? externalTrafficAcknowledged
+            : undefined,
       });
       setSelectedJobId(created.id);
       await refreshJobs();
@@ -183,15 +191,28 @@ export function AdminPage() {
 
   async function cancelOrRetry(action: "cancel" | "retry") {
     if (!selectedJobId) return;
+    let retriedJobId: string | null = null;
     setActionBusy(true);
     try {
       if (action === "retry") {
-        await mediaApi.retryJob(selectedJobId, selectedWorkspaceId ?? undefined);
+        const retried = await mediaApi.retryJob(
+          selectedJobId,
+          selectedWorkspaceId ?? undefined,
+          providers.find((item) => item.name === detail?.provider)?.external
+            ? retryExternalAcknowledged
+            : undefined,
+        );
+        retriedJobId = retried.id;
+        setSelectedJobId(retried.id);
+        setRetryExternalAcknowledged(false);
       } else {
         await mediaApi.cancelJob(selectedJobId, selectedWorkspaceId ?? undefined);
       }
       await refreshJobs();
-      setDetail(await mediaApi.getJob(selectedJobId, selectedWorkspaceId ?? undefined));
+      setDetail(await mediaApi.getJob(
+        action === "retry" ? (retriedJobId ?? selectedJobId) : selectedJobId,
+        selectedWorkspaceId ?? undefined,
+      ));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : `Could not ${action} job`);
     } finally {
@@ -202,6 +223,7 @@ export function AdminPage() {
   function selectJob(job: Job) {
     setDetail(null);
     setSelectedJobId(job.id);
+    setRetryExternalAcknowledged(false);
   }
 
   return (
@@ -306,11 +328,17 @@ export function AdminPage() {
             goal={goal}
             format={format}
             provider={provider}
+            providers={providers}
+            externalTrafficAcknowledged={externalTrafficAcknowledged}
             mediaSelected={Boolean(selectedMediaId)}
             busy={actionBusy}
             onGoal={setGoal}
             onFormat={setFormat}
-            onProvider={setProvider}
+            onProvider={(value) => {
+              setProvider(value);
+              setExternalTrafficAcknowledged(false);
+            }}
+            onExternalTrafficAcknowledged={setExternalTrafficAcknowledged}
             onSubmit={() => void createJob()}
           />
         </div>
@@ -327,6 +355,9 @@ export function AdminPage() {
           <TranscriptViewer
             detail={detail}
             busy={actionBusy}
+            externalProvider={providers.find((item) => item.name === detail.provider)?.external === true}
+            externalTrafficAcknowledged={retryExternalAcknowledged}
+            onExternalTrafficAcknowledged={setRetryExternalAcknowledged}
             onCancel={() => void cancelOrRetry("cancel")}
             onRetry={() => void cancelOrRetry("retry")}
           />

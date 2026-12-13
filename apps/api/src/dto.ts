@@ -36,12 +36,22 @@ export class CreateJobDto {
   @IsOptional()
   @IsString()
   provider?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  externalTrafficAcknowledged?: boolean;
 }
 
 export class CancelJobDto {
   @IsOptional()
   @IsString()
   reason?: string;
+}
+
+export class RetryJobDto {
+  @IsOptional()
+  @IsBoolean()
+  externalTrafficAcknowledged?: boolean;
 }
 
 export class CreateWorkspaceDto {
@@ -99,6 +109,8 @@ export interface MediaDto {
 export interface ProviderDto {
   name: string;
   local: boolean;
+  external: boolean;
+  endpointHost?: string;
 }
 
 export interface WorkspaceDto extends Workspace {}

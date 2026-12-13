@@ -60,6 +60,7 @@ test("Ollama provider and assertion contracts remain independent", async () => {
           requiredSection: "Slides",
           matchType: "semantic",
           semanticLabels: "demo,now starting",
+          expectedOutputJson: '{"sections":[{"title":"Slides","content":"The demo is now starting.","evidence_ids":["ev:00002"]}]}',
         },
       },
     ),
