@@ -33,6 +33,7 @@ export interface Evidence {
 
 export interface Job {
   id: string;
+  executionId?: string;
   mediaId: string;
   status: JobStatus;
   goal: string;
