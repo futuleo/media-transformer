@@ -100,7 +100,8 @@ export class WhisperCppTranscriber implements Transcriber {
         if (
           existing?.status === "completed" &&
           existing.inputHash === inputHash &&
-          existing.outputHash
+          existing.outputHash &&
+          existing.outputHash === sha256(JSON.stringify(existing.segments))
         ) {
           allSegments.push(...existing.segments);
           continue;

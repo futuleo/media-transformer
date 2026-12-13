@@ -9,6 +9,62 @@ import type {
 } from "./types.js";
 import { SQLiteStore } from "./storage.js";
 
+export type PipelineErrorCode =
+  | "INVALID_PROVIDER_OUTPUT"
+  | "INVALID_OUTPUT_SCHEMA";
+
+export class PipelineError extends Error {
+  constructor(
+    readonly code: PipelineErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = "PipelineError";
+  }
+}
+
+export function validateTimestampRange(
+  startSeconds: number,
+  endSeconds: number,
+  mediaDurationSeconds?: number,
+): void {
+  if (
+    !Number.isFinite(startSeconds) ||
+    !Number.isFinite(endSeconds) ||
+    startSeconds < 0 ||
+    endSeconds < startSeconds ||
+    (mediaDurationSeconds !== undefined &&
+      endSeconds > mediaDurationSeconds)
+  ) {
+    throw new PipelineError(
+      "INVALID_OUTPUT_SCHEMA",
+      "Evidence contains an invalid timestamp range",
+    );
+  }
+}
+
+export function validateEvidence(
+  evidence: Evidence,
+  mediaDurationSeconds?: number,
+): void {
+  validateTimestampRange(
+    evidence.startSeconds,
+    evidence.endSeconds,
+    mediaDurationSeconds,
+  );
+  if (
+    evidence.mediaId.length === 0 ||
+    evidence.excerpt.trim().length === 0 ||
+    evidence.confidence < 0 ||
+    evidence.confidence > 1
+  ) {
+    throw new PipelineError(
+      "INVALID_OUTPUT_SCHEMA",
+      "Evidence contains invalid required fields",
+    );
+  }
+}
+
 export const OUTPUT_FORMATS: OutputFormat[] = [
   "summary",
   "presentation",
@@ -32,8 +88,12 @@ export function formatPrompt(
 
   const boundedChunks: string[] = [];
   let length = 0;
+  let omittedChunks = 0;
   for (const chunk of transcriptChunks) {
-    if (length + chunk.length > 16_000) break;
+    if (length + chunk.length > 16_000) {
+      omittedChunks = transcriptChunks.length - boundedChunks.length;
+      break;
+    }
     boundedChunks.push(chunk);
     length += chunk.length;
   }
@@ -43,6 +103,9 @@ export function formatPrompt(
     "Return JSON only. Use {\"sections\":[{\"title\":\"\",\"content\":\"\",\"evidence_ids\":[]}]}.",
     `Goal: ${goal}`,
     `Output instruction: ${instructions[outputFormat]}`,
+    omittedChunks > 0
+      ? `Coverage: partial; omitted ${omittedChunks} of ${transcriptChunks.length} evidence chunks`
+      : `Coverage: complete; ${transcriptChunks.length} evidence chunks`,
     "Transcript chunks:",
     ...boundedChunks,
   ].join("\n");
@@ -56,18 +119,37 @@ export function parseTypedOutput(
   try {
     parsed = JSON.parse(response);
   } catch {
-    throw new Error("Provider returned invalid JSON");
+    throw new PipelineError(
+      "INVALID_PROVIDER_OUTPUT",
+      "Provider returned invalid JSON",
+    );
   }
   if (typeof parsed !== "object" || parsed === null) {
-    throw new Error("Provider returned invalid output");
+    throw new PipelineError(
+      "INVALID_OUTPUT_SCHEMA",
+      "Provider returned invalid output",
+    );
   }
   const sections = (parsed as { sections?: unknown }).sections;
   if (!Array.isArray(sections)) {
-    throw new Error("Provider output must contain a sections array");
+    throw new PipelineError(
+      "INVALID_OUTPUT_SCHEMA",
+      "Provider output must contain a sections array",
+    );
   }
+  if (sections.length === 0) {
+    throw new PipelineError(
+      "INVALID_OUTPUT_SCHEMA",
+      "Provider output must contain at least one section",
+    );
+  }
+  let hasEvidenceLinkedContent = false;
   for (const section of sections) {
     if (typeof section !== "object" || section === null) {
-      throw new Error("Provider output contains an invalid section");
+      throw new PipelineError(
+        "INVALID_OUTPUT_SCHEMA",
+        "Provider output contains an invalid section",
+      );
     }
     const candidate = section as {
       title?: unknown;
@@ -80,14 +162,29 @@ export function parseTypedOutput(
       !Array.isArray(candidate.evidence_ids) ||
       !candidate.evidence_ids.every((id) => typeof id === "string")
     ) {
-      throw new Error("Provider output contains an invalid section schema");
+      throw new PipelineError(
+        "INVALID_OUTPUT_SCHEMA",
+        "Provider output contains an invalid section schema",
+      );
     }
     if (
       validEvidenceIds &&
       !candidate.evidence_ids.every((id) => validEvidenceIds.has(id as string))
     ) {
-      throw new Error("Provider output references unknown evidence");
+      throw new PipelineError(
+        "INVALID_OUTPUT_SCHEMA",
+        "Provider output references unknown evidence",
+      );
     }
+    if (candidate.evidence_ids.length > 0) {
+      hasEvidenceLinkedContent = true;
+    }
+  }
+  if (!hasEvidenceLinkedContent) {
+    throw new PipelineError(
+      "INVALID_OUTPUT_SCHEMA",
+      "Provider output must link at least one section to evidence",
+    );
   }
   return parsed as Record<string, unknown>;
 }
@@ -141,15 +238,7 @@ export async function runMediaJob(
     transcribe: { status: "completed", segments: segments.length },
   };
 
-  const evidence: Evidence[] = segments
-    .filter((segment) =>
-      Number.isFinite(segment.startSeconds) &&
-      Number.isFinite(segment.endSeconds) &&
-      segment.startSeconds >= 0 &&
-      segment.endSeconds >= segment.startSeconds &&
-      (media.durationSeconds === undefined || segment.endSeconds <= media.durationSeconds),
-    )
-    .map((segment, index) => ({
+  const evidence: Evidence[] = segments.map((segment, index) => ({
     id: `ev:${String(index + 1).padStart(5, "0")}`,
     mediaId: media.id,
     startSeconds: segment.startSeconds,
@@ -157,6 +246,9 @@ export async function runMediaJob(
     excerpt: segment.text,
     confidence: 1,
   }));
+  for (const item of evidence) {
+    validateEvidence(item, media.durationSeconds);
+  }
   store.replaceEvidence(evidence, media.id);
 
   const chunks = evidence.map((item) =>
