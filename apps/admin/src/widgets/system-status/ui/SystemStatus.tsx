@@ -19,7 +19,7 @@ export function SystemStatus({
 
   return (
     <details className="system-status">
-      <summary>
+      <summary role="status" aria-live="polite">
         <span>System check</span>
         <strong className={failed ? "is-failed" : pending ? "is-pending" : "is-success"}>
           {summary}

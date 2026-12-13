@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   Job,
   JobDetail,
@@ -43,6 +43,10 @@ export function AdminPage() {
   const [workspaceManagerOpen, setWorkspaceManagerOpen] = useState(false);
   const [sourceManagerOpen, setSourceManagerOpen] = useState(false);
   const [apiStatus, setApiStatus] = useState<ReadinessStatus>("pending");
+  const selectedWorkspaceRef = useRef(selectedWorkspaceId);
+  useEffect(() => {
+    selectedWorkspaceRef.current = selectedWorkspaceId;
+  }, [selectedWorkspaceId]);
   const [recordingReady] = useState<ReadinessStatus>(() =>
     typeof window !== "undefined" &&
     "MediaRecorder" in window &&
@@ -51,14 +55,19 @@ export function AdminPage() {
       : "failed",
   );
 
-  async function refreshJobs() {
+  async function refreshJobs(rethrow = false) {
+    const workspaceAtRequest = selectedWorkspaceRef.current;
     try {
-      setJobs(await mediaApi.listJobs(selectedWorkspaceId ?? undefined));
-      setError(null);
+      const nextJobs = await mediaApi.listJobs(workspaceAtRequest ?? undefined);
+      if (workspaceAtRequest === selectedWorkspaceRef.current) {
+        setJobs(nextJobs);
+        setError(null);
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not load jobs");
+      if (rethrow) throw cause;
     } finally {
-      setLoading(false);
+      if (workspaceAtRequest === selectedWorkspaceRef.current) setLoading(false);
     }
   }
 
@@ -88,6 +97,8 @@ export function AdminPage() {
       setDetail(null);
       setSearchQuery("");
       setSearchResults([]);
+      setMedia([]);
+      setSources([]);
       return;
     }
     setSearchQuery("");
@@ -187,6 +198,8 @@ export function AdminPage() {
       setRetryExternalAcknowledged(false);
       setSearchQuery("");
       setSearchResults([]);
+      setMedia([]);
+      setSources([]);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not remove workspace");
     }
@@ -344,7 +357,7 @@ export function AdminPage() {
     setApiStatus("pending");
     try {
       await Promise.all([
-        refreshJobs(),
+        refreshJobs(true),
         mediaApi.listProviders().then(setProviders),
         mediaApi.listWorkspaces().then(setWorkspaces),
       ]);
@@ -393,7 +406,9 @@ export function AdminPage() {
       status: jobs.length
         ? jobs.some((job) => job.status === "running" || job.status === "queued")
           ? ("pending" as ReadinessStatus)
-          : ("success" as ReadinessStatus)
+          : jobs.some((job) => job.status === "failed")
+            ? ("failed" as ReadinessStatus)
+            : ("success" as ReadinessStatus)
         : ("pending" as ReadinessStatus),
       detail: jobs.length
         ? `${jobs.length} job${jobs.length === 1 ? "" : "s"} available`

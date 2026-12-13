@@ -150,3 +150,16 @@ test("Admin UI exposes compact smoke-test readiness checks", () => {
   assert.match(status, /Retry checks/);
   assert.match(status, /aria-live="polite"/);
 });
+
+test("Readiness checks propagate job failures and guard stale workspace data", () => {
+  const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
+  const status = readFileSync(
+    join(process.cwd(), "src/widgets/system-status/ui/SystemStatus.tsx"),
+    "utf8",
+  );
+  assert.match(page, /refreshJobs\(true\)/);
+  assert.match(page, /job\.status === "failed"/);
+  assert.match(page, /workspaceAtRequest === selectedWorkspaceRef\.current/);
+  assert.match(page, /setMedia\(\[\]\)/);
+  assert.match(status, /<summary role="status" aria-live="polite"/);
+});
