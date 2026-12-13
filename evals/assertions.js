@@ -26,7 +26,10 @@ function assertGroundedOutput(output, context) {
     if (!validIds.has(id)) throw new Error(`Invalid evidence citation: ${id}`);
   }
 
-  for (const requiredId of vars.requiredEvidenceIds) {
+  const requiredIds = String(vars.requiredEvidenceIds ?? "")
+    .split(/[,\s]+/)
+    .filter(Boolean);
+  for (const requiredId of requiredIds) {
     if (!evidenceIds.includes(requiredId)) {
       throw new Error(`Missing required evidence ID: ${requiredId}`);
     }

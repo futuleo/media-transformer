@@ -33,7 +33,9 @@ npm run eval
 npm run eval:gate
 ```
 
-The default suite uses Ollama at `http://127.0.0.1:11434` with `llama3.1`.
+`npm run eval:gate` executes the deterministic Promptfoo CI suite and rejects
+metric regressions against `config/thresholds.json`.
+The live Ollama suite uses `http://127.0.0.1:11434` with `llama3.1`.
 No private media or private prompts are uploaded.
 
 ## Explicit external provider evaluation

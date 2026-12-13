@@ -6,6 +6,7 @@ const fixturePath = path.join(root, "evals/fixtures/dataset-v1.json");
 const thresholdPath = path.join(root, "evals/config/thresholds.json");
 const modelPath = path.join(root, "evals/config/models.json");
 const promptPath = path.join(root, "evals/prompts/grounded-output-v1.txt");
+const promptfooResultPath = path.join(root, "evals/results/promptfoo-ci.json");
 
 const fixture = JSON.parse(fs.readFileSync(fixturePath, "utf8"));
 const thresholds = JSON.parse(fs.readFileSync(thresholdPath, "utf8"));
@@ -63,6 +64,97 @@ if (thresholds.invalidCitationRateMaximum !== 0) fail("invalid citation threshol
 if (thresholds.invalidTimestampRateMaximum !== 0) fail("invalid timestamp threshold must remain zero");
 if (thresholds.unsupportedClaimRateMaximum !== 0) fail("hallucination threshold must remain zero");
 if (thresholds.sectionCompletenessRate !== 1) fail("section completeness threshold must remain 100%");
+
+if (!fs.existsSync(promptfooResultPath)) {
+  fail("Promptfoo result export is missing");
+} else {
+  const promptfoo = JSON.parse(fs.readFileSync(promptfooResultPath, "utf8"));
+  const rows = promptfoo.results?.results ?? promptfoo.results ?? [];
+  if (!Array.isArray(rows) || rows.length === 0) fail("Promptfoo returned no test results");
+
+  const passCount = rows.filter((row) => row.success === true).length;
+  const testPassRate = rows.length === 0 ? 0 : passCount / rows.length;
+  if (testPassRate < thresholds.minimumTestPassRate) {
+    fail(`Promptfoo pass rate ${testPassRate} is below ${thresholds.minimumTestPassRate}`);
+  }
+
+  let validJsonCount = 0;
+  let evidenceCoverageCount = 0;
+  let unsupportedClaimCount = 0;
+  let invalidCitationCount = 0;
+  let invalidTimestampCount = 0;
+  let sectionCompletenessCount = 0;
+
+  for (const row of rows) {
+    const output = String(row.response?.output ?? "");
+    const vars = row.testCase?.vars ?? row.vars ?? {};
+    let parsed;
+    try {
+      parsed = JSON.parse(output.replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trim());
+      validJsonCount += 1;
+    } catch {
+      parsed = null;
+    }
+    if (!parsed || !Array.isArray(parsed.sections) || parsed.sections.length === 0) continue;
+
+    const validIds = new Set(
+      String(vars.evidenceCatalog ?? "").match(/ev:\d+/g) ?? [],
+    );
+    const evidenceIds = parsed.sections.flatMap((section) =>
+      Array.isArray(section.evidence_ids) ? section.evidence_ids : [],
+    );
+    if (evidenceIds.some((id) => !validIds.has(id))) {
+      invalidCitationCount += 1;
+    }
+
+    const duration = Number(vars.durationSeconds);
+    for (const section of parsed.sections) {
+      const timestamps = String(section.content).matchAll(
+        /(\d+(?:\.\d+)?)\s*(?:-|–)\s*(\d+(?:\.\d+)?)\s*s\b/g,
+      );
+      for (const [, startText, endText] of timestamps) {
+        const start = Number(startText);
+        const end = Number(endText);
+        if (start < 0 || end > duration || start > end) invalidTimestampCount += 1;
+      }
+    }
+
+    if (vars.unsupportedClaimText
+      && output.toLowerCase().includes(String(vars.unsupportedClaimText).toLowerCase())) {
+      unsupportedClaimCount += 1;
+    }
+
+    if (parsed.sections.every((section) =>
+      typeof section.title === "string"
+      && typeof section.content === "string"
+      && Array.isArray(section.evidence_ids),
+    )) {
+      sectionCompletenessCount += 1;
+    }
+    const requiredIds = Array.isArray(vars.requiredEvidenceIds)
+      ? vars.requiredEvidenceIds
+      : String(vars.requiredEvidenceIds ?? "").split(/[,\s]+/).filter(Boolean);
+    if (requiredIds.every((id) => evidenceIds.includes(id))) {
+      evidenceCoverageCount += 1;
+    }
+  }
+
+  const validJsonRate = rows.length === 0 ? 0 : validJsonCount / rows.length;
+  const evidenceCoverageRate = rows.length === 0 ? 0 : evidenceCoverageCount / rows.length;
+  const unsupportedClaimRate = rows.length === 0 ? 0 : unsupportedClaimCount / rows.length;
+  const invalidCitationRate = rows.length === 0 ? 0 : invalidCitationCount / rows.length;
+  const invalidTimestampRate = rows.length === 0 ? 0 : invalidTimestampCount / rows.length;
+  const sectionCompletenessRate = rows.length === 0 ? 0 : sectionCompletenessCount / rows.length;
+
+  if (validJsonRate < thresholds.validJsonRate) fail(`valid JSON rate ${validJsonRate} is below ${thresholds.validJsonRate}`);
+  if (evidenceCoverageRate < thresholds.evidenceCoverageRate) fail(`evidence coverage rate ${evidenceCoverageRate} is below ${thresholds.evidenceCoverageRate}`);
+  if (unsupportedClaimRate > thresholds.unsupportedClaimRateMaximum) fail(`unsupported claim rate ${unsupportedClaimRate} exceeds ${thresholds.unsupportedClaimRateMaximum}`);
+  if (invalidCitationRate > thresholds.invalidCitationRateMaximum) fail(`invalid citation rate ${invalidCitationRate} exceeds ${thresholds.invalidCitationRateMaximum}`);
+  if (invalidTimestampRate > thresholds.invalidTimestampRateMaximum) fail(`invalid timestamp rate ${invalidTimestampRate} exceeds ${thresholds.invalidTimestampRateMaximum}`);
+  if (sectionCompletenessRate < thresholds.sectionCompletenessRate) fail(`section completeness rate ${sectionCompletenessRate} is below ${thresholds.sectionCompletenessRate}`);
+
+  console.log(`Promptfoo metrics: validJson=${validJsonRate}, evidenceCoverage=${evidenceCoverageRate}, unsupportedClaims=${unsupportedClaimRate}, invalidCitations=${invalidCitationRate}, invalidTimestamps=${invalidTimestampRate}, sectionCompleteness=${sectionCompletenessRate}`);
+}
 
 if (failures > 0) {
   console.error(`Eval quality gate failed with ${failures} violation(s).`);
