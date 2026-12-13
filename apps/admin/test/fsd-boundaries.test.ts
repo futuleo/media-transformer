@@ -82,9 +82,9 @@ test("Source selection and external providers remain acknowledgement-aware", () 
   assert.match(page, /externalTrafficAcknowledged/);
   assert.match(jobConfig, /externalTrafficAcknowledged/);
   assert.match(api, /retryJob[\s\S]*externalTrafficAcknowledged/);
-  assert.match(page, /externalRetryAcknowledged/);
-  assert.match(page, /setExternalAcknowledged\(false\)/);
-  assert.match(page, /setExternalRetryAcknowledged\(false\)/);
+  assert.match(page, /retryExternalAcknowledged/);
+  assert.match(page, /setExternalTrafficAcknowledged\(false\)/);
+  assert.match(page, /setRetryExternalAcknowledged\(false\)/);
   assert.match(page, /setSelectedJobId\(retried\.id\)/);
   assert.match(api, /listProviders/);
 });

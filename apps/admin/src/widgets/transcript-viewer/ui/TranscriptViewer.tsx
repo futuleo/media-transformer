@@ -48,7 +48,6 @@ export function TranscriptViewer({ detail, onCancel, onRetry, busy, externalProv
               type="button"
               onClick={onRetry}
               disabled={busy || (externalProvider && !externalTrafficAcknowledged)}
-              disabled={busy || (externalProvider && !externalTrafficAcknowledged)}
             >
               Retry
             </button>

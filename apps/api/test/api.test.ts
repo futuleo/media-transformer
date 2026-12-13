@@ -347,14 +347,14 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       }),
     });
     assert.equal(acknowledgedExternalResponse.status, 201);
-    const acknowledgedExternalJob = await acknowledgedExternalResponse.json() as { id: string };
+    const secondAcknowledgedExternalJob = await acknowledgedExternalResponse.json() as { id: string };
     const cancelledExternalResponse = await fetch(
-      `${baseUrl}/jobs/${acknowledgedExternalJob.id}/cancel?workspaceId=${encodeURIComponent(workspace.id)}`,
+      `${baseUrl}/jobs/${secondAcknowledgedExternalJob.id}/cancel?workspaceId=${encodeURIComponent(workspace.id)}`,
       { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) },
     );
     assert.equal(cancelledExternalResponse.status, 200);
     const retriedExternalResponse = await fetch(
-      `${baseUrl}/jobs/${acknowledgedExternalJob.id}/retry?workspaceId=${encodeURIComponent(workspace.id)}`,
+      `${baseUrl}/jobs/${secondAcknowledgedExternalJob.id}/retry?workspaceId=${encodeURIComponent(workspace.id)}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
