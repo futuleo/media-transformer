@@ -611,14 +611,17 @@ test("bounded text and PDF normalization preserves offsets and page ranges", () 
   assert.ok(chunks.every((chunk) => chunk.content.length <= 4000));
   assert.equal(chunks[0].contentHash, sha256Text(chunks[0].content));
 
-  const pdfChunks = normalizePdfPages([
-    { pageNumber: 1, text: "PDF first page alpha" },
-    { pageNumber: 2, text: "PDF second page beta" },
-  ], {
-    workspaceId: "workspace-1",
-    sourceId: "source-pdf",
-    documentId: "document-pdf",
-  });
+  const pdfChunks = normalizePdfPages(
+    [
+      { pageNumber: 1, text: "PDF first page alpha" },
+      { pageNumber: 2, text: "PDF second page beta" },
+    ],
+    {
+      workspaceId: "workspace-1",
+      sourceId: "source-pdf",
+      documentId: "document-pdf",
+    },
+  );
   assert.ok(pdfChunks.some((chunk) => chunk.pageStart === 1));
   assert.ok(pdfChunks.some((chunk) => chunk.pageEnd === 2));
   assert.ok(pdfChunks.every((chunk) => chunk.offsetEnd > chunk.offsetStart));
@@ -673,32 +676,28 @@ test("workspace-bound chunk retrieval never returns another workspace", () => {
       createdAt: now,
       updatedAt: now,
     });
-    store.replaceNormalizedChunks([{
-      id: `chunk:${documentId}:000001`,
-      workspaceId,
-      sourceId,
-      documentId,
-      chunkIndex: 0,
-      content: text,
-      contentHash: sha256Text(text),
-      offsetStart: 0,
-      offsetEnd: text.length,
-      createdAt: now,
-    }]);
+    store.replaceNormalizedChunks([
+      {
+        id: `chunk:${documentId}:000001`,
+        workspaceId,
+        sourceId,
+        documentId,
+        chunkIndex: 0,
+        content: text,
+        contentHash: sha256Text(text),
+        offsetStart: 0,
+        offsetEnd: text.length,
+        createdAt: now,
+      },
+    ]);
   }
 
   const allowedResults = store.searchChunks(allowed.id, "alpha");
   assert.equal(allowedResults.length, 1);
   assert.equal(allowedResults[0].chunk.sourceId, allowedSource.id);
   assert.equal(store.searchChunks(blocked.id, "payroll")[0].chunk.documentId, "document-b");
-  assert.throws(
-    () => store.searchChunks("", "alpha"),
-    /Workspace ID is required/,
-  );
-  assert.throws(
-    () => store.searchChunks(allowed.id, "alpha", 8, "source-b"),
-    /does not belong/,
-  );
+  assert.throws(() => store.searchChunks("", "alpha"), /Workspace ID is required/);
+  assert.throws(() => store.searchChunks(allowed.id, "alpha", 8, "source-b"), /does not belong/);
   store.close();
   rmSync(directory, { recursive: true, force: true });
 });
@@ -751,20 +750,22 @@ test("RAG mode sends only selected-workspace evidence to the provider", async ()
     updatedAt: now,
   });
   const allowedChunk = "alpha migration is approved";
-  store.replaceNormalizedChunks([{
-    id: "chunk:document-rag:000001",
-    workspaceId: workspace.id,
-    sourceId: source.id,
-    documentId: "document-rag",
-    chunkIndex: 0,
-    content: allowedChunk,
-    contentHash: sha256Text(allowedChunk),
-    offsetStart: 0,
-    offsetEnd: allowedChunk.length,
-    startSeconds: 2,
-    endSeconds: 8,
-    createdAt: now,
-  }]);
+  store.replaceNormalizedChunks([
+    {
+      id: "chunk:document-rag:000001",
+      workspaceId: workspace.id,
+      sourceId: source.id,
+      documentId: "document-rag",
+      chunkIndex: 0,
+      content: allowedChunk,
+      contentHash: sha256Text(allowedChunk),
+      offsetStart: 0,
+      offsetEnd: allowedChunk.length,
+      startSeconds: 2,
+      endSeconds: 8,
+      createdAt: now,
+    },
+  ]);
 
   store.createSource({
     id: "source-secret",
@@ -788,18 +789,20 @@ test("RAG mode sends only selected-workspace evidence to the provider", async ()
     updatedAt: now,
   });
   const secretChunk = "alpha secret payroll numbers";
-  store.replaceNormalizedChunks([{
-    id: "chunk:document-secret:000001",
-    workspaceId: "workspace-secret",
-    sourceId: "source-secret",
-    documentId: "document-secret",
-    chunkIndex: 0,
-    content: secretChunk,
-    contentHash: sha256Text(secretChunk),
-    offsetStart: 0,
-    offsetEnd: secretChunk.length,
-    createdAt: now,
-  }]);
+  store.replaceNormalizedChunks([
+    {
+      id: "chunk:document-secret:000001",
+      workspaceId: "workspace-secret",
+      sourceId: "source-secret",
+      documentId: "document-secret",
+      chunkIndex: 0,
+      content: secretChunk,
+      contentHash: sha256Text(secretChunk),
+      offsetStart: 0,
+      offsetEnd: secretChunk.length,
+      createdAt: now,
+    },
+  ]);
 
   store.addJob({
     id: "job-rag",
@@ -818,46 +821,59 @@ test("RAG mode sends only selected-workspace evidence to the provider", async ()
     updatedAt: now,
   });
   let capturedPrompt = "";
-  const output = await runMediaJob(store, "job-rag", {
-    async transcribe(): Promise<TranscriptSegment[]> {
-      return [{
-        id: "segment-rag",
-        mediaId: "media-rag",
-        startSeconds: 2,
-        endSeconds: 8,
-        text: "alpha migration is approved",
-      }];
+  const output = await runMediaJob(
+    store,
+    "job-rag",
+    {
+      async transcribe(): Promise<TranscriptSegment[]> {
+        return [
+          {
+            id: "segment-rag",
+            mediaId: "media-rag",
+            startSeconds: 2,
+            endSeconds: 8,
+            text: "alpha migration is approved",
+          },
+        ];
+      },
     },
-  }, {
-    name: "fake",
-    async complete(prompt: string) {
-      capturedPrompt = prompt;
-      return JSON.stringify({
-        schemaVersion: "1.0",
-        format: "summary",
-        title: "Allowed migration",
-        claims: [{
-          statement: "The migration is approved.",
-          citations: [{
-            evidenceId: "ev:rag:00001",
-            offsetStart: 0,
-            offsetEnd: 27,
-          }],
-        }],
-        summary: {
-          statement: "The migration is approved.",
-          citations: [{
-            evidenceId: "ev:rag:00001",
-            offsetStart: 0,
-            offsetEnd: 27,
-          }],
-        },
-        decisions: [],
-        openQuestions: [],
-        timeline: [],
-      });
+    {
+      name: "fake",
+      async complete(prompt: string) {
+        capturedPrompt = prompt;
+        return JSON.stringify({
+          schemaVersion: "1.0",
+          format: "summary",
+          title: "Allowed migration",
+          claims: [
+            {
+              statement: "The migration is approved.",
+              citations: [
+                {
+                  evidenceId: "ev:rag:00001",
+                  offsetStart: 0,
+                  offsetEnd: 27,
+                },
+              ],
+            },
+          ],
+          summary: {
+            statement: "The migration is approved.",
+            citations: [
+              {
+                evidenceId: "ev:rag:00001",
+                offsetStart: 0,
+                offsetEnd: 27,
+              },
+            ],
+          },
+          decisions: [],
+          openQuestions: [],
+          timeline: [],
+        });
+      },
     },
-  });
+  );
 
   assert.equal(output.format, "summary");
   assert.match(capturedPrompt, /alpha migration is approved/);
@@ -936,7 +952,10 @@ test("chunk overlap preserves exact bounds and transcript deduplication removes 
   assert.ok(chunks.length >= 2);
   assert.equal(chunks[0].offsetEnd - chunks[0].offsetStart, 12);
   assert.ok(chunks[1].offsetStart < chunks[1].offsetEnd);
-  assert.equal(chunks[0].content.slice(-4), text.slice(chunks[1].offsetStart, chunks[1].offsetStart + 4));
+  assert.equal(
+    chunks[0].content.slice(-4),
+    text.slice(chunks[1].offsetStart, chunks[1].offsetStart + 4),
+  );
 
   const segments = deduplicateTranscriptSegments([
     { id: "a", mediaId: "media-overlap", startSeconds: 10, endSeconds: 12, text: "same words" },

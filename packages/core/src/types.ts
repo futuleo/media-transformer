@@ -12,14 +12,7 @@ export interface Workspace {
 }
 
 export type SourceType =
-  | "media"
-  | "url"
-  | "text"
-  | "pdf"
-  | "youtube"
-  | "audio"
-  | "video"
-  | "document";
+  "media" | "url" | "text" | "pdf" | "youtube" | "audio" | "video" | "document";
 export type SourceStatus = "ready" | "processing" | "failed";
 
 export type ChunkSourceType = "text" | "pdf" | "youtube" | "audio" | "video";

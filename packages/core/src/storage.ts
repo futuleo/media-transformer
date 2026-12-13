@@ -576,23 +576,25 @@ export class SQLiteStore {
         @id, @workspaceId, @sourceId, @mediaId, @status, @goal, @outputFormat,
         @provider, @ragMode, @ragTopK, @progress, @error, @stages, @createdAt, @updatedAt
       )
-    `).run({
-      id: job.id,
-      workspaceId: job.workspaceId ?? null,
-      sourceId: job.sourceId ?? null,
-      mediaId: job.mediaId,
-      ragMode: job.ragMode ? 1 : 0,
-      ragTopK: job.ragTopK ?? 8,
-      status: job.status,
-      goal: job.goal,
-      outputFormat: job.outputFormat,
-      provider: job.provider,
-      progress: job.progress,
-      error: job.error ?? null,
-      stages: JSON.stringify(job.stages),
-      createdAt: job.createdAt,
-      updatedAt: job.updatedAt,
-    });
+    `,
+      )
+      .run({
+        id: job.id,
+        workspaceId: job.workspaceId ?? null,
+        sourceId: job.sourceId ?? null,
+        mediaId: job.mediaId,
+        ragMode: job.ragMode ? 1 : 0,
+        ragTopK: job.ragTopK ?? 8,
+        status: job.status,
+        goal: job.goal,
+        outputFormat: job.outputFormat,
+        provider: job.provider,
+        progress: job.progress,
+        error: job.error ?? null,
+        stages: JSON.stringify(job.stages),
+        createdAt: job.createdAt,
+        updatedAt: job.updatedAt,
+      });
   }
 
   updateJob(
@@ -825,16 +827,18 @@ export class SQLiteStore {
       `);
       for (const item of items) {
         if (
-          !item.sourceId
-          || !item.documentId
-          || !item.chunkId
-          || item.offsetStart === undefined
-          || item.offsetEnd === undefined
-          || item.offsetEnd <= item.offsetStart
+          !item.sourceId ||
+          !item.documentId ||
+          !item.chunkId ||
+          item.offsetStart === undefined ||
+          item.offsetEnd === undefined ||
+          item.offsetEnd <= item.offsetStart
         ) {
           throw new Error("Invalid RAG evidence");
         }
-        const chunk = this.db.prepare(`
+        const chunk = this.db
+          .prepare(
+            `
           SELECT c.workspace_id, c.source_id, c.document_id,
             c.offset_start AS chunk_offset_start,
             c.offset_end AS chunk_offset_end,
@@ -848,7 +852,9 @@ export class SQLiteStore {
           FROM normalized_chunks c
           JOIN normalized_documents d ON d.id = c.document_id
           WHERE c.id = ?
-        `).get(item.chunkId) as
+        `,
+          )
+          .get(item.chunkId) as
           | {
               workspace_id: string;
               source_id: string;
@@ -865,36 +871,35 @@ export class SQLiteStore {
             }
           | undefined;
         if (
-          !chunk
-          || chunk.workspace_id !== job.workspaceId
-          || chunk.source_id !== item.sourceId
-          || chunk.document_id !== item.documentId
+          !chunk ||
+          chunk.workspace_id !== job.workspaceId ||
+          chunk.source_id !== item.sourceId ||
+          chunk.document_id !== item.documentId
         ) {
           throw new Error("RAG evidence leaks outside the retrieval workspace");
         }
         if (
-          item.offsetStart < chunk.chunk_offset_start
-          || item.offsetEnd > chunk.chunk_offset_end
-          || (chunk.document_char_length !== null
-            && item.offsetEnd > chunk.document_char_length)
-          || (item.pageStart !== undefined
-            && chunk.chunk_page_start !== null
-            && item.pageStart < chunk.chunk_page_start)
-          || (item.pageEnd !== undefined
-            && chunk.chunk_page_end !== null
-            && item.pageEnd > chunk.chunk_page_end)
-          || (chunk.document_page_count !== null
-            && ((item.pageStart !== undefined && item.pageStart > chunk.document_page_count)
-              || (item.pageEnd !== undefined && item.pageEnd > chunk.document_page_count)))
-          || (item.startSeconds !== undefined
-            && chunk.chunk_start_seconds !== null
-            && item.startSeconds < chunk.chunk_start_seconds)
-          || (item.endSeconds !== undefined
-            && chunk.chunk_end_seconds !== null
-            && item.endSeconds > chunk.chunk_end_seconds)
-          || (chunk.document_duration_seconds !== null
-            && item.endSeconds !== undefined
-            && item.endSeconds > chunk.document_duration_seconds)
+          item.offsetStart < chunk.chunk_offset_start ||
+          item.offsetEnd > chunk.chunk_offset_end ||
+          (chunk.document_char_length !== null && item.offsetEnd > chunk.document_char_length) ||
+          (item.pageStart !== undefined &&
+            chunk.chunk_page_start !== null &&
+            item.pageStart < chunk.chunk_page_start) ||
+          (item.pageEnd !== undefined &&
+            chunk.chunk_page_end !== null &&
+            item.pageEnd > chunk.chunk_page_end) ||
+          (chunk.document_page_count !== null &&
+            ((item.pageStart !== undefined && item.pageStart > chunk.document_page_count) ||
+              (item.pageEnd !== undefined && item.pageEnd > chunk.document_page_count))) ||
+          (item.startSeconds !== undefined &&
+            chunk.chunk_start_seconds !== null &&
+            item.startSeconds < chunk.chunk_start_seconds) ||
+          (item.endSeconds !== undefined &&
+            chunk.chunk_end_seconds !== null &&
+            item.endSeconds > chunk.chunk_end_seconds) ||
+          (chunk.document_duration_seconds !== null &&
+            item.endSeconds !== undefined &&
+            item.endSeconds > chunk.document_duration_seconds)
         ) {
           throw new Error("RAG evidence exceeds persisted chunk bounds");
         }
@@ -921,11 +926,15 @@ export class SQLiteStore {
   }
 
   listRagEvidence(jobId: string): Evidence[] {
-    const rows = this.db.prepare(`
+    const rows = this.db
+      .prepare(
+        `
       SELECT * FROM rag_evidence
       WHERE job_id = ?
       ORDER BY offset_start, chunk_id
-    `).all(jobId) as Array<any>;
+    `,
+      )
+      .all(jobId) as Array<any>;
     return rows.map((row) => ({
       id: row.id,
       jobId: row.job_id ?? undefined,
@@ -982,7 +991,9 @@ export class SQLiteStore {
     if (source.workspaceId !== document.workspaceId) {
       throw new Error("Source belongs to another workspace");
     }
-    this.db.prepare(`
+    this.db
+      .prepare(
+        `
       INSERT INTO normalized_documents (
         id, workspace_id, source_id, name, source_type, sha256, path,
         mime_type, char_length, page_count, duration_seconds, status,
@@ -993,35 +1004,40 @@ export class SQLiteStore {
         @mimeType, @charLength, @pageCount, @durationSeconds, @status,
         @createdAt, @updatedAt
       )
-    `).run({
-      id: document.id,
-      workspaceId: document.workspaceId,
-      sourceId: document.sourceId,
-      name: document.name,
-      sourceType: document.sourceType,
-      sha256: document.sha256,
-      path: document.path ?? null,
-      mimeType: document.mimeType ?? null,
-      charLength: document.charLength ?? null,
-      pageCount: document.pageCount ?? null,
-      durationSeconds: document.durationSeconds ?? null,
-      status: document.status,
-      createdAt: document.createdAt,
-      updatedAt: document.updatedAt,
-    });
+    `,
+      )
+      .run({
+        id: document.id,
+        workspaceId: document.workspaceId,
+        sourceId: document.sourceId,
+        name: document.name,
+        sourceType: document.sourceType,
+        sha256: document.sha256,
+        path: document.path ?? null,
+        mimeType: document.mimeType ?? null,
+        charLength: document.charLength ?? null,
+        pageCount: document.pageCount ?? null,
+        durationSeconds: document.durationSeconds ?? null,
+        status: document.status,
+        createdAt: document.createdAt,
+        updatedAt: document.updatedAt,
+      });
     return this.getNormalizedDocument(document.id) ?? document;
   }
 
   getNormalizedDocument(id: string): NormalizedDocument | undefined {
-    const row = this.db.prepare(
-      "SELECT * FROM normalized_documents WHERE id = ?",
-    ).get(id) as any;
+    const row = this.db.prepare("SELECT * FROM normalized_documents WHERE id = ?").get(id) as any;
     return row ? this.mapNormalizedDocument(row) : undefined;
   }
 
   updateNormalizedDocument(
     id: string,
-    update: Partial<Pick<NormalizedDocument, "status" | "charLength" | "pageCount" | "durationSeconds" | "updatedAt">>,
+    update: Partial<
+      Pick<
+        NormalizedDocument,
+        "status" | "charLength" | "pageCount" | "durationSeconds" | "updatedAt"
+      >
+    >,
   ): void {
     const fields: string[] = [];
     const values: Record<string, unknown> = { id };
@@ -1043,9 +1059,9 @@ export class SQLiteStore {
     }
     fields.push("updated_at = @updatedAt");
     values.updatedAt = update.updatedAt ?? new Date().toISOString();
-    this.db.prepare(
-      `UPDATE normalized_documents SET ${fields.join(", ")} WHERE id = @id`,
-    ).run(values);
+    this.db
+      .prepare(`UPDATE normalized_documents SET ${fields.join(", ")} WHERE id = @id`)
+      .run(values);
   }
 
   replaceNormalizedChunks(chunks: NormalizedChunk[], documentIdOverride?: string): void {
@@ -1056,37 +1072,35 @@ export class SQLiteStore {
     const seenIndexes = new Set<number>();
     for (const chunk of chunks) {
       if (
-        chunk.workspaceId !== document.workspaceId
-        || chunk.sourceId !== document.sourceId
-        || chunk.documentId !== documentId
-        || seenIndexes.has(chunk.chunkIndex)
-        || chunk.offsetStart < 0
-        || chunk.offsetEnd <= chunk.offsetStart
-        || (document.charLength !== undefined && chunk.offsetEnd > document.charLength)
-        || (document.pageCount !== undefined
-          && chunk.pageStart !== undefined
-          && chunk.pageStart > document.pageCount)
-        || (document.pageCount !== undefined
-          && chunk.pageEnd !== undefined
-          && chunk.pageEnd > document.pageCount)
-        || (document.durationSeconds !== undefined
-          && chunk.startSeconds !== undefined
-          && chunk.startSeconds < 0)
-        || (document.durationSeconds !== undefined
-          && chunk.endSeconds !== undefined
-          && (chunk.startSeconds === undefined
-            || chunk.endSeconds <= chunk.startSeconds
-            || chunk.endSeconds > document.durationSeconds))
-        || !chunk.content.trim()
+        chunk.workspaceId !== document.workspaceId ||
+        chunk.sourceId !== document.sourceId ||
+        chunk.documentId !== documentId ||
+        seenIndexes.has(chunk.chunkIndex) ||
+        chunk.offsetStart < 0 ||
+        chunk.offsetEnd <= chunk.offsetStart ||
+        (document.charLength !== undefined && chunk.offsetEnd > document.charLength) ||
+        (document.pageCount !== undefined &&
+          chunk.pageStart !== undefined &&
+          chunk.pageStart > document.pageCount) ||
+        (document.pageCount !== undefined &&
+          chunk.pageEnd !== undefined &&
+          chunk.pageEnd > document.pageCount) ||
+        (document.durationSeconds !== undefined &&
+          chunk.startSeconds !== undefined &&
+          chunk.startSeconds < 0) ||
+        (document.durationSeconds !== undefined &&
+          chunk.endSeconds !== undefined &&
+          (chunk.startSeconds === undefined ||
+            chunk.endSeconds <= chunk.startSeconds ||
+            chunk.endSeconds > document.durationSeconds)) ||
+        !chunk.content.trim()
       ) {
         throw new Error("Invalid normalized chunk");
       }
       seenIndexes.add(chunk.chunkIndex);
     }
     const transaction = this.db.transaction(() => {
-      this.db.prepare(
-        "DELETE FROM normalized_chunks WHERE document_id = ?",
-      ).run(documentId);
+      this.db.prepare("DELETE FROM normalized_chunks WHERE document_id = ?").run(documentId);
       const insert = this.db.prepare(`
         INSERT INTO normalized_chunks (
           id, workspace_id, source_id, document_id, chunk_index, content,
@@ -1122,11 +1136,15 @@ export class SQLiteStore {
   }
 
   listNormalizedChunks(documentId: string): NormalizedChunk[] {
-    const rows = this.db.prepare(`
+    const rows = this.db
+      .prepare(
+        `
       SELECT * FROM normalized_chunks
       WHERE document_id = ?
       ORDER BY chunk_index
-    `).all(documentId) as Array<any>;
+    `,
+      )
+      .all(documentId) as Array<any>;
     return rows.map((row) => this.mapNormalizedChunk(row));
   }
 
@@ -1146,9 +1164,9 @@ export class SQLiteStore {
       `);
       for (const summary of summaries) {
         if (
-          summary.documentId !== documentId
-          || summary.summary.length > 500
-          || !summary.summary.trim()
+          summary.documentId !== documentId ||
+          summary.summary.length > 500 ||
+          !summary.summary.trim()
         ) {
           throw new Error("Invalid chunk summary");
         }
@@ -1171,11 +1189,15 @@ export class SQLiteStore {
   }
 
   listChunkSummaries(documentId: string): ChunkSummary[] {
-    const rows = this.db.prepare(`
+    const rows = this.db
+      .prepare(
+        `
       SELECT * FROM chunk_summaries
       WHERE document_id = ?
       ORDER BY created_at, id
-    `).all(documentId) as Array<any>;
+    `,
+      )
+      .all(documentId) as Array<any>;
     return rows.map((row) => ({
       id: row.id,
       workspaceId: row.workspace_id,
@@ -1231,11 +1253,15 @@ export class SQLiteStore {
   }
 
   listSectionSummaries(documentId: string): SectionSummary[] {
-    const rows = this.db.prepare(`
+    const rows = this.db
+      .prepare(
+        `
       SELECT * FROM section_summaries
       WHERE document_id = ?
       ORDER BY section_index
-    `).all(documentId) as Array<any>;
+    `,
+      )
+      .all(documentId) as Array<any>;
     return rows.map((row) => ({
       id: row.id,
       workspaceId: row.workspace_id,
@@ -1253,7 +1279,9 @@ export class SQLiteStore {
   }
 
   saveDocumentOverview(overview: DocumentOverview): void {
-    this.db.prepare(`
+    this.db
+      .prepare(
+        `
       INSERT INTO document_overviews (
         document_id, workspace_id, source_id, overview, content_hash,
         provider, model_version, created_at, updated_at
@@ -1269,34 +1297,38 @@ export class SQLiteStore {
         provider = excluded.provider,
         model_version = excluded.model_version,
         updated_at = excluded.updated_at
-    `).run({
-      documentId: overview.documentId,
-      workspaceId: overview.workspaceId,
-      sourceId: overview.sourceId,
-      overview: overview.overview,
-      contentHash: overview.contentHash,
-      provider: overview.provider,
-      modelVersion: overview.modelVersion,
-      createdAt: overview.createdAt,
-      updatedAt: overview.updatedAt,
-    });
+    `,
+      )
+      .run({
+        documentId: overview.documentId,
+        workspaceId: overview.workspaceId,
+        sourceId: overview.sourceId,
+        overview: overview.overview,
+        contentHash: overview.contentHash,
+        provider: overview.provider,
+        modelVersion: overview.modelVersion,
+        createdAt: overview.createdAt,
+        updatedAt: overview.updatedAt,
+      });
   }
 
   getDocumentOverview(documentId: string): DocumentOverview | undefined {
-    const row = this.db.prepare(
-      "SELECT * FROM document_overviews WHERE document_id = ?",
-    ).get(documentId) as any;
-    return row ? {
-      documentId: row.document_id,
-      workspaceId: row.workspace_id,
-      sourceId: row.source_id,
-      overview: row.overview,
-      contentHash: row.content_hash,
-      provider: row.provider,
-      modelVersion: row.model_version,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    } : undefined;
+    const row = this.db
+      .prepare("SELECT * FROM document_overviews WHERE document_id = ?")
+      .get(documentId) as any;
+    return row
+      ? {
+          documentId: row.document_id,
+          workspaceId: row.workspace_id,
+          sourceId: row.source_id,
+          overview: row.overview,
+          contentHash: row.content_hash,
+          provider: row.provider,
+          modelVersion: row.model_version,
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+        }
+      : undefined;
   }
 
   searchChunks(
@@ -1320,10 +1352,7 @@ export class SQLiteStore {
       }
     }
     const match = `"${trimmed.replace(/"/g, '""')}"`;
-    const conditions = [
-      "chunk_search MATCH @query",
-      "workspace_id = @workspaceId",
-    ];
+    const conditions = ["chunk_search MATCH @query", "workspace_id = @workspaceId"];
     const values: Record<string, unknown> = {
       query: match,
       workspaceId,
@@ -1333,18 +1362,22 @@ export class SQLiteStore {
       conditions.push("source_id = @sourceId");
       values.sourceId = sourceId;
     }
-    const rows = this.db.prepare(`
+    const rows = this.db
+      .prepare(
+        `
       SELECT content, workspace_id, source_id, document_id, chunk_id,
         bm25(chunk_search) AS rank
       FROM chunk_search
       WHERE ${conditions.join(" AND ")}
       ORDER BY rank ASC
       LIMIT @limit
-    `).all(values) as Array<any>;
+    `,
+      )
+      .all(values) as Array<any>;
     return rows.map((row) => {
-      const chunk = this.db.prepare(
-        "SELECT * FROM normalized_chunks WHERE id = ?",
-      ).get(row.chunk_id) as any;
+      const chunk = this.db
+        .prepare("SELECT * FROM normalized_chunks WHERE id = ?")
+        .get(row.chunk_id) as any;
       if (!chunk) throw new Error("Indexed chunk not found");
       const mapped = this.mapNormalizedChunk(chunk);
       return {
@@ -1356,7 +1389,9 @@ export class SQLiteStore {
   }
 
   saveIngestStage(stage: IngestStage): void {
-    this.db.prepare(`
+    this.db
+      .prepare(
+        `
       INSERT INTO ingest_stages (
         id, document_id, workspace_id, stage_name, status, input_hash,
         output_hash, provider, model_version, progress, error_json,
@@ -1378,38 +1413,48 @@ export class SQLiteStore {
         error_json = excluded.error_json,
         retryable = excluded.retryable,
         updated_at = excluded.updated_at
-    `).run({
-      id: stage.id,
-      documentId: stage.documentId,
-      workspaceId: stage.workspaceId,
-      stageName: stage.stageName,
-      status: stage.status,
-      inputHash: stage.inputHash,
-      outputHash: stage.outputHash ?? null,
-      provider: stage.provider,
-      modelVersion: stage.modelVersion,
-      progress: stage.progress,
-      errorJson: stage.error ? JSON.stringify(stage.error) : null,
-      retryable: stage.retryable ? 1 : 0,
-      createdAt: stage.createdAt,
-      updatedAt: stage.updatedAt,
-    });
+    `,
+      )
+      .run({
+        id: stage.id,
+        documentId: stage.documentId,
+        workspaceId: stage.workspaceId,
+        stageName: stage.stageName,
+        status: stage.status,
+        inputHash: stage.inputHash,
+        outputHash: stage.outputHash ?? null,
+        provider: stage.provider,
+        modelVersion: stage.modelVersion,
+        progress: stage.progress,
+        errorJson: stage.error ? JSON.stringify(stage.error) : null,
+        retryable: stage.retryable ? 1 : 0,
+        createdAt: stage.createdAt,
+        updatedAt: stage.updatedAt,
+      });
   }
 
   getIngestStage(documentId: string, stageName: string): IngestStage | undefined {
-    const row = this.db.prepare(`
+    const row = this.db
+      .prepare(
+        `
       SELECT * FROM ingest_stages
       WHERE document_id = ? AND stage_name = ?
-    `).get(documentId, stageName) as any;
+    `,
+      )
+      .get(documentId, stageName) as any;
     return row ? this.mapIngestStage(row) : undefined;
   }
 
   listIngestStages(documentId: string): IngestStage[] {
-    const rows = this.db.prepare(`
+    const rows = this.db
+      .prepare(
+        `
       SELECT * FROM ingest_stages
       WHERE document_id = ?
       ORDER BY created_at
-    `).all(documentId) as Array<any>;
+    `,
+      )
+      .all(documentId) as Array<any>;
     return rows.map((row) => this.mapIngestStage(row));
   }
 
