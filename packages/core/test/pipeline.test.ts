@@ -252,6 +252,16 @@ test("typed output rejects empty and evidence-free results", () => {
     })),
     /invalid section schema/,
   );
+  assert.throws(
+    () => parseTypedOutput(JSON.stringify({
+      sections: [{
+        title: " ",
+        content: "   ",
+        evidence_ids: ["ev:00001"],
+      }],
+    })),
+    /invalid section schema/,
+  );
 });
 
 test("prompt marks partial evidence coverage", () => {

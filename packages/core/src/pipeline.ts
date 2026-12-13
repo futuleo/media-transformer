@@ -159,6 +159,8 @@ export function parseTypedOutput(
     if (
       typeof candidate.title !== "string" ||
       typeof candidate.content !== "string" ||
+      candidate.title.trim().length === 0 ||
+      candidate.content.trim().length === 0 ||
       !Array.isArray(candidate.evidence_ids) ||
       !candidate.evidence_ids.every((id) => typeof id === "string")
     ) {
