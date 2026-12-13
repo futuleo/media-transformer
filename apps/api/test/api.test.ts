@@ -50,6 +50,7 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       name: string;
       local: boolean;
       external: boolean;
+      endpointHost?: string;
     }>;
     assert.deepEqual(providerList.map((provider) => provider.name), ["ollama", "openai-compatible"]);
     assert.deepEqual(providerList.map((provider) => ({
@@ -60,6 +61,7 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       { name: "ollama", local: true, external: false },
       { name: "openai-compatible", local: false, external: true },
     ]);
+    assert.ok(providerList[1].endpointHost);
 
     const workspaceResponse = await fetch(`${baseUrl}/workspaces`, {
       method: "POST",
@@ -283,24 +285,62 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
     );
     assert.equal(acknowledgedExternalRetry.status, 201);
 
+    const secondForm = new FormData();
+    secondForm.set("file", new Blob(["second media"], { type: "video/mp4" }), "second.mp4");
+    secondForm.set("workspaceId", workspace.id);
+    const secondUpload = await fetch(`${baseUrl}/media`, { method: "POST", body: secondForm });
+    assert.equal(secondUpload.status, 201);
+    const secondMedia = await secondUpload.json() as { id: string };
     const mismatchSourceResponse = await fetch(`${baseUrl}/workspaces/${workspace.id}/sources`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        name: "First media source",
+        name: "Second media source",
         sourceType: "media",
-        mediaId: media.id,
+        mediaId: secondMedia.id,
       }),
     });
     assert.equal(mismatchSourceResponse.status, 201);
     const mismatchSource = await mismatchSourceResponse.json() as { id: string };
 
-    const mismatchForm = new FormData();
-    mismatchForm.set("file", new Blob(["second media"], { type: "video/mp4" }), "second.mp4");
-    mismatchForm.set("workspaceId", workspace.id);
+    const mismatchResponse = await fetch(`${baseUrl}/jobs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        workspaceId: workspace.id,
+        mediaId: media.id,
+        sourceId: mismatchSource.id,
+        goal: "Summarize",
+        provider: "ollama",
+      }),
+    });
+    assert.equal(mismatchResponse.status, 409);
+    const sourceMismatchBody = await mismatchResponse.json() as {
+      error: { code: string; details?: Record<string, unknown> };
+    };
+    assert.equal(sourceMismatchBody.error.code, "SOURCE_MEDIA_MISMATCH");
+    assert.equal(sourceMismatchBody.error.details?.sourceId, mismatchSource.id);
+
+    const externalResponse = await fetch(`${baseUrl}/jobs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        workspaceId: workspace.id,
+        mediaId: media.id,
+        goal: "Summarize",
+        provider: "openai-compatible",
+      }),
+    });
+    assert.equal(externalResponse.status, 400);
+    const externalBody = await externalResponse.json() as { error: { message?: string } };
+    assert.match(externalBody.error.message ?? "", /requires explicit acknowledgement/i);
+
+    const mismatchMediaForm = new FormData();
+    mismatchMediaForm.set("file", new Blob(["other media"], { type: "video/mp4" }), "other.mp4");
+    mismatchMediaForm.set("workspaceId", workspace.id);
     const mismatchMediaResponse = await fetch(`${baseUrl}/media`, {
       method: "POST",
-      body: mismatchForm,
+      body: mismatchMediaForm,
     });
     assert.equal(mismatchMediaResponse.status, 201);
     const mismatchMedia = await mismatchMediaResponse.json() as { id: string };
@@ -321,7 +361,8 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       error: { code: string; details?: Record<string, unknown> };
     };
     assert.equal(mismatchJobBody.error.code, "SOURCE_MEDIA_MISMATCH");
-    assert.equal(mismatchJobBody.error.details?.sourceMediaId, media.id);
+    assert.equal(mismatchJobBody.error.details?.sourceMediaId, secondMedia.id);
+    assert.equal(mismatchJobBody.error.details?.mediaId, mismatchMedia.id);
 
     const invalidProvider = await fetch(`${baseUrl}/jobs`, {
       method: "POST",
