@@ -9,6 +9,8 @@ import { AppModule } from "../dist/app.module.js";
 import { InMemoryJobQueue } from "../dist/job.queue.js";
 import { StructuredErrorsFilter } from "../dist/structured-errors.filter.js";
 
+const originalDataDir = process.env.MEDIA_TRANSFORMER_DATA_DIR;
+
 async function startApp(): Promise<{ app: INestApplication; baseUrl: string; dataDir: string }> {
   const dataDir = await mkdtemp(join(tmpdir(), "media-transformer-api-"));
   process.env.MEDIA_TRANSFORMER_DATA_DIR = dataDir;
@@ -285,7 +287,8 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
     throw error;
   } finally {
     await app.close();
-    delete process.env.MEDIA_TRANSFORMER_DATA_DIR;
+    if (originalDataDir === undefined) delete process.env.MEDIA_TRANSFORMER_DATA_DIR;
+    else process.env.MEDIA_TRANSFORMER_DATA_DIR = originalDataDir;
     await rm(dataDir, { recursive: true, force: true });
   }
 });
