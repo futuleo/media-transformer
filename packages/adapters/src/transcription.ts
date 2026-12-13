@@ -105,7 +105,7 @@ export class WhisperCppTranscriber implements Transcriber {
     const overlapSeconds = Number.isFinite(requestedOverlapSeconds)
       ? Math.min(30, Math.max(0, requestedOverlapSeconds))
       : 2;
-    const duration = await this.readMediaDuration(mediaPath);
+    const duration = await this.readMediaDuration(mediaPath, options.signal);
     if (!Number.isFinite(duration) || duration <= 0) {
       throw new Error("Unable to determine media duration");
     }
@@ -170,7 +170,7 @@ export class WhisperCppTranscriber implements Transcriber {
             "-ac", "1",
             "-y",
             chunkPath,
-          ], { timeout: 1_800_000 });
+          ], { timeout: 1_800_000, signal: options.signal });
 
           const outputBase = join(temporaryDirectory, `whisper-${index}`);
           await execFileAsync(this.binary, [
@@ -178,7 +178,7 @@ export class WhisperCppTranscriber implements Transcriber {
             "-f", chunkPath,
             "--output-json",
             "-of", outputBase,
-          ], { timeout: 1_800_000 });
+          ], { timeout: 1_800_000, signal: options.signal });
 
           const result = JSON.parse(
             await readFile(`${outputBase}.json`, "utf8"),
@@ -232,13 +232,16 @@ export class WhisperCppTranscriber implements Transcriber {
     }
   }
 
-  private async readMediaDuration(mediaPath: string): Promise<number> {
+  private async readMediaDuration(
+    mediaPath: string,
+    signal?: AbortSignal,
+  ): Promise<number> {
     const { stdout } = await execFileAsync("ffprobe", [
       "-v", "error",
       "-show_entries", "format=duration",
       "-of", "json",
       mediaPath,
-    ], { timeout: 60_000 });
+    ], { timeout: 60_000, signal });
     const result = JSON.parse(stdout) as { format?: { duration?: string } };
     return Number(result.format?.duration);
   }

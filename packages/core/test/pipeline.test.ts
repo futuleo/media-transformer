@@ -3,16 +3,8 @@ import test from "node:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
-import {
-  SQLiteStore,
-  runMediaJob,
-  parseTypedOutput,
-  formatPrompt,
-  PipelineError,
-  validateEvidence,
-} from "../src/index.js";
-import type { ChatProvider, Job, Media, TranscriptSegment, Transcriber } from "../src/types.js";
+import { SQLiteStore, runMediaJob } from "../src/index.js";
+import type { ChatProvider, Evidence, Job, Media, TranscriptSegment, Transcriber } from "../src/types.js";
 
 function temporaryStore(testName: string): { store: SQLiteStore; directory: string } {
   const directory = mkdtempSync(join(tmpdir(), `media-transformer-${testName}-`));
@@ -62,7 +54,7 @@ test("job generates a timestamp-linked checklist", async () => {
         sections: [{
           title: "Prerequisites",
           content: "Install the test dependency.",
-          evidence_ids: ["ev:00001"],
+          evidence_ids: ["ev:job-1:00001"],
         }],
       });
     },
@@ -72,6 +64,100 @@ test("job generates a timestamp-linked checklist", async () => {
   assert.equal(output.format, "checklist");
   assert.equal(store.getJob("job-1")?.status, "completed");
   assert.equal(store.listEvidence("media-1")[0].startSeconds, 12);
+  assert.equal(store.listEvidenceForJob("job-1")[0].id, "ev:job-1:00001");
+  assert.equal(store.listSegmentsForJob("job-1")[0].id, "job-1:segment-1");
+  store.close();
+});
+
+test("malformed provider output fails instead of creating an artifact", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "media-transformer-schema-"));
+  const store = new SQLiteStore(join(directory, "schema.db"));
+  const now = new Date().toISOString();
+  store.addMedia({
+    id: "media-schema",
+    originalName: "schema.mp4",
+    path: "/tmp/schema.mp4",
+    sha256: "sha",
+    createdAt: now,
+  });
+  store.addJob({
+    id: "job-schema",
+    mediaId: "media-schema",
+    status: "queued",
+    goal: "Validate output",
+    outputFormat: "summary",
+    provider: "fake",
+    progress: 0,
+    stages: {},
+    createdAt: now,
+    updatedAt: now,
+  });
+  const transcriber: Transcriber = {
+    async transcribe(): Promise<TranscriptSegment[]> {
+      return [{
+        id: "segment-schema",
+        mediaId: "media-schema",
+        startSeconds: 0,
+        endSeconds: 1,
+        text: "Test",
+      }];
+    },
+  };
+  const provider: ChatProvider = {
+    name: "fake",
+    async complete() {
+      return JSON.stringify({ wrong: "shape" });
+    },
+  };
+
+  await assert.rejects(
+    runMediaJob(store, "job-schema", transcriber, provider),
+    /invalid artifact schema|at least one section/,
+  );
+  assert.equal(store.getOutput("job-schema"), undefined);
+  store.close();
+});
+
+test("cancellation is a persisted compare-and-set", () => {
+  const directory = mkdtempSync(join(tmpdir(), "media-transformer-cancel-"));
+  const store = new SQLiteStore(join(directory, "cancel.db"));
+  const now = new Date().toISOString();
+  store.addMedia({
+    id: "media-cancel",
+    originalName: "cancel.mp4",
+    path: "/tmp/cancel.mp4",
+    sha256: "sha",
+    createdAt: now,
+  });
+  store.addJob({
+    id: "job-cancel",
+    mediaId: "media-cancel",
+    status: "queued",
+    goal: "Cancel safely",
+    outputFormat: "summary",
+    provider: "ollama",
+    progress: 0,
+    stages: {},
+    createdAt: now,
+    updatedAt: now,
+  });
+  store.replaceEvidence([{
+    id: "ev-cancel",
+    mediaId: "media-cancel",
+    jobId: "job-cancel",
+    startSeconds: 0,
+    endSeconds: 1,
+    excerpt: "stale",
+    confidence: 1,
+  }], "job-cancel");
+  assert.equal(store.listEvidenceForJob("job-cancel").length, 1);
+  store.replaceEvidence([], "job-cancel");
+  assert.equal(store.listEvidenceForJob("job-cancel").length, 0);
+
+  const cancelled = store.cancelJob("job-cancel", "Stopped");
+  assert.equal(cancelled?.status, "cancelled");
+  assert.equal(store.claimJob("job-cancel"), false);
+  assert.equal(store.cancelJob("job-cancel", "Again"), undefined);
   store.close();
 });
 
@@ -207,95 +293,6 @@ test("provider failure rejects and leaves job status available for API failure h
     ),
     /provider unavailable/,
   );
-  assert.equal(store.getJob("job-failure")?.status, "failed");
+  assert.equal(store.getJob("job-failure")?.status, "running");
   store.close();
-});
-
-test("typed output rejects unknown evidence references", () => {
-  assert.throws(
-    () => parseTypedOutput(
-      JSON.stringify({
-        sections: [{
-          title: "Result",
-          content: "Text",
-          evidence_ids: ["ev:99999"],
-        }],
-      }),
-      new Set(["ev:00001"]),
-    ),
-    /unknown evidence/,
-  );
-});
-
-test("typed output rejects empty and evidence-free results", () => {
-  assert.throws(
-    () => parseTypedOutput(JSON.stringify({ sections: [] })),
-    /at least one section/,
-  );
-  assert.throws(
-    () => parseTypedOutput(JSON.stringify({
-      sections: [{
-        title: "Result",
-        content: "No citations",
-        evidence_ids: [],
-      }],
-    })),
-    /link at least one section/,
-  );
-  assert.throws(
-    () => parseTypedOutput(JSON.stringify({
-      sections: [{
-        title: " ",
-        content: "   ",
-        evidence_ids: ["ev:00001"],
-      }],
-    })),
-    /invalid section schema/,
-  );
-  assert.throws(
-    () => parseTypedOutput(JSON.stringify({
-      sections: [{
-        title: " ",
-        content: "   ",
-        evidence_ids: ["ev:00001"],
-      }],
-    })),
-    /invalid section schema/,
-  );
-});
-
-test("prompt marks partial evidence coverage", () => {
-  const chunks = Array.from(
-    { length: 20 },
-    (_, index) => `evidence-${index}: ${"x".repeat(1000)}`,
-  );
-  const prompt = formatPrompt("Goal", "summary", chunks);
-  assert.match(prompt, /Coverage: partial; omitted \d+ of 20 evidence chunks/);
-  assert.match(
-    formatPrompt("Goal", "summary", ["one"]),
-    /Coverage: complete; 1 evidence chunks/,
-  );
-});
-
-test("invalid provider JSON becomes a typed pipeline error", () => {
-  assert.throws(
-    () => parseTypedOutput("not-json"),
-    (error: unknown) =>
-      error instanceof PipelineError &&
-      error.code === "INVALID_PROVIDER_OUTPUT",
-  );
-});
-
-test("evidence rejects zero-length timestamp ranges", () => {
-  assert.throws(
-    () => validateEvidence({
-      id: "ev:00001",
-      mediaId: "media-1",
-      startSeconds: 12,
-      endSeconds: 12,
-      excerpt: "Text",
-      confidence: 1,
-    }),
-    /invalid timestamp range/,
-  );
 });

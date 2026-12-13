@@ -25,14 +25,17 @@ export class OllamaProvider implements ChatProvider {
     private readonly timeoutMs = 300_000,
   ) {}
 
-  async complete(prompt: string): Promise<string> {
+  async complete(prompt: string, signal?: AbortSignal): Promise<string> {
+    const requestSignal = signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(this.timeoutMs)])
+      : AbortSignal.timeout(this.timeoutMs);
     let response: Response;
     try {
       response = await fetch(`${this.endpoint}/api/generate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model: this.model, prompt, stream: false }),
-        signal: AbortSignal.timeout(this.timeoutMs),
+        signal: requestSignal,
       });
     } catch {
       throw new ChatProviderError(
@@ -82,7 +85,10 @@ export class OpenAICompatibleProvider implements ChatProvider {
     private readonly timeoutMs = 300_000,
   ) {}
 
-  async complete(prompt: string): Promise<string> {
+  async complete(prompt: string, signal?: AbortSignal): Promise<string> {
+    const requestSignal = signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(this.timeoutMs)])
+      : AbortSignal.timeout(this.timeoutMs);
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (this.apiKey) {
       headers.Authorization = `Bearer ${this.apiKey}`;
@@ -97,7 +103,7 @@ export class OpenAICompatibleProvider implements ChatProvider {
           messages: [{ role: "user", content: prompt }],
           temperature: 0.2,
         }),
-        signal: AbortSignal.timeout(this.timeoutMs),
+        signal: requestSignal,
       });
     } catch {
       throw new ChatProviderError(

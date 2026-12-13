@@ -9,6 +9,21 @@ import type {
 } from "./types.js";
 import { SQLiteStore } from "./storage.js";
 
+export const OUTPUT_FORMATS: OutputFormat[] = [
+  "summary",
+  "presentation",
+  "checklist",
+  "training",
+  "research",
+];
+
+export class JobCancelledError extends Error {
+  constructor(public readonly jobId: string) {
+    super(`Job cancelled: ${jobId}`);
+    this.name = "JobCancelledError";
+  }
+}
+
 export type PipelineErrorCode =
   | "INVALID_PROVIDER_OUTPUT"
   | "INVALID_OUTPUT_SCHEMA";
@@ -65,14 +80,6 @@ export function validateEvidence(
   }
 }
 
-export const OUTPUT_FORMATS: OutputFormat[] = [
-  "summary",
-  "presentation",
-  "checklist",
-  "training",
-  "research",
-];
-
 export function formatPrompt(
   goal: string,
   outputFormat: OutputFormat,
@@ -119,25 +126,13 @@ export function parseTypedOutput(
   try {
     parsed = JSON.parse(response);
   } catch {
-    throw new PipelineError(
-      "INVALID_PROVIDER_OUTPUT",
-      "Provider returned invalid JSON",
-    );
+    throw new PipelineError("INVALID_PROVIDER_OUTPUT", "Provider returned invalid JSON");
   }
   if (typeof parsed !== "object" || parsed === null) {
-    throw new PipelineError(
-      "INVALID_OUTPUT_SCHEMA",
-      "Provider returned invalid output",
-    );
+    throw new PipelineError("INVALID_OUTPUT_SCHEMA", "Provider returned invalid output");
   }
   const sections = (parsed as { sections?: unknown }).sections;
-  if (!Array.isArray(sections)) {
-    throw new PipelineError(
-      "INVALID_OUTPUT_SCHEMA",
-      "Provider output must contain a sections array",
-    );
-  }
-  if (sections.length === 0) {
+  if (!Array.isArray(sections) || sections.length === 0) {
     throw new PipelineError(
       "INVALID_OUTPUT_SCHEMA",
       "Provider output must contain at least one section",
@@ -146,10 +141,7 @@ export function parseTypedOutput(
   let hasEvidenceLinkedContent = false;
   for (const section of sections) {
     if (typeof section !== "object" || section === null) {
-      throw new PipelineError(
-        "INVALID_OUTPUT_SCHEMA",
-        "Provider output contains an invalid section",
-      );
+      throw new PipelineError("INVALID_OUTPUT_SCHEMA", "Provider output contains an invalid section");
     }
     const candidate = section as {
       title?: unknown;
@@ -173,14 +165,9 @@ export function parseTypedOutput(
       validEvidenceIds &&
       !candidate.evidence_ids.every((id) => validEvidenceIds.has(id as string))
     ) {
-      throw new PipelineError(
-        "INVALID_OUTPUT_SCHEMA",
-        "Provider output references unknown evidence",
-      );
+      throw new PipelineError("INVALID_OUTPUT_SCHEMA", "Provider output references unknown evidence");
     }
-    if (candidate.evidence_ids.length > 0) {
-      hasEvidenceLinkedContent = true;
-    }
+    if (candidate.evidence_ids.length > 0) hasEvidenceLinkedContent = true;
   }
   if (!hasEvidenceLinkedContent) {
     throw new PipelineError(
@@ -196,6 +183,7 @@ export async function runMediaJob(
   jobId: string,
   transcriber: Transcriber,
   provider: ChatProvider,
+  options?: { signal?: AbortSignal },
 ): Promise<OutputArtifact> {
   const job = store.getJob(jobId);
   if (!job) throw new Error(`Unknown job: ${jobId}`);
@@ -205,44 +193,46 @@ export async function runMediaJob(
     throw new Error(`Unsupported output format: ${job.outputFormat}`);
   }
 
-  store.updateJob(jobId, {
-    status: "running",
-    progress: 0.05,
-  });
+  const throwIfCancelled = (): void => {
+    if (options?.signal?.aborted || store.getJob(jobId)?.status === "cancelled") {
+      throw new JobCancelledError(jobId);
+    }
+  };
+
+  if (!store.claimJob(jobId)) {
+    throwIfCancelled();
+    throw new Error(`Job is not queued: ${jobId}`);
+  }
 
   let stages: Job["stages"] = {
     ingest: { status: "completed" },
     transcribe: { status: "running" },
   };
   store.updateJob(jobId, { progress: 0.1, stages });
-  let segments: Awaited<ReturnType<Transcriber["transcribe"]>>;
-  try {
-    segments = await transcriber.transcribe(media.path, media.id, {
-      chunkSeconds: 300,
-      overlapSeconds: 2,
-      chunkStore: store,
-    });
-  } catch (error) {
-    store.updateJob(jobId, {
-      status: "failed",
-      progress: 0.1,
-      stages: {
-        ...stages,
-        transcribe: { status: "failed", retryable: true },
-      },
-      error: error instanceof Error ? error.message : "Transcription failed",
-    });
-    throw error;
-  }
-  store.replaceSegments(segments, media.id);
+  const segments = await transcriber.transcribe(media.path, media.id, {
+    chunkSeconds: 300,
+    overlapSeconds: 2,
+    chunkStore: store,
+    signal: options?.signal,
+  });
+  throwIfCancelled();
+  store.replaceSegments(
+    segments.map((segment, index) => ({
+      ...segment,
+      id: `${jobId}:segment-${index + 1}`,
+      jobId,
+    })),
+    jobId,
+  );
   stages = {
     ...stages,
     transcribe: { status: "completed", segments: segments.length },
   };
 
   const evidence: Evidence[] = segments.map((segment, index) => ({
-    id: `ev:${String(index + 1).padStart(5, "0")}`,
+    id: `ev:${jobId}:${String(index + 1).padStart(5, "0")}`,
     mediaId: media.id,
+    jobId,
     startSeconds: segment.startSeconds,
     endSeconds: segment.endSeconds,
     excerpt: segment.text,
@@ -251,10 +241,11 @@ export async function runMediaJob(
   for (const item of evidence) {
     validateEvidence(item, media.durationSeconds);
   }
-  store.replaceEvidence(evidence, media.id);
+  store.replaceEvidence(evidence, jobId);
 
-  const chunks = evidence.map((item) =>
-    `[${item.id}] ${item.startSeconds.toFixed(1)}-${item.endSeconds.toFixed(1)}s: ${item.excerpt}`,
+  const chunks = segments.map((segment, index) =>
+    `[ev:${jobId}:${String(index + 1).padStart(5, "0")}] ${segment.startSeconds.toFixed(1)}-` +
+    `${segment.endSeconds.toFixed(1)}s: ${segment.text}`,
   );
 
   stages = {
@@ -262,44 +253,16 @@ export async function runMediaJob(
     analyze: { status: "running" },
   };
   store.updateJob(jobId, { progress: 0.55, stages });
-  let response: string;
-  try {
-    response = await provider.complete(
-      formatPrompt(job.goal, job.outputFormat, chunks),
-    );
-  } catch (error) {
-    store.updateJob(jobId, {
-      status: "failed",
-      progress: 0.55,
-      stages: {
-        ...stages,
-        analyze: { status: "failed", retryable: true },
-      },
-      error: error instanceof Error ? error.message : "Provider request failed",
-    });
-    throw error;
-  }
+  const response = await provider.complete(
+    formatPrompt(job.goal, job.outputFormat, chunks),
+    options?.signal,
+  );
+  throwIfCancelled();
 
-  let contentJson: Record<string, unknown>;
-  try {
-    contentJson = parseTypedOutput(
-      response,
-      new Set(evidence.map((item) => item.id)),
-    );
-  } catch (error) {
-    const stagesFailed = {
-      ...stages,
-      analyze: { status: "failed", retryable: true },
-      generate: { status: "failed", retryable: true },
-    };
-    store.updateJob(jobId, {
-      status: "failed",
-      progress: 0.55,
-      stages: stagesFailed,
-      error: error instanceof Error ? error.message : "Provider returned invalid output",
-    });
-    throw error;
-  }
+  const contentJson = parseTypedOutput(
+    response,
+    new Set(evidence.map((item) => item.id)),
+  );
 
   stages = {
     ...stages,
@@ -315,11 +278,11 @@ export async function runMediaJob(
     contentJson,
     createdAt: new Date().toISOString(),
   };
-  store.addOutput(output);
-  store.updateJob(jobId, {
-    status: "completed",
-    progress: 1,
-    stages: { ...stages, render: { status: "completed" } },
-  });
-  return output;
+  const finalStages = { ...stages, render: { status: "completed" } };
+  const completed = store.completeJob(jobId, output, finalStages);
+  if (!completed) {
+    throwIfCancelled();
+    throw new Error(`Job could not be completed: ${jobId}`);
+  }
+  return completed;
 }

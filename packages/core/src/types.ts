@@ -14,6 +14,7 @@ export interface Media {
 export interface TranscriptSegment {
   id: string;
   mediaId: string;
+  jobId?: string;
   startSeconds: number;
   endSeconds: number;
   text: string;
@@ -23,6 +24,7 @@ export interface TranscriptSegment {
 export interface Evidence {
   id: string;
   mediaId: string;
+  jobId?: string;
   startSeconds: number;
   endSeconds: number;
   excerpt: string;
@@ -61,7 +63,7 @@ export interface Transcriber {
 
 export interface ChatProvider {
   name: string;
-  complete(prompt: string): Promise<string>;
+  complete(prompt: string, signal?: AbortSignal): Promise<string>;
 }
 
 export type TranscriptionChunkStatus =
@@ -97,4 +99,5 @@ export interface TranscriptionOptions {
   chunkSeconds?: number;
   overlapSeconds?: number;
   chunkStore?: TranscriptionChunkStore;
+  signal?: AbortSignal;
 }
