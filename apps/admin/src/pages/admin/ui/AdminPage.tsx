@@ -39,6 +39,8 @@ export function AdminPage() {
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [workspaceName, setWorkspaceName] = useState("");
   const [sourceName, setSourceName] = useState("");
+  const [workspaceManagerOpen, setWorkspaceManagerOpen] = useState(false);
+  const [sourceManagerOpen, setSourceManagerOpen] = useState(false);
 
   async function refreshJobs() {
     try {
@@ -129,19 +131,60 @@ export function AdminPage() {
     }
   }
 
-  async function createSource() {
-    if (!selectedWorkspaceId || !sourceName.trim()) return;
+  async function renameWorkspace() {
+    if (!selectedWorkspaceId || !workspaceName.trim()) return;
     try {
-      const source = await mediaApi.createSource(selectedWorkspaceId, {
-        name: sourceName.trim(),
-        sourceType: selectedMediaId ? "media" : "text",
-        mediaId: selectedMediaId ?? undefined,
+      const updated = await mediaApi.updateWorkspace(selectedWorkspaceId, {
+        name: workspaceName.trim(),
       });
-      setSources((current) => [source, ...current]);
-      setSelectedSourceId(source.id);
+      setWorkspaces((current) =>
+        current.map((workspace) => (workspace.id === updated.id ? updated : workspace)),
+      );
+      setWorkspaceName("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not rename workspace");
+    }
+  }
+
+  async function removeWorkspace() {
+    if (!selectedWorkspaceId) return;
+    try {
+      await mediaApi.deleteWorkspace(selectedWorkspaceId);
+      const remaining = workspaces.filter((workspace) => workspace.id !== selectedWorkspaceId);
+      setWorkspaces(remaining);
+      setSelectedWorkspaceId(remaining[0]?.id ?? null);
+      setWorkspaceManagerOpen(false);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not remove workspace");
+    }
+  }
+
+  async function renameSource() {
+    if (!selectedWorkspaceId || !selectedSourceId || !sourceName.trim()) return;
+    try {
+      const updated = await mediaApi.updateSource(selectedWorkspaceId, selectedSourceId, {
+        name: sourceName.trim(),
+      });
+      setSources((current) =>
+        current.map((source) => (source.id === updated.id ? updated : source)),
+      );
       setSourceName("");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not create source");
+      setError(cause instanceof Error ? cause.message : "Could not rename source");
+    }
+  }
+
+  async function removeSource() {
+    if (!selectedWorkspaceId || !selectedSourceId) return;
+    try {
+      await mediaApi.deleteSource(selectedWorkspaceId, selectedSourceId);
+      const remaining = sources.filter((source) => source.id !== selectedSourceId);
+      setSources(remaining);
+      setSelectedSourceId(remaining[0]?.id ?? null);
+      setMedia((current) => current);
+      setSourceManagerOpen(false);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not remove source");
     }
   }
 
@@ -283,6 +326,12 @@ export function AdminPage() {
             1. Choose a source · 2. Set the goal · 3. Monitor the job · 4. Seek transcript evidence
           </p>
         </section>
+        <nav className="workflow-steps" aria-label="Workflow steps">
+          <span className={selectedWorkspaceId ? "is-current" : ""}>1. Workspace</span>
+          <span className={selectedMediaId ? "is-current" : ""}>2. Source</span>
+          <span className={selectedMediaId ? "is-current" : ""}>3. Setup</span>
+          <span className={selectedJobId ? "is-current" : ""}>4. Evidence & output</span>
+        </nav>
         <nav className="workspace-nav" aria-label="Workspace navigation">
           <div className="workspace-switcher">
             <span>Workspace</span>
@@ -294,24 +343,22 @@ export function AdminPage() {
                 setRetryExternalAcknowledged(false);
               }}
             >
+              {!workspaces.length ? <option value="">No workspace</option> : null}
               {workspaces.map((workspace) => (
                 <option key={workspace.id} value={workspace.id}>
                   {workspace.name}
                 </option>
               ))}
             </select>
-            <input
-              aria-label="New workspace name"
-              placeholder="New workspace"
-              value={workspaceName}
-              onChange={(event) => setWorkspaceName(event.target.value)}
-            />
             <button
               type="button"
               className="secondary-button"
-              onClick={() => void createWorkspace()}
+              onClick={() => {
+                setWorkspaceName("");
+                setWorkspaceManagerOpen((open) => !open);
+              }}
             >
-              Create
+              Manage
             </button>
           </div>
 
@@ -329,22 +376,130 @@ export function AdminPage() {
                 {source.name}
               </button>
             ))}
-            <input
-              aria-label="New source name"
-              placeholder="New source"
-              value={sourceName}
-              onChange={(event) => setSourceName(event.target.value)}
-            />
             <button
               type="button"
               className="secondary-button"
-              disabled={!selectedWorkspaceId}
-              onClick={() => void createSource()}
+              disabled={!selectedSourceId}
+              onClick={() => {
+                const source = sources.find((item) => item.id === selectedSourceId);
+                setSourceName(source?.name ?? "");
+                setSourceManagerOpen((open) => !open);
+              }}
             >
-              Add
+              Manage
+            </button>
+            <button
+              type="button"
+              className="primary-button compact-button"
+              disabled={!selectedWorkspaceId}
+              onClick={() =>
+                document.getElementById("source-import")?.scrollIntoView({ behavior: "smooth" })
+              }
+            >
+              Import
             </button>
           </div>
         </nav>
+
+        {workspaceManagerOpen ? (
+          <section className="context-panel" aria-labelledby="workspace-manager-title">
+            <div className="context-panel__heading">
+              <div>
+                <span>Workspace</span>
+                <h2 id="workspace-manager-title">Manage workspace</h2>
+              </div>
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => setWorkspaceManagerOpen(false)}
+              >
+                Close
+              </button>
+            </div>
+            <div className="context-panel__grid">
+              <label className="field">
+                <span>Rename workspace</span>
+                <input
+                  value={workspaceName}
+                  onChange={(event) => setWorkspaceName(event.target.value)}
+                  placeholder="Workspace name"
+                />
+              </label>
+              <div className="context-panel__actions">
+                <button
+                  type="button"
+                  className="primary-button"
+                  onClick={() => void renameWorkspace()}
+                  disabled={!workspaceName.trim()}
+                >
+                  Rename
+                </button>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => void createWorkspace()}
+                  disabled={!workspaceName.trim()}
+                >
+                  Create as new
+                </button>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="danger-button"
+              onClick={() => void removeWorkspace()}
+              disabled={!selectedWorkspaceId}
+            >
+              Remove selected workspace
+            </button>
+          </section>
+        ) : null}
+
+        {sourceManagerOpen ? (
+          <section className="context-panel" aria-labelledby="source-manager-title">
+            <div className="context-panel__heading">
+              <div>
+                <span>Source</span>
+                <h2 id="source-manager-title">Manage source</h2>
+              </div>
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => setSourceManagerOpen(false)}
+              >
+                Close
+              </button>
+            </div>
+            <div className="context-panel__grid">
+              <label className="field">
+                <span>Rename source</span>
+                <input
+                  value={sourceName}
+                  onChange={(event) => setSourceName(event.target.value)}
+                  placeholder="Source name"
+                />
+              </label>
+              <div className="context-panel__actions">
+                <button
+                  type="button"
+                  className="primary-button"
+                  onClick={() => void renameSource()}
+                  disabled={!sourceName.trim()}
+                >
+                  Rename
+                </button>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="danger-button"
+              onClick={() => void removeSource()}
+              disabled={!selectedSourceId}
+            >
+              Remove selected source
+            </button>
+          </section>
+        ) : null}
 
         <section className="search-panel">
           <div className="search-row">
@@ -390,12 +545,14 @@ export function AdminPage() {
         </section>
 
         <div className="setup-grid">
-          <UploadPanel
-            media={media}
-            selectedId={selectedMediaId}
-            workspaceId={selectedWorkspaceId}
-            onMedia={handleUploaded}
-          />
+          <div id="source-import">
+            <UploadPanel
+              media={media}
+              selectedId={selectedMediaId}
+              workspaceId={selectedWorkspaceId}
+              onMedia={handleUploaded}
+            />
+          </div>
           <JobConfig
             goal={goal}
             format={format}
@@ -428,6 +585,7 @@ export function AdminPage() {
           loading={loading}
           error={error}
           onSelect={selectJob}
+          onRetry={() => void refreshJobs()}
         />
 
         {detail ? (

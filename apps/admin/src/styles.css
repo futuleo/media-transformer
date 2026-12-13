@@ -187,6 +187,27 @@ select:focus-visible {
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
+.workflow-steps {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.workflow-steps span {
+  border: 1px solid #dde3dc;
+  border-radius: 999px;
+  background: white;
+  color: #78847d;
+  padding: 8px 10px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+}
+.workflow-steps span.is-current {
+  border-color: #93aa9a;
+  background: #edf4ef;
+  color: #315d42;
+}
 .workspace-nav {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -224,6 +245,59 @@ select:focus-visible {
 }
 .source-nav {
   overflow-x: auto;
+}
+.compact-button {
+  width: auto;
+  min-width: 84px;
+  padding: 8px 12px;
+}
+.context-panel {
+  margin: -6px 0 18px;
+  border: 1px solid #ccd7ce;
+  border-radius: 12px;
+  background: #fafbf8;
+  padding: 16px;
+}
+.context-panel__heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.context-panel__heading span {
+  color: #657269;
+  font-size: 12px;
+}
+.context-panel__heading h2 {
+  margin: 3px 0 0;
+  font-size: 17px;
+}
+.context-panel__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+}
+.context-panel__actions {
+  display: flex;
+  gap: 8px;
+  padding-bottom: 14px;
+}
+.context-panel__actions .primary-button {
+  width: auto;
+  min-width: 100px;
+}
+.danger-button {
+  border: 1px solid #d6aaa4;
+  border-radius: 7px;
+  background: #fff8f6;
+  color: #963a30;
+  padding: 9px 12px;
+}
+.danger-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 .source-nav button {
   border: 1px solid transparent;
@@ -375,6 +449,24 @@ select:focus-visible {
 .url-import {
   display: grid;
   gap: 10px;
+}
+.text-import {
+  display: grid;
+  gap: 8px;
+  color: #526158;
+  font-size: 13px;
+  font-weight: 700;
+}
+.text-import input,
+.text-import textarea {
+  width: 100%;
+  border: 1px solid #ccd5cd;
+  border-radius: 8px;
+  background: white;
+  color: #17231d;
+  padding: 10px 12px;
+  resize: vertical;
+  font-weight: 400;
 }
 .url-import > label:not(.rights-confirmation) {
   color: #526158;
@@ -609,6 +701,17 @@ select:focus-visible {
   color: #7a847d;
   text-align: center;
 }
+.error-state {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid #e8bdb6;
+  border-radius: 9px;
+  background: #fff5f3;
+  color: #963a30;
+  padding: 12px;
+}
 
 .detail-panel {
   margin-top: 18px;
@@ -786,6 +889,15 @@ select:focus-visible {
   }
   .workspace-nav {
     grid-template-columns: 1fr;
+  }
+  .workflow-steps {
+    grid-template-columns: 1fr 1fr;
+  }
+  .context-panel__grid {
+    grid-template-columns: 1fr;
+  }
+  .context-panel__actions {
+    padding-bottom: 0;
   }
   .workspace-switcher,
   .source-nav {

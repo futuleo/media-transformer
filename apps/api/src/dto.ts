@@ -64,6 +64,24 @@ export class CreateWorkspaceDto {
   description?: string;
 }
 
+export class UpdateWorkspaceDto {
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  name?: string;
+
+  @IsOptional()
+  @IsString()
+  description?: string;
+}
+
+export class UpdateSourceDto {
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  name?: string;
+}
+
 export class CreateSourceDto {
   @IsString()
   @IsNotEmpty()

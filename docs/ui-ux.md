@@ -8,7 +8,7 @@ know which workspace, source, provider, and job are active.
 ```mermaid
 flowchart TD
   Workspace[Select or create workspace] --> Source
-  Source[Choose file or YouTube source] --> Rights
+  Source[Choose file, YouTube, text, or PDF source] --> Rights
   Rights[Confirm rights for YouTube] --> Setup
   Source -->|Local file| Setup
   Setup[Set goal, format, and provider] --> Job
@@ -38,8 +38,11 @@ flowchart TB
 ## Workspace and sources
 
 - A workspace owns media, sources, jobs, transcript, search, and output.
-- Source choice is explicit: **File** for local audio/video or **YouTube URL**
-  for caption-based import.
+- Source choice is explicit: **File** for local audio/video, **YouTube URL**
+  for caption-based import, **Text** for pasted text, and **PDF** for
+  locally extracted documents.
+- Workspace and source create/rename/remove actions live in contextual
+  management panels, not in the top navigation strip.
 - YouTube imports require the rights checkbox before Import becomes available.
 - Source cards show processing, ready, failed, and no-caption states.
 - Workspace switching clears stale workspace-only selections and reloads its

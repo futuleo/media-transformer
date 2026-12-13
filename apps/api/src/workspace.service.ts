@@ -1,7 +1,12 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import type { SearchResult, Source, Workspace } from "@media-transformer/core";
-import type { CreateSourceDto, CreateWorkspaceDto } from "./dto.js";
+import type {
+  CreateSourceDto,
+  CreateWorkspaceDto,
+  UpdateSourceDto,
+  UpdateWorkspaceDto,
+} from "./dto.js";
 import { StorageService } from "./storage.service.js";
 
 @Injectable()
@@ -18,6 +23,18 @@ export class WorkspaceService {
       createdAt: now,
       updatedAt: now,
     });
+  }
+
+  update(id: string, dto: UpdateWorkspaceDto): Workspace {
+    const updated = this.storage.store.updateWorkspace(id, dto);
+    if (!updated) throw new NotFoundException("Workspace not found");
+    return updated;
+  }
+
+  delete(id: string): void {
+    if (!this.storage.store.deleteWorkspace(id)) {
+      throw new NotFoundException("Workspace not found");
+    }
   }
 
   list(): Workspace[] {
@@ -59,6 +76,26 @@ export class WorkspaceService {
       createdAt: now,
       updatedAt: now,
     });
+  }
+
+  updateSource(workspaceId: string, sourceId: string, dto: UpdateSourceDto): Source {
+    this.get(workspaceId);
+    const source = this.storage.store.getSource(sourceId);
+    if (!source || source.workspaceId !== workspaceId) {
+      throw new NotFoundException("Source not found");
+    }
+    return this.storage.store.updateSource(sourceId, dto) ?? source;
+  }
+
+  deleteSource(workspaceId: string, sourceId: string): void {
+    this.get(workspaceId);
+    const source = this.storage.store.getSource(sourceId);
+    if (!source || source.workspaceId !== workspaceId) {
+      throw new NotFoundException("Source not found");
+    }
+    if (!this.storage.store.deleteSource(sourceId)) {
+      throw new NotFoundException("Source not found");
+    }
   }
 
   listSources(id: string): Source[] {

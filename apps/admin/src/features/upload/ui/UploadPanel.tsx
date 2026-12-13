@@ -17,9 +17,11 @@ export function UploadPanel({
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [choice, setChoice] = useState<"file" | "url">("file");
+  const [choice, setChoice] = useState<"file" | "url" | "text" | "pdf">("file");
   const [url, setUrl] = useState("");
   const [rightsConfirmed, setRightsConfirmed] = useState(false);
+  const [text, setText] = useState("");
+  const [textName, setTextName] = useState("");
 
   async function upload(file: File) {
     setUploading(true);
@@ -49,6 +51,17 @@ export function UploadPanel({
     } finally {
       setUploading(false);
     }
+  }
+
+  async function importText() {
+    if (!text.trim()) return;
+    const name = textName.trim() || "Pasted text";
+    const file = new File([text], `${name}.txt`, { type: "text/plain" });
+    await upload(file);
+  }
+
+  async function importPdf(file: File) {
+    await upload(file);
   }
 
   return (
@@ -85,6 +98,32 @@ export function UploadPanel({
             <small>Import accessible captions</small>
           </span>
         </label>
+        <label className={choice === "text" ? "is-active" : ""}>
+          <input
+            type="radio"
+            name="source-type"
+            value="text"
+            checked={choice === "text"}
+            onChange={() => setChoice("text")}
+          />
+          <span>
+            <strong>Paste text</strong>
+            <small>Import a written document locally</small>
+          </span>
+        </label>
+        <label className={choice === "pdf" ? "is-active" : ""}>
+          <input
+            type="radio"
+            name="source-type"
+            value="pdf"
+            checked={choice === "pdf"}
+            onChange={() => setChoice("pdf")}
+          />
+          <span>
+            <strong>PDF document</strong>
+            <small>Extract text with a timestamp-free source</small>
+          </span>
+        </label>
       </fieldset>
       {choice === "url" ? (
         <div className="url-import">
@@ -115,6 +154,70 @@ export function UploadPanel({
             {uploading ? "Importing…" : "Import captions"}
           </button>
         </div>
+      ) : choice === "text" ? (
+        <div className="text-import">
+          <label htmlFor="text-source-name">Document name</label>
+          <input
+            id="text-source-name"
+            value={textName}
+            onChange={(event) => setTextName(event.target.value)}
+            placeholder="Optional name"
+            disabled={uploading}
+          />
+          <label htmlFor="text-source">Text</label>
+          <textarea
+            id="text-source"
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            placeholder="Paste text or notes"
+            rows={8}
+            disabled={uploading}
+          />
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={uploading || !text.trim()}
+            onClick={() => void importText()}
+          >
+            {uploading ? "Importing…" : "Import text"}
+          </button>
+        </div>
+      ) : choice === "pdf" ? (
+        <>
+          <button
+            className="dropzone"
+            type="button"
+            onClick={() => inputRef.current?.click()}
+            disabled={uploading}
+            onDragOver={(event) => event.preventDefault()}
+            onDrop={(event) => {
+              event.preventDefault();
+              const file = event.dataTransfer.files?.[0];
+              if (file?.type === "application/pdf" || file?.name.toLowerCase().endsWith(".pdf")) {
+                void importPdf(file);
+              } else {
+                setError("Choose a PDF document");
+              }
+            }}
+          >
+            <span className="dropzone__icon" aria-hidden="true">
+              ＋
+            </span>
+            <strong>{uploading ? "Importing…" : "Choose or drop a PDF"}</strong>
+            <small>PDF · text extraction happens locally</small>
+          </button>
+          <input
+            ref={inputRef}
+            hidden
+            type="file"
+            accept="application/pdf,.pdf"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) void importPdf(file);
+              event.target.value = "";
+            }}
+          />
+        </>
       ) : (
         <>
           <button

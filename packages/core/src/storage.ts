@@ -901,6 +901,31 @@ export class SQLiteStore {
       : undefined;
   }
 
+  updateWorkspace(
+    id: string,
+    changes: { name?: string; description?: string },
+  ): Workspace | undefined {
+    const current = this.getWorkspace(id);
+    if (!current) return undefined;
+    const name = changes.name?.trim() || current.name;
+    const description =
+      changes.description === undefined
+        ? current.description
+        : changes.description.trim() || undefined;
+    const updatedAt = new Date().toISOString();
+    this.db
+      .prepare(
+        "UPDATE workspaces SET name = @name, description = @description, updated_at = @updatedAt WHERE id = @id",
+      )
+      .run({ id, name, description: description ?? null, updatedAt });
+    return this.getWorkspace(id);
+  }
+
+  deleteWorkspace(id: string): boolean {
+    const result = this.db.prepare("DELETE FROM workspaces WHERE id = ?").run(id);
+    return result.changes > 0;
+  }
+
   listWorkspaces(): Workspace[] {
     const rows = this.db
       .prepare("SELECT * FROM workspaces ORDER BY created_at DESC")
@@ -965,6 +990,25 @@ export class SQLiteStore {
     });
     create();
     return this.getSource(source.id) ?? source;
+  }
+
+  updateSource(id: string, changes: { name?: string }): Source | undefined {
+    const current = this.getSource(id);
+    if (!current) return undefined;
+    const name = changes.name?.trim() || current.name;
+    const updatedAt = new Date().toISOString();
+    this.db
+      .prepare("UPDATE sources SET name = @name, updated_at = @updatedAt WHERE id = @id")
+      .run({ id, name, updatedAt });
+    return this.getSource(id);
+  }
+
+  deleteSource(id: string): boolean {
+    const result = this.db.transaction(() => {
+      this.db.prepare("UPDATE media SET source_id = NULL WHERE source_id = ?").run(id);
+      return this.db.prepare("DELETE FROM sources WHERE id = ?").run(id);
+    })();
+    return result.changes > 0;
   }
 
   addSource(source: Source & { kind?: "media" | "document"; tags?: string[] }): Source {

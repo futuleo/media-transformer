@@ -103,3 +103,27 @@ test("Source selection and external providers remain acknowledgement-aware", () 
   assert.match(page, /setSelectedJobId\(retried\.id\)/);
   assert.match(api, /listProviders/);
 });
+
+test("Admin UI offers stable source types and contextual workspace/source management", () => {
+  const panel = readFileSync(join(process.cwd(), "src/features/upload/ui/UploadPanel.tsx"), "utf8");
+  const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
+  assert.match(panel, /Paste text/);
+  assert.match(panel, /PDF document/);
+  assert.match(panel, /YouTube URL/);
+  assert.match(panel, /Local file/);
+  assert.match(page, /Manage workspace/);
+  assert.match(page, /Manage source/);
+  assert.doesNotMatch(page, /placeholder="New workspace"/);
+  assert.doesNotMatch(page, /placeholder="New source"/);
+});
+
+test("Workspace and source rename/remove preserve workspace-scoped API routes", () => {
+  const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
+  const api = readFileSync(join(process.cwd(), "src/shared/api/mediaApi.ts"), "utf8");
+  assert.match(page, /mediaApi\.updateWorkspace/);
+  assert.match(page, /mediaApi\.deleteWorkspace/);
+  assert.match(page, /mediaApi\.updateSource/);
+  assert.match(page, /mediaApi\.deleteSource/);
+  assert.match(api, /method: "PATCH"/);
+  assert.match(api, /method: "DELETE"/);
+});

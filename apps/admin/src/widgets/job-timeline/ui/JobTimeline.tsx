@@ -7,12 +7,14 @@ export function JobTimeline({
   loading,
   error,
   onSelect,
+  onRetry,
 }: {
   jobs: Job[];
   activeId: string | null;
   loading: boolean;
   error: string | null;
   onSelect: (job: Job) => void;
+  onRetry: () => void;
 }) {
   return (
     <section className="jobs-section">
@@ -26,9 +28,12 @@ export function JobTimeline({
         </p>
       ) : null}
       {error ? (
-        <p className="inline-error" role="alert">
-          {error}
-        </p>
+        <div className="error-state" role="alert">
+          <span>{error}</span>
+          <button type="button" className="secondary-button" onClick={onRetry}>
+            Retry loading
+          </button>
+        </div>
       ) : null}
       {!loading && !error && jobs.length === 0 ? (
         <p className="empty-state">No jobs yet. Configure a goal to begin.</p>
