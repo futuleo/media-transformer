@@ -58,7 +58,8 @@ export class OllamaProvider implements ChatProvider {
     if (
       typeof data !== "object" ||
       data === null ||
-      typeof (data as { response?: unknown }).response !== "string"
+      typeof (data as { response?: unknown }).response !== "string" ||
+      (data as { response: string }).response.trim().length === 0
     ) {
       throw new ChatProviderError(
         "invalid_provider_response",
@@ -132,7 +133,10 @@ export class OpenAICompatibleProvider implements ChatProvider {
     const choice = (data as {
       choices: Array<{ message?: { content?: unknown } }>;
     }).choices[0];
-    if (typeof choice?.message?.content !== "string") {
+    if (
+      typeof choice?.message?.content !== "string" ||
+      choice.message.content.trim().length === 0
+    ) {
       throw new ChatProviderError(
         "invalid_provider_response",
         "OpenAI-compatible provider returned no string message content",

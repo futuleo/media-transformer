@@ -55,6 +55,37 @@ function normalizeText(value: string): string {
   return value.trim().replace(/\s+/g, " ");
 }
 
+function isValidCachedSegment(
+  segment: unknown,
+  mediaId: string,
+  chunkStartSeconds: number,
+  chunkEndSeconds: number,
+  mediaDurationSeconds: number,
+): segment is TranscriptSegment {
+  if (typeof segment !== "object" || segment === null) return false;
+  const candidate = segment as Partial<TranscriptSegment>;
+  if (
+    typeof candidate.mediaId !== "string" ||
+    typeof candidate.text !== "string" ||
+    typeof candidate.startSeconds !== "number" ||
+    typeof candidate.endSeconds !== "number" ||
+    candidate.text.trim().length === 0
+  ) {
+    return false;
+  }
+  if (candidate.mediaId !== mediaId) return false;
+  const midpoint =
+    candidate.startSeconds +
+    (candidate.endSeconds - candidate.startSeconds) / 2;
+  return Number.isFinite(candidate.startSeconds) &&
+    Number.isFinite(candidate.endSeconds) &&
+    candidate.startSeconds >= 0 &&
+    candidate.endSeconds >= candidate.startSeconds &&
+    candidate.endSeconds <= mediaDurationSeconds &&
+    midpoint >= chunkStartSeconds &&
+    midpoint < chunkEndSeconds;
+}
+
 export class WhisperCppTranscriber implements Transcriber {
   constructor(
     private readonly binary = process.env.WHISPER_CPP_BINARY ?? "whisper-cli",
@@ -101,7 +132,10 @@ export class WhisperCppTranscriber implements Transcriber {
           existing?.status === "completed" &&
           existing.inputHash === inputHash &&
           existing.outputHash &&
-          existing.outputHash === sha256(JSON.stringify(existing.segments))
+          existing.outputHash === sha256(JSON.stringify(existing.segments)) &&
+          existing.segments.every((segment) =>
+            isValidCachedSegment(segment, mediaId, start, end, duration),
+          )
         ) {
           allSegments.push(...existing.segments);
           continue;

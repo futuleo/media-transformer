@@ -32,7 +32,7 @@ export function validateTimestampRange(
     !Number.isFinite(startSeconds) ||
     !Number.isFinite(endSeconds) ||
     startSeconds < 0 ||
-    endSeconds < startSeconds ||
+    endSeconds <= startSeconds ||
     (mediaDurationSeconds !== undefined &&
       endSeconds > mediaDurationSeconds)
   ) {

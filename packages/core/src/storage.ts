@@ -371,6 +371,13 @@ export class SQLiteStore {
   }
 
   private mapTranscriptionChunk(row: any): TranscriptionChunk {
+    let segments: TranscriptSegment[] = [];
+    try {
+      const parsed = JSON.parse(row.segments_json) as unknown;
+      if (Array.isArray(parsed)) segments = parsed as TranscriptSegment[];
+    } catch {
+      segments = [];
+    }
     return {
       id: row.id,
       mediaId: row.media_id,
@@ -383,7 +390,7 @@ export class SQLiteStore {
       provider: row.provider,
       modelVersion: row.model_version,
       progress: row.progress,
-      segments: JSON.parse(row.segments_json) as TranscriptSegment[],
+      segments,
       error: row.error ?? undefined,
       retryable: row.retryable === 1,
     };
