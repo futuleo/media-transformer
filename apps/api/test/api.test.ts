@@ -152,11 +152,14 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
     assert.equal(created.status, 201);
     const job = await created.json() as { id: string };
 
-    const cancelled = await fetch(`${baseUrl}/jobs/${job.id}/cancel`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ reason: "User stopped the job" }),
-    });
+    const cancelled = await fetch(
+      `${baseUrl}/jobs/${job.id}/cancel?workspaceId=${encodeURIComponent(workspace.id)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: "User stopped the job" }),
+      },
+    );
     assert.equal(cancelled.status, 200);
     const cancelledBody = await cancelled.json() as { status: string };
     assert.equal(cancelledBody.status, "cancelled");
@@ -172,7 +175,11 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       body: "{}",
       },
     );
-    assert.equal(retried.status, 400);
+    assert.equal(retried.status, 201);
+    const retriedJob = await retried.json() as { id: string; status: string };
+    assert.ok(retriedJob.id);
+    assert.notEqual(retriedJob.id, job.id);
+    assert.equal(retriedJob.status, "queued");
 
     const missing = await fetch(`${baseUrl}/jobs/not-found?workspaceId=${encodeURIComponent(workspace.id)}`);
     assert.equal(missing.status, 404);
