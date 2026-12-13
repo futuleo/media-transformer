@@ -34,6 +34,8 @@ async function startApp(): Promise<{ app: INestApplication; baseUrl: string; dat
 }
 
 test("API exposes health, providers, upload, jobs, cancellation, and structured errors", async () => {
+  const originalOpenAiCompatibleUrl = process.env.OPENAI_COMPATIBLE_URL;
+  process.env.OPENAI_COMPATIBLE_URL = "https://api.example/v1";
   const { app, baseUrl, dataDir } = await startApp();
   try {
     app.get(InMemoryJobQueue).setHandler(async () => {});
@@ -393,6 +395,8 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
     throw error;
   } finally {
     await app.close();
+    if (originalOpenAiCompatibleUrl === undefined) delete process.env.OPENAI_COMPATIBLE_URL;
+    else process.env.OPENAI_COMPATIBLE_URL = originalOpenAiCompatibleUrl;
     if (originalDataDir === undefined) delete process.env.MEDIA_TRANSFORMER_DATA_DIR;
     else process.env.MEDIA_TRANSFORMER_DATA_DIR = originalDataDir;
     await rm(dataDir, { recursive: true, force: true });

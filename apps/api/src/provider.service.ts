@@ -17,8 +17,8 @@ export class ProviderService {
     },
     {
       name: "openai-compatible",
-      local: false,
-      external: true,
+      local: this.isLocalEndpoint(process.env.OPENAI_COMPATIBLE_URL ?? "http://127.0.0.1:1234/v1"),
+      external: !this.isLocalEndpoint(process.env.OPENAI_COMPATIBLE_URL ?? "http://127.0.0.1:1234/v1"),
       endpointHost: this.endpointHost(process.env.OPENAI_COMPATIBLE_URL ?? "http://127.0.0.1:1234/v1"),
     },
   ];
