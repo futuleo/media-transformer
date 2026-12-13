@@ -204,6 +204,7 @@ export function AdminPage() {
         );
         retriedJobId = retried.id;
         setSelectedJobId(retried.id);
+        setRetryExternalAcknowledged(false);
       } else {
         await mediaApi.cancelJob(selectedJobId, selectedWorkspaceId ?? undefined);
       }
