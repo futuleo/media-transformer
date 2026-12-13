@@ -45,11 +45,31 @@ function splitTextChunks(text: string, maxChars = 4000): Array<{ text: string; s
       const whitespace = text.lastIndexOf(" ", end);
       if (whitespace > start + maxChars * 0.5) end = whitespace + 1;
     }
-    chunks.push({ text: text.slice(start, end).trim(), start: text.indexOf(text.slice(start, end).trim(), start) });
+    const raw = text.slice(start, end);
+    const leading = raw.length - raw.trimStart().length;
+    const chunkText = raw.trim();
+    if (chunkText) {
+      chunks.push({ text: chunkText, start: start + leading });
+    }
     if (end >= text.length) break;
     start = end;
   }
-  return chunks.filter((chunk) => chunk.text.length > 0);
+  return chunks;
+}
+
+export function createSourceExtractor(sourcePath: string): SourceExtractor {
+  const extension = extname(sourcePath).toLowerCase();
+  if ([".txt", ".md", ".csv", ".json"].includes(extension)) {
+    return new TextFileSourceExtractor();
+  }
+  if (extension === ".pdf") return new PdfSourceExtractor();
+  throw new LocalSourceError(
+    "UNSUPPORTED_SOURCE_TYPE",
+    `Unsupported source extension: ${extension || "(none)"}`,
+    415,
+    false,
+    { extension },
+  );
 }
 
 export class TextFileSourceExtractor implements SourceExtractor {

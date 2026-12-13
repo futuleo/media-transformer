@@ -2,9 +2,11 @@ import { BadRequestException, HttpException, Injectable, NotFoundException } fro
 import { randomUUID, createHash } from "node:crypto";
 import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { Media } from "@media-transformer/core";
+import type { Media, Source } from "@media-transformer/core";
 import {
+  createSourceExtractor,
   importYouTubeCaptions,
+  LocalSourceError,
   parseVtt,
   sha256CaptionVtt,
   YouTubeSourceError,
@@ -38,7 +40,7 @@ export class MediaService {
     return media.path;
   }
 
-  upload(file: Express.Multer.File | undefined, workspaceId?: string): MediaDto {
+  async upload(file: Express.Multer.File | undefined, workspaceId?: string): Promise<MediaDto> {
     if (!file) throw new BadRequestException("File is required");
     const resolvedWorkspaceId =
       workspaceId ?? this.storage.store.ensureDefaultWorkspace().id;
@@ -51,6 +53,10 @@ export class MediaService {
     const path = resolve(this.mediaDir, `${id}-${safeName}`);
     writeFileSync(path, file.buffer);
 
+    const extension = file.originalname.toLowerCase().match(/\.[^.]+$/)?.[0];
+    const isDocument = extension === ".txt" || extension === ".md" ||
+      extension === ".csv" || extension === ".json" || extension === ".pdf";
+
     const media: Media = {
       id,
       workspaceId: resolvedWorkspaceId,
@@ -62,22 +68,48 @@ export class MediaService {
       createdAt: new Date().toISOString(),
     };
     try {
-      this.storage.store.addMedia(media);
-      this.storage.store.createSource({
+      if (!isDocument) {
+        this.storage.store.addMedia(media);
+        this.storage.store.createSource({
+          id: sourceId,
+          workspaceId: resolvedWorkspaceId,
+          name: media.originalName,
+          sourceType: "media",
+          mediaId: media.id,
+          status: "ready",
+          createdAt: media.createdAt,
+          updatedAt: media.createdAt,
+        });
+        return toMediaDto(media);
+      }
+
+      const extractor = createSourceExtractor(path);
+      const extraction = await extractor.extract(path, sourceId, resolvedWorkspaceId);
+      const source: Source = {
         id: sourceId,
         workspaceId: resolvedWorkspaceId,
         name: media.originalName,
-        sourceType: "media",
+        sourceType: "text",
         mediaId: media.id,
+        kind: "document",
         status: "ready",
         createdAt: media.createdAt,
         updatedAt: media.createdAt,
-      });
+      };
+      this.storage.store.addDocumentImport(media, source, extraction);
+      return toMediaDto(media);
     } catch (error) {
       unlinkSync(path);
+      if (error instanceof LocalSourceError) {
+        throw new HttpException({
+          code: error.code,
+          message: error.message,
+          status: error.status,
+          details: error.details,
+        }, error.status);
+      }
       throw error;
     }
-    return toMediaDto(media);
   }
 
   async importUrl(dto: ImportUrlDto): Promise<MediaDto> {

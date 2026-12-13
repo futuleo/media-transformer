@@ -93,7 +93,7 @@ export interface SourceTag {
 }
 
 export interface SearchResult {
-  entityType: "transcript" | "output";
+  entityType: "transcript" | "output" | "document";
   entityId: string;
   workspaceId?: WorkspaceId;
   sourceId?: SourceId;
@@ -104,7 +104,7 @@ export interface SearchResult {
   excerpt: string;
   rank: number;
   id?: string;
-  kind?: "transcript" | "output";
+  kind?: "transcript" | "output" | "document";
   text?: string;
   timestampUrl?: string;
 }

@@ -30,10 +30,10 @@ export class MediaController {
   @UseInterceptors(FileInterceptor("file", {
     limits: { fileSize: 500 * 1024 * 1024 },
   }))
-  upload(
+  async upload(
     @UploadedFile() file: Express.Multer.File,
     @Body() body?: { workspaceId?: string },
-  ): MediaDto {
+  ): Promise<MediaDto> {
     return this.mediaService.upload(file, body?.workspaceId);
   }
 
