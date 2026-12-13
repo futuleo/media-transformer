@@ -191,6 +191,7 @@ export function AdminPage() {
 
   async function cancelOrRetry(action: "cancel" | "retry") {
     if (!selectedJobId) return;
+    let retriedJobId: string | null = null;
     setActionBusy(true);
     try {
       if (action === "retry") {
@@ -201,12 +202,16 @@ export function AdminPage() {
             ? retryExternalAcknowledged
             : undefined,
         );
+        retriedJobId = retried.id;
         setSelectedJobId(retried.id);
       } else {
         await mediaApi.cancelJob(selectedJobId, selectedWorkspaceId ?? undefined);
       }
       await refreshJobs();
-      setDetail(await mediaApi.getJob(selectedJobId, selectedWorkspaceId ?? undefined));
+      setDetail(await mediaApi.getJob(
+        action === "retry" ? (retriedJobId ?? selectedJobId) : selectedJobId,
+        selectedWorkspaceId ?? undefined,
+      ));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : `Could not ${action} job`);
     } finally {
