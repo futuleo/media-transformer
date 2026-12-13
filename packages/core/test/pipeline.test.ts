@@ -207,7 +207,7 @@ test("provider failure rejects and leaves job status available for API failure h
     ),
     /provider unavailable/,
   );
-  assert.equal(store.getJob("job-failure")?.status, "running");
+  assert.equal(store.getJob("job-failure")?.status, "failed");
   store.close();
 });
 
