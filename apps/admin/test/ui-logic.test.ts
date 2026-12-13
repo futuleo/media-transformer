@@ -336,10 +336,12 @@ test("downloads always include JSON and add Markdown for readable sections", () 
 test("transcript lookup finds the containing or closest preceding segment", () => {
   const segments: TranscriptSegment[] = [
     { id: "a", mediaId: "m", startSeconds: 0, endSeconds: 5, text: "a" },
-    { id: "b", mediaId: "m", startSeconds: 10, endSeconds: 15, text: "b" },
+    { id: "b", mediaId: "m2", startSeconds: 10, endSeconds: 15, text: "b" },
   ];
   assert.equal(segmentAt(segments, 2)?.id, "a");
   assert.equal(segmentAt(segments, 12)?.id, "b");
+  assert.equal(segmentAt(segments, 12, "m")?.id, "a");
+  assert.equal(segmentAt(segments, 12, "m2")?.id, "b");
   assert.equal(segmentAt(segments, 7)?.id, "a");
   assert.equal(segmentAt([], 3), undefined);
 });
@@ -354,6 +356,20 @@ test("search results open their job at the timestamp, else the source, else nowh
     label: "Open outcome at 1:05",
   });
   assert.equal(resolveSearchTarget({ ...base, jobId: "job-1" }, sources)?.kind, "job");
+  assert.equal(
+    resolveSearchTarget({ ...base, jobId: "job-1", mediaId: "media-2", startSeconds: 12 }, sources)
+      ?.kind,
+    "job",
+  );
+  assert.equal(
+    (
+      resolveSearchTarget(
+        { ...base, jobId: "job-1", mediaId: "media-2", startSeconds: 12 },
+        sources,
+      ) as { mediaId?: string }
+    ).mediaId,
+    "media-2",
+  );
   assert.deepEqual(
     resolveSearchTarget({ ...base, entityType: "document", mediaId: "media-1" }, sources),
     {

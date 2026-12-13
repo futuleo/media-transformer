@@ -4,8 +4,11 @@ import type { TranscriptSegment } from "../../../shared/types/contracts";
 export function segmentAt(
   segments: TranscriptSegment[],
   seconds: number,
+  mediaId?: string,
 ): TranscriptSegment | undefined {
-  const sorted = [...segments].sort((a, b) => a.startSeconds - b.startSeconds);
+  const sorted = segments
+    .filter((segment) => !mediaId || segment.mediaId === mediaId)
+    .sort((a, b) => a.startSeconds - b.startSeconds);
   const containing = sorted.find(
     (segment) => seconds >= segment.startSeconds && seconds < segment.endSeconds,
   );
@@ -19,6 +22,7 @@ export function segmentAt(
 
 export interface SeekRequest {
   seconds: number;
+  mediaId?: string;
   /** Changes on every request so repeating the same timestamp re-triggers. */
   nonce: number;
 }
