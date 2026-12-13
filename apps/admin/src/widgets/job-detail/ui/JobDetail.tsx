@@ -25,6 +25,7 @@ export function JobDetail({
   error,
   workspaceId,
   media,
+  mediaItems,
   provider,
   sourceName,
   seekRequest,
@@ -41,6 +42,7 @@ export function JobDetail({
   error: string | null;
   workspaceId: string;
   media: Media | undefined;
+  mediaItems?: Media[];
   provider: Provider | undefined;
   sourceName?: string;
   seekRequest: SeekRequest | null;
@@ -95,6 +97,7 @@ export function JobDetail({
       refreshFailed={status === "error" ? error : null}
       workspaceId={workspaceId}
       media={media}
+      mediaItems={mediaItems}
       provider={provider}
       sourceName={sourceName}
       seekRequest={seekRequest}
@@ -110,14 +113,16 @@ export function JobDetail({
 
 function SeekButton({
   seconds,
+  mediaId,
   canSeek,
   label,
   onSeek,
 }: {
   seconds: number;
+  mediaId?: string;
   canSeek: boolean;
   label?: string;
-  onSeek: (seconds: number) => void;
+  onSeek: (seconds: number, mediaId?: string) => void;
 }) {
   const text = formatSeconds(seconds);
   if (!canSeek) return <span className="timestamp">{text}</span>;
@@ -126,7 +131,7 @@ function SeekButton({
       type="button"
       className="timestamp timestamp--button"
       aria-label={label ?? `Play from ${text}`}
-      onClick={() => onSeek(seconds)}
+      onClick={() => onSeek(seconds, mediaId)}
     >
       {text}
     </button>
@@ -138,6 +143,7 @@ function JobDetailContent({
   refreshFailed,
   workspaceId,
   media,
+  mediaItems,
   provider,
   sourceName,
   seekRequest,
@@ -152,6 +158,7 @@ function JobDetailContent({
   refreshFailed: string | null;
   workspaceId: string;
   media: Media | undefined;
+  mediaItems?: Media[];
   provider: Provider | undefined;
   sourceName?: string;
   seekRequest: SeekRequest | null;
@@ -164,10 +171,20 @@ function JobDetailContent({
 }) {
   const [tab, setTab] = useState<DetailTab>("output");
   const [highlightedSegment, setHighlightedSegment] = useState<string | null>(null);
+  const [selectedMediaId, setSelectedMediaId] = useState(detail.mediaId);
+  const [pendingSeek, setPendingSeek] = useState<{ seconds: number; play: boolean } | null>(null);
   const playerRef = useRef<HTMLMediaElement | null>(null);
   const handledSeek = useRef<number | null>(null);
-  const kind = playerKind(media);
-  const canSeek = kind !== null && media?.fileStatus !== "deleted";
+  const availableMedia = mediaItems?.length ? mediaItems : media ? [media] : [];
+  const selectedMedia =
+    availableMedia.find((item) => item.id === selectedMediaId) ??
+    availableMedia.find((item) => item.id === detail.mediaId) ??
+    availableMedia[0];
+  const kind = playerKind(selectedMedia);
+  const canSeekMedia = (mediaId?: string) => {
+    const target = mediaId ? availableMedia.find((item) => item.id === mediaId) : selectedMedia;
+    return target ? playerKind(target) !== null && target.fileStatus !== "deleted" : false;
+  };
   const active = isActiveStatus(detail.status);
   const percent = Math.round(detail.progress * 100);
   const evidenceIds = new Set(detail.evidence.map((item) => item.id));
@@ -179,21 +196,37 @@ function JobDetailContent({
     evidenceIds,
   );
 
-  function seek(seconds: number, play: boolean) {
+  function seek(seconds: number, play: boolean, mediaId?: string) {
+    const target = mediaId ? availableMedia.find((item) => item.id === mediaId) : selectedMedia;
+    if (!target) return;
+    if (target.id !== selectedMediaId) {
+      setSelectedMediaId(target.id);
+      setPendingSeek({ seconds, play });
+      return;
+    }
     const player = playerRef.current;
     if (!player) return;
     player.currentTime = seconds;
     if (play) void player.play().catch(() => undefined);
   }
 
+  useEffect(() => {
+    if (!pendingSeek) return;
+    const player = playerRef.current;
+    if (!player) return;
+    player.currentTime = pendingSeek.seconds;
+    if (pendingSeek.play) void player.play().catch(() => undefined);
+    setPendingSeek(null);
+  }, [pendingSeek, selectedMediaId]);
+
   // Search results ask to open at a timestamp: show the transcript, highlight, and cue the player.
   useEffect(() => {
     if (!seekRequest || handledSeek.current === seekRequest.nonce) return;
     handledSeek.current = seekRequest.nonce;
     setTab("transcript");
-    const segment = segmentAt(detail.segments, seekRequest.seconds);
+    const segment = segmentAt(detail.segments, seekRequest.seconds, seekRequest.mediaId);
     if (segment) setHighlightedSegment(segment.id);
-    seek(seekRequest.seconds, false);
+    seek(seekRequest.seconds, false, seekRequest.mediaId);
     onSeekHandled();
   }, [seekRequest, detail.segments, onSeekHandled]);
 
@@ -283,17 +316,34 @@ function JobDetailContent({
         </Notice>
       ) : null}
 
-      {media?.fileStatus === "deleted" ? (
+      {availableMedia.length > 1 ? (
+        <div className="field">
+          <label htmlFor="job-media-source">Source media</label>
+          <select
+            id="job-media-source"
+            value={selectedMedia?.id ?? ""}
+            onChange={(event) => setSelectedMediaId(event.target.value)}
+          >
+            {availableMedia.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.originalName}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : null}
+
+      {selectedMedia?.fileStatus === "deleted" ? (
         <Notice tone="info" title="Original media cleaned up">
           {CLEANED_UP_NOTICE}
         </Notice>
-      ) : media && kind ? (
+      ) : selectedMedia && kind ? (
         <div className="player-wrap">
           <MediaPlayer
-            key={media.id}
+            key={selectedMedia.id}
             kind={kind}
-            src={mediaFileUrl(media.id, workspaceId)}
-            label={`Playback: ${media.originalName}`}
+            src={mediaFileUrl(selectedMedia.id, workspaceId)}
+            label={`Playback: ${selectedMedia.originalName}`}
             playerRef={playerRef}
           />
         </div>
@@ -324,8 +374,8 @@ function JobDetailContent({
             view={outputView}
             downloads={downloads}
             active={active}
-            canSeek={canSeek}
-            onSeek={(seconds) => seek(seconds, true)}
+            canSeekMedia={canSeekMedia}
+            onSeek={(seconds, mediaId) => seek(seconds, true, mediaId)}
           />
         ) : null}
         {tab === "transcript" ? (
@@ -347,10 +397,11 @@ function JobDetailContent({
               >
                 <SeekButton
                   seconds={segment.startSeconds}
-                  canSeek={canSeek}
-                  onSeek={(seconds) => {
+                  mediaId={segment.mediaId}
+                  canSeek={canSeekMedia(segment.mediaId)}
+                  onSeek={(seconds, mediaId) => {
                     setHighlightedSegment(segment.id);
-                    seek(seconds, true);
+                    seek(seconds, true, mediaId);
                   }}
                 />
                 <p>
@@ -375,8 +426,9 @@ function JobDetailContent({
                 <div className="evidence__time">
                   <SeekButton
                     seconds={item.startSeconds}
-                    canSeek={canSeek}
-                    onSeek={(seconds) => seek(seconds, true)}
+                    mediaId={item.mediaId}
+                    canSeek={canSeekMedia(item.mediaId)}
+                    onSeek={(seconds, mediaId) => seek(seconds, true, mediaId)}
                   />
                   <span>to {formatSeconds(item.endSeconds)}</span>
                   <span>Confidence {Math.round(item.confidence * 100)}%</span>
@@ -396,15 +448,15 @@ function OutputPanel({
   view,
   downloads,
   active,
-  canSeek,
+  canSeekMedia,
   onSeek,
 }: {
   detail: JobDetailData;
   view: OutputView | null;
   downloads: ReturnType<typeof outputDownloads>;
   active: boolean;
-  canSeek: boolean;
-  onSeek: (seconds: number) => void;
+  canSeekMedia: (mediaId?: string) => boolean;
+  onSeek: (seconds: number, mediaId?: string) => void;
 }) {
   if (view) {
     return (
@@ -452,7 +504,8 @@ function OutputPanel({
                       <SeekButton
                         key={`${position}:${id}`}
                         seconds={item.startSeconds}
-                        canSeek={canSeek}
+                        mediaId={item.mediaId}
+                        canSeek={canSeekMedia(item.mediaId)}
                         onSeek={onSeek}
                         label={`Play evidence from ${formatSeconds(item.startSeconds)}`}
                       />

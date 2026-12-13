@@ -197,13 +197,13 @@ export function WorkspaceView({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [view, onNavigate]);
 
-  function openJob(jobId: string, seconds?: number) {
+  function openJob(jobId: string, seconds?: number, mediaId?: string) {
     focusDetailPending.current = true;
     setFocusToken((token) => token + 1);
     onRoute({ view: "outcomes", jobId });
     if (seconds !== undefined) {
       seekNonce.current += 1;
-      setSeekRequest({ seconds, nonce: seekNonce.current });
+      setSeekRequest({ seconds, mediaId, nonce: seekNonce.current });
     } else {
       setSeekRequest(null);
     }
@@ -211,7 +211,7 @@ export function WorkspaceView({
 
   function openSearchTarget(target: Exclude<SearchTarget, null>) {
     if (target.kind === "job") {
-      openJob(target.jobId, target.seconds);
+      openJob(target.jobId, target.seconds, target.mediaId);
     } else {
       setHighlightedSourceId(target.sourceId);
       onNavigate("sources");
@@ -223,6 +223,11 @@ export function WorkspaceView({
   }
 
   const selectedMedia = detail ? media.find((item) => item.id === detail.mediaId) : undefined;
+  const selectedMediaItems = detail
+    ? media.filter(
+        (item) => item.id === detail.mediaId || (detail.mediaIds?.includes(item.id) ?? false),
+      )
+    : [];
   const selectedProvider = detail ? findProvider(providers, detail.provider) : undefined;
 
   const addedAction = added?.kind === "document" ? "Search sources" : undefined;
@@ -297,6 +302,7 @@ export function WorkspaceView({
             error={jobDetail.error}
             workspaceId={workspaceId}
             media={selectedMedia}
+            mediaItems={selectedMediaItems}
             provider={selectedProvider}
             sourceName={sourceNameFor(detail)}
             seekRequest={seekRequest}
