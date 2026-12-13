@@ -145,15 +145,15 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  artifact(id: string): ArtifactDto {
-    this.requireJob(id);
+  artifact(id: string, workspaceId?: string): ArtifactDto {
+    this.requireJob(id, workspaceId);
     const output = this.storage.store.getOutput(id);
     if (!output) throw new NotFoundException("Artifact not found");
     return output;
   }
 
-  cancel(id: string, reason?: string): Job {
-    const job = this.requireJob(id);
+  cancel(id: string, reason?: string, workspaceId?: string): Job {
+    const job = this.requireJob(id, workspaceId);
     if (typeof reason !== "undefined" && typeof reason !== "string") {
       throw new BadRequestException("Reason must be a string");
     }
@@ -168,8 +168,8 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
     return cancelled;
   }
 
-  retry(id: string): Job {
-    const job = this.requireJob(id);
+  retry(id: string, workspaceId?: string): Job {
+    const job = this.requireJob(id, workspaceId);
     if (job.status !== "failed" && job.status !== "cancelled") {
       throw new BadRequestException(`Job cannot be retried from ${job.status}`);
     }

@@ -40,16 +40,20 @@ export const mediaApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }),
-  listJobs: () => request<Job[]>("/jobs"),
-  getJob: (id: string) => request<JobDetail>(`/jobs/${id}`),
+  listJobs: (workspaceId?: string) =>
+    request<Job[]>(`/jobs${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ""}`),
+  getJob: (id: string, workspaceId?: string) =>
+    request<JobDetail>(`/jobs/${id}${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ""}`),
   createJob: (body: { mediaId: string; workspaceId?: string; sourceId?: string; goal: string; outputFormat: string; provider: string }) =>
     request<{ id: string; status: string }>("/jobs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }),
-  cancelJob: (id: string) => request<{ id: string; status: string }>(`/jobs/${id}/cancel`, { method: "POST" }),
-  retryJob: (id: string) => request<{ id: string; status: string }>(`/jobs/${id}/retry`, { method: "POST" }),
+  cancelJob: (id: string, workspaceId?: string) =>
+    request<{ id: string; status: string }>(`/jobs/${id}/cancel${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ""}`, { method: "POST" }),
+  retryJob: (id: string, workspaceId?: string) =>
+    request<{ id: string; status: string }>(`/jobs/${id}/retry${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ""}`, { method: "POST" }),
   listSources: (workspaceId: string) =>
     request<Source[]>(`/workspaces/${workspaceId}/sources`),
   createSource: (workspaceId: string, body: { name: string; sourceType?: "media" | "url" | "text"; mediaId?: string; externalUri?: string }) =>

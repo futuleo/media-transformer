@@ -30,7 +30,7 @@ export function AdminPage() {
 
   async function refreshJobs() {
     try {
-      setJobs(await mediaApi.listJobs());
+      setJobs(await mediaApi.listJobs(selectedWorkspaceId ?? undefined));
       setError(null);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not load jobs");
@@ -59,16 +59,21 @@ export function AdminPage() {
     }
     void Promise.all([
       mediaApi.listMedia(selectedWorkspaceId).then((items) => {
-        setMedia(items);
-        setSelectedMediaId((current) =>
-          items.some((item) => item.id === current) ? current : (items[0]?.id ?? null),
-        );
+        return items;
       }),
-      mediaApi.listSources(selectedWorkspaceId).then((items) => {
-        setSources(items);
-        setSelectedSourceId(items[0]?.id ?? null);
-      }),
-    ]).catch((cause) => setError(cause instanceof Error ? cause.message : "Could not load workspace media"));
+      mediaApi.listSources(selectedWorkspaceId),
+    ]).then(([items, workspaceSources]) => {
+      setMedia(items);
+      setSources(workspaceSources);
+      const nextMediaId = items.some((item) => item.id === selectedMediaId)
+        ? selectedMediaId
+        : (items[0]?.id ?? null);
+      setSelectedMediaId(nextMediaId);
+      const nextSource = workspaceSources.find((source) => source.mediaId === nextMediaId);
+      setSelectedSourceId(nextSource?.id ?? null);
+    }).catch((cause) =>
+      setError(cause instanceof Error ? cause.message : "Could not load workspace media"),
+    );
   }, [selectedWorkspaceId]);
 
   useEffect(() => {
@@ -78,7 +83,7 @@ export function AdminPage() {
     setDetail(null);
     async function refreshDetail() {
       try {
-        const next = await mediaApi.getJob(jobId);
+        const next = await mediaApi.getJob(jobId, selectedWorkspaceId ?? undefined);
         if (active) setDetail(next);
       } catch (cause) {
         if (active) setError(cause instanceof Error ? cause.message : "Could not load job");
@@ -90,7 +95,7 @@ export function AdminPage() {
       active = false;
       window.clearInterval(timer);
     };
-  }, [selectedJobId]);
+  }, [selectedJobId, selectedWorkspaceId]);
 
   useEffect(() => {
     const timer = window.setInterval(() => void refreshJobs(), 3000);
@@ -181,9 +186,9 @@ export function AdminPage() {
     setActionBusy(true);
     try {
       if (action === "retry") {
-        await mediaApi.retryJob(selectedJobId);
+        await mediaApi.retryJob(selectedJobId, selectedWorkspaceId ?? undefined);
       } else {
-        await mediaApi.cancelJob(selectedJobId);
+        await mediaApi.cancelJob(selectedJobId, selectedWorkspaceId ?? undefined);
       }
       await refreshJobs();
       setDetail(await mediaApi.getJob(selectedJobId));

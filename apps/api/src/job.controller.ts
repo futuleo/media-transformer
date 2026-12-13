@@ -50,25 +50,38 @@ export class JobController {
 
   @Post(":id/cancel")
   @HttpCode(HttpStatus.OK)
-  cancel(@Param("id") id: string, @Body() dto: CancelJobDto = {}) {
-    return this.jobs.cancel(id, dto.reason);
+  cancel(
+    @Param("id") id: string,
+    @Body() dto: CancelJobDto = {},
+    @Query("workspaceId") workspaceId?: string,
+  ) {
+    return this.jobs.cancel(id, dto.reason, workspaceId);
   }
 
   @Post(":id/retry")
-  retry(@Param("id") id: string) {
-    return this.jobs.retry(id);
+  retry(
+    @Param("id") id: string,
+    @Query("workspaceId") workspaceId?: string,
+  ) {
+    return this.jobs.retry(id, workspaceId);
   }
 
   @Get(":id/artifact")
-  artifact(@Param("id") id: string) {
-    return this.jobs.artifact(id);
+  artifact(
+    @Param("id") id: string,
+    @Query("workspaceId") workspaceId?: string,
+  ) {
+    return this.jobs.artifact(id, workspaceId);
   }
 
   @Sse(":id/events")
-  events(@Param("id") id: string) {
+  events(
+    @Param("id") id: string,
+    @Query("workspaceId") workspaceId?: string,
+  ) {
     return timer(0, 500).pipe(
       map(() => {
-        const detail = this.jobs.progress(id);
+        const detail = this.jobs.progress(id, workspaceId);
         return {
           id: detail.id,
           type: "progress",
