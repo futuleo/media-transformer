@@ -12,11 +12,11 @@ Media processing components and application assets are documented separately in
 
 ## Concept boundary
 
-| Category | Examples | When it exists |
-|---|---|---|
-| Repository agents | orchestrator, core-pipeline, UI, reviewer, test/CI, documentation roles | Development sessions and pull request workflows |
-| Runtime components | source ingestion, SQLite/FTS, RAG retrieval, prompt construction, provider adapters, evidence validation, API, UI | Application execution |
-| Application assets | prompt profiles, prompt packs, evaluation fixtures, threshold policies | Repository code and evaluation runs |
+| Category           | Examples                                                                                                          | When it exists                                  |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Repository agents  | orchestrator, core-pipeline, UI, reviewer, test/CI, documentation roles                                           | Development sessions and pull request workflows |
+| Runtime components | source ingestion, SQLite/FTS, RAG retrieval, prompt construction, provider adapters, evidence validation, API, UI | Application execution                           |
+| Application assets | prompt profiles, prompt packs, evaluation fixtures, threshold policies                                            | Repository code and evaluation runs             |
 
 Repository agents may edit or coordinate these components, but they do not become
 part of the media-processing graph. Prompt profiles and evaluation suites are
@@ -24,20 +24,20 @@ configuration and test assets; they are not agents.
 
 ## Roles
 
-| Agent | Primary scope | Required skills |
-|---|---|---|
-| orchestrator | Scope and integration | code-review, testing-ci |
-| core-pipeline | `packages/core` | media-pipeline, sqlite-core, testing-ci |
-| nest-backend | `apps/api` | nest-backend, testing-ci |
-| react-fsd | `apps/admin/src` | react-fsd, testing-ci |
-| ui-ux-designer | `docs/ui-ux.md`, `apps/admin/src` design surfaces | ui-ux-design, react-fsd, testing-ci, pr-lifecycle |
-| media-ai | `packages/adapters` | media-pipeline, local-ai-providers |
-| reviewer | Read-only diff review | code-review, testing-ci |
-| test-ci | Tests and GitHub Actions | testing-ci, sqlite-core, code-review |
-| ai-engineer | Prompt packs and AI pipeline behavior | prompt-engineering, media-pipeline, local-ai-providers |
-| eval-engineer | Prompt/model evaluation and quality gates | model-evaluation, prompt-engineering, testing-ci |
-| senior-ai-engineer | Architecture, contracts, diagrams, standards, and run/eval/privacy guidance | prompt-engineering, media-pipeline, local-ai-providers, testing-ci, pr-lifecycle |
-| documentation-maintainer | Source-backed documentation drift updates | documentation-maintainer, prompt-engineering, pr-lifecycle, testing-ci |
+| Agent                    | Primary scope                                                               | Required skills                                                                  |
+| ------------------------ | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| orchestrator             | Scope and integration                                                       | code-review, testing-ci                                                          |
+| core-pipeline            | `packages/core`                                                             | media-pipeline, sqlite-core, testing-ci                                          |
+| nest-backend             | `apps/api`                                                                  | nest-backend, testing-ci                                                         |
+| react-fsd                | `apps/admin/src`                                                            | react-fsd, testing-ci                                                            |
+| ui-ux-designer           | `docs/ui-ux.md`, `apps/admin/src` design surfaces                           | ui-ux-design, react-fsd, testing-ci, pr-lifecycle                                |
+| media-ai                 | `packages/adapters`                                                         | media-pipeline, local-ai-providers                                               |
+| reviewer                 | Read-only diff review                                                       | code-review, testing-ci                                                          |
+| test-ci                  | Tests and GitHub Actions                                                    | testing-ci, sqlite-core, code-review                                             |
+| ai-engineer              | Prompt packs and AI pipeline behavior                                       | prompt-engineering, media-pipeline, local-ai-providers                           |
+| eval-engineer            | Prompt/model evaluation and quality gates                                   | model-evaluation, prompt-engineering, testing-ci                                 |
+| senior-ai-engineer       | Architecture, contracts, diagrams, standards, and run/eval/privacy guidance | prompt-engineering, media-pipeline, local-ai-providers, testing-ci, pr-lifecycle |
+| documentation-maintainer | Source-backed documentation drift updates                                   | documentation-maintainer, prompt-engineering, pr-lifecycle, testing-ci           |
 
 ## Pull request lifecycle
 

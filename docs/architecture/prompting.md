@@ -64,13 +64,13 @@ Sources: `packages/core/src/prompts.ts`,
 
 The core defines five output formats:
 
-| Format | Required structure |
-|---|---|
-| `summary` | summary, decisions, open questions, timeline |
-| `presentation` | slides with title, bullets, and speaker notes |
-| `checklist` | prerequisites, ordered steps, verification, mistakes |
-| `training` | objectives, lessons, exercises, quiz |
-| `research` | claims, contradictions, conclusion, confidence |
+| Format         | Required structure                                   |
+| -------------- | ---------------------------------------------------- |
+| `summary`      | summary, decisions, open questions, timeline         |
+| `presentation` | slides with title, bullets, and speaker notes        |
+| `checklist`    | prerequisites, ordered steps, verification, mistakes |
+| `training`     | objectives, lessons, exercises, quiz                 |
+| `research`     | claims, contradictions, conclusion, confidence       |
 
 Each profile supplies a response schema and renderer constraints. Format-specific
 profiles are provider-neutral; provider adapters implement only the

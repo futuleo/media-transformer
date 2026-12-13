@@ -51,17 +51,17 @@ Source: `.github/agents/`.
 
 The runtime processing graph contains application components:
 
-| Component | Responsibility |
-|---|---|
-| Source ingestion | Upload local media or import supported captions and text sources |
-| Adapters | Whisper, Ollama, OpenAI-compatible, media, and YouTube behavior |
-| SQLite storage | Jobs, sources, media metadata, chunks, evidence, outputs, and FTS |
-| RAG retrieval | Rank and select workspace transcript/output chunks |
-| Progressive summaries | Optional bounded summaries for very long media |
+| Component                   | Responsibility                                                    |
+| --------------------------- | ----------------------------------------------------------------- |
+| Source ingestion            | Upload local media or import supported captions and text sources  |
+| Adapters                    | Whisper, Ollama, OpenAI-compatible, media, and YouTube behavior   |
+| SQLite storage              | Jobs, sources, media metadata, chunks, evidence, outputs, and FTS |
+| RAG retrieval               | Rank and select workspace transcript/output chunks                |
+| Progressive summaries       | Optional bounded summaries for very long media                    |
 | Prompt/profile construction | Build a goal, format profile, evidence catalog, and strict schema |
-| Provider adapter | Send the grounded prompt and receive model output |
-| Evidence validation | Verify IDs, claim fields, timestamps, media bounds, and format |
-| API and UI | User input, rights acknowledgement, job state, and result review |
+| Provider adapter            | Send the grounded prompt and receive model output                 |
+| Evidence validation         | Verify IDs, claim fields, timestamps, media bounds, and format    |
+| API and UI                  | User input, rights acknowledgement, job state, and result review  |
 
 Runtime components execute as application code or external provider calls
 behind explicit configuration. Repository agents do not replace or define these
