@@ -25,5 +25,8 @@
     "gaxios": "7.3.1",
     "gcp-metadata": "7.0.1",
     "google-logging-utils": "1.2.0"
+  },
+  "optionalDependencies": {
+    "@rollup/rollup-linux-x64-gnu": "4.70.2"
   }
 }
