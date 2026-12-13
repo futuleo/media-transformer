@@ -139,3 +139,12 @@ test("delete is refused while a job is queued or running", () => {
   assert.ok(store.getSource("s1"));
   assert.ok(existsSync(path));
 });
+
+test("deleting the last outcome of a removed source reclaims its media file", () => {
+  const { store, path } = setup();
+  store.deleteSource("s1");
+  assert.ok(existsSync(path));
+  assert.equal(store.deleteJob("j1"), true);
+  assert.equal(store.getMedia("m1"), undefined);
+  assert.equal(existsSync(path), false);
+});

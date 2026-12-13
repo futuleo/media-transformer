@@ -110,7 +110,7 @@ export function RemoveSourceDialog({
   return (
     <Dialog
       title={`Remove “${source.name}”?`}
-      description="The source leaves the library. Its stored file and any search entries not used by an outcome are deleted."
+      description="The source leaves the library. Its stored file is deleted unless an outcome still uses it."
       onClose={onClose}
       onSubmit={() => void submit()}
       busy={busy}

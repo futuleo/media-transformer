@@ -1,7 +1,8 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { randomUUID, createHash } from "node:crypto";
 import { mkdirSync, writeFileSync, unlinkSync } from "node:fs";
 import { resolve } from "node:path";
+import { MediaCleanupError } from "@media-transformer/core";
 import type { SearchResult, Source, Workspace } from "@media-transformer/core";
 import type {
   CreateSourceDto,
@@ -15,7 +16,22 @@ import { extractPdfText } from "@media-transformer/adapters";
 
 @Injectable()
 export class WorkspaceService {
+  private readonly logger = new Logger(WorkspaceService.name);
+
   constructor(private readonly storage: StorageService) {}
+
+  /** The records are already deleted when a leftover file cannot be removed; log, don't fail. */
+  private tolerateCleanup(action: () => boolean): boolean {
+    try {
+      return action();
+    } catch (error) {
+      if (!(error instanceof MediaCleanupError)) throw error;
+      this.logger.warn(
+        `Media ${error.mediaId} file was not removed (${error.fsCode ?? "unknown"})`,
+      );
+      return true;
+    }
+  }
 
   create(dto: CreateWorkspaceDto): Workspace {
     if (!dto.name?.trim()) throw new BadRequestException("Name is required");
@@ -40,7 +56,7 @@ export class WorkspaceService {
   }
 
   delete(id: string): void {
-    if (!this.storage.store.deleteWorkspace(id)) {
+    if (!this.tolerateCleanup(() => this.storage.store.deleteWorkspace(id))) {
       throw new NotFoundException("Workspace not found");
     }
   }
@@ -207,7 +223,7 @@ export class WorkspaceService {
     if (!source || source.workspaceId !== workspaceId) {
       throw new NotFoundException("Source not found");
     }
-    if (!this.storage.store.deleteSource(sourceId)) {
+    if (!this.tolerateCleanup(() => this.storage.store.deleteSource(sourceId))) {
       throw new NotFoundException("Source not found");
     }
   }

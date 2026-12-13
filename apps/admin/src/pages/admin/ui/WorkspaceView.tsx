@@ -376,12 +376,13 @@ export function WorkspaceView({
           onAdded={(item) => {
             const forWizard = dialog.forWizard;
             setDialog(null);
-            if (forWizard && item.kind === "media") setPendingImportMediaId(item.media.id);
-            else if (forWizard) {
+            if (!forWizard) setAdded(item);
+            else if (item.kind === "media") setPendingImportMediaId(item.media.id);
+            else {
               setAnnouncement(
                 `${item.source.name} was added as a searchable document. Documents cannot be used to create outcomes.`,
               );
-            } else setAdded(item);
+            }
             void data.refresh();
           }}
         />

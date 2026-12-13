@@ -89,8 +89,8 @@ hidden menus.
   sources explain why not), **N outcomes** (opens Outcomes filtered to that
   source; hidden when there are none), **Rename**, and **Remove**.
 - **Remove** explains that outcomes made from the source stay in Outcomes but
-  are no longer linked to it, and that the stored file and search entries not
-  used by an outcome are deleted. The API refuses with `RESOURCE_IN_USE` (409)
+  are no longer linked to it, and that the stored file is deleted unless an
+  outcome still uses it (it is reclaimed with the last such outcome). The API refuses with `RESOURCE_IN_USE` (409)
   while an outcome from the source is queued or running.
 - **Add source** dialog: a choice between a local file (picker or drop), a
   YouTube URL, pasted text, and a PDF. YouTube import, text, and PDF all require

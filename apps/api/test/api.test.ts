@@ -227,6 +227,12 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       body: JSON.stringify({ name: "   " }),
     });
     assert.equal(blankRename.status, 400);
+    const nullRename = await fetch(`${baseUrl}/workspaces/${workspace.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: null }),
+    });
+    assert.equal(nullRename.status, 400);
 
     const scratch = (await (
       await fetch(`${baseUrl}/workspaces`, {

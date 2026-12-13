@@ -1967,14 +1967,28 @@ export class SQLiteStore {
   }
 
   deleteJob(id: string): boolean {
+    const orphaned: Array<{ id: string; path: string }> = [];
     const result = this.db.transaction(() => {
       if (this.hasActiveJobs("id", id)) throw new ResourceInUseError();
+      const job = this.getJob(id);
       this.db.prepare("DELETE FROM output_artifacts WHERE job_id = ?").run(id);
       this.db.prepare("DELETE FROM evidence WHERE job_id = ?").run(id);
       this.db.prepare("DELETE FROM transcript_segments WHERE job_id = ?").run(id);
       this.db.prepare("DELETE FROM content_search WHERE job_id = ?").run(id);
-      return this.db.prepare("DELETE FROM jobs WHERE id = ?").run(id);
+      const deleted = this.db.prepare("DELETE FROM jobs WHERE id = ?").run(id);
+      // Media whose source was removed is only kept for outcomes; reclaim it with the last one.
+      const media = job ? this.getMedia(job.mediaId) : undefined;
+      if (
+        media &&
+        !media.sourceId &&
+        !this.db.prepare("SELECT 1 FROM jobs WHERE media_id = ? LIMIT 1").get(media.id)
+      ) {
+        this.purgeMedia([media.id]);
+        orphaned.push({ id: media.id, path: media.path });
+      }
+      return deleted;
     })();
+    if (result.changes > 0) this.removeFiles(orphaned);
     return result.changes > 0;
   }
 
