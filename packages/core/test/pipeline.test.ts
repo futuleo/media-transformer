@@ -71,8 +71,11 @@ test("malformed provider output is rejected", () => {
     '{"sections":[null]}',
     '{"sections":[{"title":42,"content":false,"evidence_ids":"ev:1"}]}',
     '{"sections":[{"title":"Valid","content":"Text","evidence_ids":[]},null]}',
+    '{"sections":[{"title":"Missing","content":"Text"}]}',
+    '{"sections":[{"title":"Empty","content":"Text","evidence_ids":[]}]}',
+    '{"sections":[{"title":"Unknown","content":"Text","evidence_ids":["ev:99999"]}]}',
   ]) {
-    assert.throws(() => parseOutputContent(response));
+    assert.throws(() => parseOutputContent(response, new Set(["ev:00001"])));
   }
 });
 

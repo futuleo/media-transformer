@@ -22,7 +22,10 @@ export function TranscriptViewer({ detail, onCancel, onRetry, busy }: {
     }
   }
 
-  const sections = parseOutputSections(detail.output);
+  const sections = parseOutputSections(
+    detail.output,
+    new Set(detail.evidence.map((item) => item.id)),
+  );
 
   return (
     <section className="detail-panel">

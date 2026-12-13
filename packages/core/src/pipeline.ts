@@ -46,7 +46,10 @@ export interface OutputSection {
   evidence_ids: string[];
 }
 
-export function parseOutputContent(response: string): Record<string, unknown> {
+export function parseOutputContent(
+  response: string,
+  knownEvidenceIds: ReadonlySet<string>,
+): Record<string, unknown> {
   let parsed: unknown;
   try {
     parsed = JSON.parse(response);
@@ -68,18 +71,18 @@ export function parseOutputContent(response: string): Record<string, unknown> {
           malformed = true;
           break;
         }
-        if (record.evidence_ids !== undefined &&
-          (!Array.isArray(record.evidence_ids) ||
-            record.evidence_ids.some((id) => typeof id !== "string"))) {
+        if (!Array.isArray(record.evidence_ids) ||
+          record.evidence_ids.length === 0 ||
+          record.evidence_ids.some((id) =>
+            typeof id !== "string" || !knownEvidenceIds.has(id),
+          )) {
           malformed = true;
           break;
         }
         validSections.push({
           title: record.title,
           content: record.content,
-          evidence_ids: record.evidence_ids === undefined
-            ? []
-            : record.evidence_ids as string[],
+          evidence_ids: record.evidence_ids as string[],
         });
       }
       if (!malformed) {
@@ -161,7 +164,10 @@ export async function runMediaJob(
 
   let contentJson: Record<string, unknown>;
   try {
-    contentJson = parseOutputContent(response);
+    contentJson = parseOutputContent(
+      response,
+      new Set(evidence.map((item) => item.id)),
+    );
   } catch (error) {
     store.updateJobIfExecution(jobId, executionId, {
       status: "failed",
