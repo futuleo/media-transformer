@@ -81,6 +81,8 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
     const deniedRightsBody = await deniedRights.json() as { error: { code: string } };
     assert.equal(deniedRightsBody.error.code, "RIGHTS_NOT_CONFIRMED");
 
+    const originalYouTubeApiKey = process.env.YOUTUBE_API_KEY;
+    const originalYouTubeAccessToken = process.env.YOUTUBE_ACCESS_TOKEN;
     delete process.env.YOUTUBE_API_KEY;
     delete process.env.YOUTUBE_ACCESS_TOKEN;
     const missingCredentials = await fetch(`${baseUrl}/media/url`, {
@@ -105,6 +107,7 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
         return originalFetch(input, init);
       }
       if (url.includes("/videos?")) {
+        assert.match(url, /[?&]key=test-api-key(?:&|$)/);
         return new Response(JSON.stringify({
           items: [{
             snippet: { title: "Synthetic YouTube briefing" },
@@ -113,11 +116,13 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
         }), { status: 200 });
       }
       if (url.includes("/captions?")) {
+        assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer test-access-token");
         return new Response(JSON.stringify({
           items: [{ id: "caption-1", snippet: { trackKind: "standard", language: "en" } }],
         }), { status: 200 });
       }
       if (url.includes("/captions/caption-1")) {
+        assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer test-access-token");
         return new Response(
           "WEBVTT\n\n00:12.000 --> 00:18.500\nSynthetic caption evidence.",
           { status: 200 },
@@ -147,10 +152,25 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       assert.ok(imported.sourceId);
       assert.equal(imported.contentType, "text/vtt");
       assert.equal(imported.durationSeconds, 65);
+
+      const importedSources = await fetch(
+        `${baseUrl}/workspaces/${workspace.id}/sources`,
+      );
+      assert.equal(importedSources.status, 200);
+      const importedSourceList = await importedSources.json() as Array<{
+        id: string;
+        workspaceId: string;
+        sourceType: string;
+      }>;
+      const youtubeSource = importedSourceList.find((source) => source.id === imported.sourceId);
+      assert.equal(youtubeSource?.workspaceId, workspace.id);
+      assert.equal(youtubeSource?.sourceType, "url");
     } finally {
       globalThis.fetch = originalFetch;
-      delete process.env.YOUTUBE_API_KEY;
-      delete process.env.YOUTUBE_ACCESS_TOKEN;
+      if (originalYouTubeApiKey === undefined) delete process.env.YOUTUBE_API_KEY;
+      else process.env.YOUTUBE_API_KEY = originalYouTubeApiKey;
+      if (originalYouTubeAccessToken === undefined) delete process.env.YOUTUBE_ACCESS_TOKEN;
+      else process.env.YOUTUBE_ACCESS_TOKEN = originalYouTubeAccessToken;
     }
 
     const sourceResponse = await fetch(`${baseUrl}/workspaces/${workspace.id}/sources`, {
