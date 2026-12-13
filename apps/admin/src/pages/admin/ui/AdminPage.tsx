@@ -100,7 +100,7 @@ export function AdminPage() {
   useEffect(() => {
     const timer = window.setInterval(() => void refreshJobs(), 3000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [selectedWorkspaceId]);
 
   async function createWorkspace() {
     if (!workspaceName.trim()) return;

@@ -187,7 +187,7 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
     const missingBody = await missing.json() as { error: { code: string } };
     assert.equal(missingBody.error.code, "NOT_FOUND");
 
-    const artifact = await fetch(`${baseUrl}/artifacts/${job.id}`);
+    const artifact = await fetch(`${baseUrl}/artifacts/${job.id}?workspaceId=${encodeURIComponent(workspace.id)}`);
     assert.equal(artifact.status, 404);
   } catch (error) {
     console.error("API test assertion failed", error);

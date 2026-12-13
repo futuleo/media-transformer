@@ -1,6 +1,7 @@
 import {
   Controller,
   Body,
+  BadRequestException,
   Get,
   Query,
   NotFoundException,
@@ -42,9 +43,16 @@ export class MediaController {
   }
 
   @Get(":id/file")
-  file(@Param("id") id: string): StreamableFile {
+  file(
+    @Param("id") id: string,
+    @Query("workspaceId") workspaceId?: string,
+  ): StreamableFile {
+    if (!workspaceId) throw new BadRequestException("workspaceId is required");
     const media = this.mediaService.get(id);
     if (!media) throw new NotFoundException("Media not found");
+    if (workspaceId && media.workspaceId !== workspaceId) {
+      throw new NotFoundException("Media not found");
+    }
     return new StreamableFile(createReadStream(media.path), {
       type: media.contentType ?? "application/octet-stream",
       disposition: `inline; filename="${media.originalName.replace(/["\\]/g, "_")}"`,
