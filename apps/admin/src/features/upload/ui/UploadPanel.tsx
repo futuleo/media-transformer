@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { Media } from "../../../shared/types/contracts";
+import type { Media, Source } from "../../../shared/types/contracts";
 import { mediaApi } from "../../../shared/api/mediaApi";
 import { MediaCard } from "../../../entities/media/ui/MediaCard";
 
@@ -8,18 +8,23 @@ export function UploadPanel({
   selectedId,
   workspaceId,
   onMedia,
+  onSource,
 }: {
   media: Media[];
   selectedId: string | null;
   workspaceId: string | null;
   onMedia: (item: Media) => void;
+  onSource?: (item: Source) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [choice, setChoice] = useState<"file" | "url">("file");
+  const [choice, setChoice] = useState<"file" | "url" | "text" | "pdf">("file");
   const [url, setUrl] = useState("");
   const [rightsConfirmed, setRightsConfirmed] = useState(false);
+  const [textName, setTextName] = useState("");
+  const [text, setText] = useState("");
+  const textInputRef = useRef<HTMLInputElement>(null);
 
   async function upload(file: File) {
     setUploading(true);
@@ -46,6 +51,42 @@ export function UploadPanel({
       );
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "YouTube import failed");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function createTextSource() {
+    if (!workspaceId || !textName.trim() || !text.trim() || !rightsConfirmed) return;
+    setUploading(true);
+    setError(null);
+    try {
+      const source = await mediaApi.createTextSource(workspaceId, {
+        name: textName.trim(),
+        text,
+        rightsConfirmed,
+      });
+      onSource?.(source);
+      setTextName("");
+      setText("");
+      setRightsConfirmed(false);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Text source import failed");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function uploadPdf(file: File) {
+    if (!workspaceId) return;
+    setUploading(true);
+    setError(null);
+    try {
+      const source = await mediaApi.uploadPdfSource(workspaceId, file, rightsConfirmed);
+      onSource?.(source);
+      setRightsConfirmed(false);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "PDF source import failed");
     } finally {
       setUploading(false);
     }
@@ -85,6 +126,32 @@ export function UploadPanel({
             <small>Import accessible captions</small>
           </span>
         </label>
+        <label className={choice === "text" ? "is-active" : ""}>
+          <input
+            type="radio"
+            name="source-type"
+            value="text"
+            checked={choice === "text"}
+            onChange={() => setChoice("text")}
+          />
+          <span>
+            <strong>Text</strong>
+            <small>Paste authorized text</small>
+          </span>
+        </label>
+        <label className={choice === "pdf" ? "is-active" : ""}>
+          <input
+            type="radio"
+            name="source-type"
+            value="pdf"
+            checked={choice === "pdf"}
+            onChange={() => setChoice("pdf")}
+          />
+          <span>
+            <strong>PDF</strong>
+            <small>Extract and index pages</small>
+          </span>
+        </label>
       </fieldset>
       {choice === "url" ? (
         <div className="url-import">
@@ -115,6 +182,78 @@ export function UploadPanel({
             {uploading ? "Importing…" : "Import captions"}
           </button>
         </div>
+      ) : choice === "text" ? (
+        <div className="url-import">
+          <label htmlFor="text-source-name">Source name</label>
+          <input
+            id="text-source-name"
+            value={textName}
+            onChange={(event) => setTextName(event.target.value)}
+            placeholder="Internal briefing"
+            disabled={uploading}
+          />
+          <label htmlFor="text-source-content">Text</label>
+          <textarea
+            id="text-source-content"
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            placeholder="Paste or type source text"
+            rows={8}
+            disabled={uploading}
+          />
+          <label className="rights-confirmation">
+            <input
+              type="checkbox"
+              checked={rightsConfirmed}
+              onChange={(event) => setRightsConfirmed(event.target.checked)}
+              disabled={uploading}
+            />
+            I confirm this text is authorized for use in this workspace.
+          </label>
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={uploading || !textName.trim() || !text.trim() || !rightsConfirmed}
+            onClick={() => void createTextSource()}
+          >
+            {uploading ? "Indexing…" : "Add text source"}
+          </button>
+        </div>
+      ) : choice === "pdf" ? (
+        <>
+          <label className="rights-confirmation">
+            <input
+              type="checkbox"
+              checked={rightsConfirmed}
+              onChange={(event) => setRightsConfirmed(event.target.checked)}
+              disabled={uploading}
+            />
+            I confirm this PDF is authorized for use in this workspace.
+          </label>
+          <button
+            className="dropzone"
+            type="button"
+            onClick={() => textInputRef.current?.click()}
+            disabled={uploading || !rightsConfirmed}
+          >
+            <span className="dropzone__icon" aria-hidden="true">
+              ＋
+            </span>
+            <strong>{uploading ? "Indexing…" : "Choose a PDF"}</strong>
+            <small>PDF documents, page evidence included</small>
+          </button>
+          <input
+            ref={textInputRef}
+            hidden
+            type="file"
+            accept="application/pdf,.pdf"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) void uploadPdf(file);
+              event.target.value = "";
+            }}
+          />
+        </>
       ) : (
         <>
           <button

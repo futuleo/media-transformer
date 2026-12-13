@@ -52,6 +52,24 @@ test("Upload and job controls expose explicit rights and workspace-scoped action
   assert.match(api, /\/jobs\/\$\{id\}\/retry/);
 });
 
+test("RAG UI exposes text/PDF ingest and source-scoped evidence preview", () => {
+  const panel = readFileSync(join(process.cwd(), "src/features/upload/ui/UploadPanel.tsx"), "utf8");
+  const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
+  const api = readFileSync(join(process.cwd(), "src/shared/api/mediaApi.ts"), "utf8");
+  assert.match(panel, /Text/);
+  assert.match(panel, /PDF/);
+  assert.match(panel, /rightsConfirmed/);
+  assert.match(page, /RAG context preview/);
+  assert.match(page, /Source scope|RAG source scope/);
+  assert.match(page, /charStart|Char/);
+  assert.match(page, /Page/);
+  assert.match(api, /sources\/text/);
+  assert.match(api, /sources\/pdf/);
+  assert.match(api, /rag\/preview/);
+  assert.match(page, /Retrieved chunks/);
+  assert.match(page, /section summaries|final overview/);
+});
+
 test("Job UI loads providers and requires explicit external traffic acknowledgement", () => {
   const jobConfig = readFileSync(
     join(process.cwd(), "src/features/job-config/ui/JobConfig.tsx"),

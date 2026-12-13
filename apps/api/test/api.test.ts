@@ -212,6 +212,72 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
     const source = (await sourceResponse.json()) as { id: string; workspaceId: string };
     assert.equal(source.workspaceId, workspace.id);
 
+    const textDenied = await fetch(`${baseUrl}/workspaces/${workspace.id}/sources/text`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Private notes",
+        text: "Workspace-only research notes.",
+        rightsConfirmed: false,
+      }),
+    });
+    assert.equal(textDenied.status, 400);
+
+    const textResponse = await fetch(`${baseUrl}/workspaces/${workspace.id}/sources/text`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Private notes",
+        text: "Workspace-only research notes.",
+        rightsConfirmed: true,
+      }),
+    });
+    assert.equal(textResponse.status, 201);
+    const textSource = (await textResponse.json()) as {
+      id: string;
+      workspaceId: string;
+      sourceType: string;
+    };
+    assert.equal(textSource.workspaceId, workspace.id);
+    assert.equal(textSource.sourceType, "text");
+
+    const ragPreview = await fetch(
+      `${baseUrl}/workspaces/${workspace.id}/rag/preview?q=${encodeURIComponent("research")}&sourceIds=${textSource.id}`,
+    );
+    assert.equal(ragPreview.status, 200);
+    const ragResults = (await ragPreview.json()) as Array<{
+      entityType: string;
+      sourceId: string;
+      charStart?: number;
+      charEnd?: number;
+    }>;
+    assert.equal(ragResults[0]?.entityType, "document");
+    assert.equal(ragResults[0]?.sourceId, textSource.id);
+    assert.equal(typeof ragResults[0]?.charStart, "number");
+    assert.equal(typeof ragResults[0]?.charEnd, "number");
+
+    const indexingStatus = await fetch(`${baseUrl}/workspaces/${workspace.id}/indexing-status`);
+    assert.equal(indexingStatus.status, 200);
+    const status = (await indexingStatus.json()) as {
+      workspaceId: string;
+      documentChunkCount: number;
+    };
+    assert.equal(status.workspaceId, workspace.id);
+    assert.ok(status.documentChunkCount >= 1);
+
+    const pdfDenied = new FormData();
+    pdfDenied.set(
+      "file",
+      new Blob(["%PDF-1.4 synthetic"], { type: "application/pdf" }),
+      "notes.pdf",
+    );
+    pdfDenied.set("rightsConfirmed", "false");
+    const pdfDeniedResponse = await fetch(`${baseUrl}/workspaces/${workspace.id}/sources/pdf`, {
+      method: "POST",
+      body: pdfDenied,
+    });
+    assert.equal(pdfDeniedResponse.status, 400);
+
     const sources = await fetch(`${baseUrl}/workspaces/${workspace.id}/sources`);
     assert.equal(sources.status, 200);
     const sourceList = (await sources.json()) as Array<{ id: string }>;

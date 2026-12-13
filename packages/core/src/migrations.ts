@@ -286,4 +286,26 @@ export const CORE_MIGRATIONS: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_document_overviews_workspace ON document_overviews(workspace_id);
     `,
   },
+  {
+    version: 7,
+    name: "legacy_document_chunks_compatibility",
+    sql: `
+      CREATE TABLE IF NOT EXISTS document_chunks (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL,
+        source_id TEXT NOT NULL,
+        media_id TEXT,
+        page_number INTEGER,
+        char_start INTEGER NOT NULL,
+        char_end INTEGER NOT NULL,
+        text TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY(workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
+        FOREIGN KEY(source_id) REFERENCES sources(id) ON DELETE CASCADE,
+        FOREIGN KEY(media_id) REFERENCES media(id) ON DELETE SET NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_document_chunks_workspace ON document_chunks(workspace_id);
+      CREATE INDEX IF NOT EXISTS idx_document_chunks_source ON document_chunks(source_id);
+    `,
+  },
 ];

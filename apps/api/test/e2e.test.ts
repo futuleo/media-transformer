@@ -55,6 +55,36 @@ test("E2E fixture: workspace upload to Ollama-backed timestamped artifact", asyn
     assert.equal(workspaceResponse.status, 201);
     const workspace = (await workspaceResponse.json()) as { id: string };
 
+    const deniedSource = await fetch(`${baseUrl}/workspaces/${workspace.id}/sources/text`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Denied notes",
+        text: "Rights have not been confirmed.",
+        rightsConfirmed: false,
+      }),
+    });
+    assert.equal(deniedSource.status, 400);
+
+    const allowedSource = await fetch(`${baseUrl}/workspaces/${workspace.id}/sources/text`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Authorized notes",
+        text: "The authorized source contains launch evidence.",
+        rightsConfirmed: true,
+      }),
+    });
+    assert.equal(allowedSource.status, 201);
+    const scopedSource = (await allowedSource.json()) as { id: string };
+
+    const scopedPreview = await fetch(
+      `${baseUrl}/workspaces/${workspace.id}/rag/preview?q=${encodeURIComponent("launch")}&sourceIds=${scopedSource.id}`,
+    );
+    assert.equal(scopedPreview.status, 200);
+    const scopedResults = (await scopedPreview.json()) as Array<{ sourceId?: string }>;
+    assert.ok(scopedResults.every((result) => result.sourceId === scopedSource.id));
+
     const form = new FormData();
     form.set(
       "file",

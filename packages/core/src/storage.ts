@@ -1,5 +1,5 @@
 import Database from "better-sqlite3";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type {
@@ -439,32 +439,83 @@ export class SQLiteStore {
     transaction();
   }
 
-  addDocumentImport(media: Media, source: Source, extraction: SourceExtractionResult): void {
+  addDocumentImport(
+    sourceOrMedia: Source | Media,
+    textOrSource: string | Source,
+    optionsOrExtraction:
+      | { media?: Media; pages?: Array<{ pageNumber: number; text: string }> }
+      | SourceExtractionResult = {},
+  ): void {
     const transaction = this.db.transaction(() => {
-      this.db
-        .prepare(
-          `
-        INSERT INTO media (
-          id, workspace_id, source_id, original_name, path, sha256,
-          duration_seconds, content_type, created_at
-        )
-        VALUES (
-          @id, @workspaceId, @sourceId, @originalName, @path, @sha256,
-          @durationSeconds, @contentType, @createdAt
-        )
-      `,
-        )
-        .run({
-          id: media.id,
-          workspaceId: media.workspaceId ?? null,
-          sourceId: source.id,
-          originalName: media.originalName,
-          path: media.path,
-          sha256: media.sha256,
-          durationSeconds: media.durationSeconds ?? null,
-          contentType: media.contentType ?? null,
-          createdAt: media.createdAt,
-        });
+      let source: Source;
+      let media: Media | undefined;
+      let chunks: ChunkDocument[] = [];
+
+      if (typeof textOrSource === "string") {
+        source = sourceOrMedia as Source;
+        const options = optionsOrExtraction as {
+          media?: Media;
+          pages?: Array<{ pageNumber: number; text: string }>;
+        };
+        media = options.media;
+        const text = textOrSource;
+        const pageGroups = options.pages?.length
+          ? options.pages
+          : [{ pageNumber: undefined, text }];
+        let globalOffset = 0;
+        for (const page of pageGroups) {
+          const pageText = page.text ?? "";
+          const pageStart = globalOffset;
+          for (let offset = 0; offset < pageText.length; offset += 1000) {
+            const chunkText = pageText.slice(offset, offset + 1000);
+            if (!chunkText) continue;
+            const charStart = pageStart + offset;
+            chunks.push({
+              sourceId: source.id,
+              workspaceId: source.workspaceId,
+              text: chunkText,
+              sourceType: "text",
+              startOffset: charStart,
+              endOffset: charStart + chunkText.length,
+              pageStart: page.pageNumber,
+              pageEnd: page.pageNumber,
+              sha256: createHash("sha256").update(chunkText).digest("hex"),
+            });
+          }
+          globalOffset += pageText.length;
+        }
+      } else {
+        media = sourceOrMedia as Media;
+        source = textOrSource;
+        chunks = (optionsOrExtraction as SourceExtractionResult).chunks ?? [];
+      }
+
+      if (media) {
+        this.db
+          .prepare(
+            `
+          INSERT INTO media (
+            id, workspace_id, source_id, original_name, path, sha256,
+            duration_seconds, content_type, created_at
+          )
+          VALUES (
+            @id, @workspaceId, @sourceId, @originalName, @path, @sha256,
+            @durationSeconds, @contentType, @createdAt
+          )
+        `,
+          )
+          .run({
+            id: media.id,
+            workspaceId: media.workspaceId ?? null,
+            sourceId: source.id,
+            originalName: media.originalName,
+            path: media.path,
+            sha256: media.sha256,
+            durationSeconds: media.durationSeconds ?? null,
+            contentType: media.contentType ?? null,
+            createdAt: media.createdAt,
+          });
+      }
       this.db
         .prepare(
           `
@@ -483,7 +534,7 @@ export class SQLiteStore {
           workspaceId: source.workspaceId,
           name: source.name,
           sourceType: source.sourceType,
-          mediaId: media.id,
+          mediaId: media?.id ?? source.mediaId ?? null,
           externalUri: source.externalUri ?? null,
           status: source.status,
           createdAt: source.createdAt,
@@ -496,7 +547,7 @@ export class SQLiteStore {
         )
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
-      for (const chunk of extraction.chunks) {
+      for (const chunk of chunks) {
         insertChunk.run(
           randomUUID(),
           chunk.sourceId,
@@ -508,6 +559,28 @@ export class SQLiteStore {
           chunk.pageStart ?? null,
           chunk.pageEnd ?? null,
           chunk.sha256,
+        );
+      }
+
+      const insertDocumentChunk = this.db.prepare(`
+        INSERT INTO document_chunks (
+          id, workspace_id, source_id, media_id, page_number,
+          char_start, char_end, text, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      for (const chunk of chunks) {
+        const id = randomUUID();
+        insertDocumentChunk.run(
+          id,
+          source.workspaceId,
+          source.id,
+          media?.id ?? source.mediaId ?? null,
+          chunk.pageStart ?? null,
+          chunk.startOffset,
+          chunk.endOffset,
+          chunk.text,
+          source.createdAt,
         );
       }
       this.reindexDocumentSource(source.id);
@@ -531,7 +604,6 @@ export class SQLiteStore {
       sha256: row.sha256,
     }));
   }
-
   listMedia(): Media[] {
     const rows = this.db
       .prepare("SELECT * FROM media ORDER BY created_at DESC")
@@ -1655,12 +1727,27 @@ export class SQLiteStore {
     return this.getSource(created.id) ?? created;
   }
 
-  search(query: string, workspaceId?: string, sourceId?: string): SearchResult[] {
+  search(query: string, workspaceId?: string, sourceId?: string | string[]): SearchResult[] {
     return this.searchContent(query, workspaceId, sourceId).map((result) => {
       const kind = result.entityType;
       const startSeconds = result.startSeconds;
+      let documentEvidence: { charStart?: number; charEnd?: number; pageNumber?: number } = {};
+      if (result.entityType === "document") {
+        const chunk = this.db
+          .prepare("SELECT char_start, char_end, page_number FROM document_chunks WHERE id = ?")
+          .get(result.entityId) as
+          { char_start: number; char_end: number; page_number: number | null } | undefined;
+        if (chunk) {
+          documentEvidence = {
+            charStart: chunk.char_start,
+            charEnd: chunk.char_end,
+            pageNumber: chunk.page_number ?? undefined,
+          };
+        }
+      }
       return {
         ...result,
+        ...documentEvidence,
         id: result.entityId,
         kind,
         text: result.excerpt,
@@ -1719,11 +1806,10 @@ export class SQLiteStore {
         entity_type, entity_id, workspace_id, source_id, media_id, job_id,
         start_seconds, end_seconds, content
       )
-      SELECT 'document', sc.id, sc.workspace_id, sc.source_id,
-        s.media_id, NULL, NULL, NULL, sc.text
-      FROM source_chunks sc
-      JOIN sources s ON s.id = sc.source_id
-      WHERE sc.source_id = ?
+      SELECT 'document', dc.id, dc.workspace_id, dc.source_id,
+        dc.media_id, NULL, dc.char_start, dc.char_end, dc.text
+      FROM document_chunks dc
+      WHERE dc.source_id = ?
     `,
       )
       .run(sourceId);
@@ -1743,7 +1829,38 @@ export class SQLiteStore {
     return rows.map((row) => this.mapSource(row));
   }
 
-  searchContent(query: string, workspaceId?: string, sourceId?: string): SearchResult[] {
+  getIndexingStatus(workspaceId: string): {
+    workspaceId: string;
+    sourceCount: number;
+    documentChunkCount: number;
+    processingSourceCount: number;
+  } {
+    const sourceCount = (
+      this.db
+        .prepare("SELECT COUNT(*) AS count FROM sources WHERE workspace_id = ?")
+        .get(workspaceId) as { count: number }
+    ).count;
+    const documentChunkCount = (
+      this.db
+        .prepare("SELECT COUNT(*) AS count FROM document_chunks WHERE workspace_id = ?")
+        .get(workspaceId) as { count: number }
+    ).count;
+    const processingSourceCount = (
+      this.db
+        .prepare(
+          "SELECT COUNT(*) AS count FROM sources WHERE workspace_id = ? AND status = 'processing'",
+        )
+        .get(workspaceId) as { count: number }
+    ).count;
+    return {
+      workspaceId,
+      sourceCount,
+      documentChunkCount,
+      processingSourceCount,
+    };
+  }
+
+  searchContent(query: string, workspaceId?: string, sourceId?: string | string[]): SearchResult[] {
     const trimmed = query.trim();
     if (!trimmed) return [];
     const match = `"${trimmed.replace(/"/g, '""')}"`;
@@ -1753,9 +1870,15 @@ export class SQLiteStore {
       conditions.push("workspace_id = @workspaceId");
       values.workspaceId = workspaceId;
     }
-    if (sourceId) {
+    if (typeof sourceId === "string" && sourceId) {
       conditions.push("source_id = @sourceId");
       values.sourceId = sourceId;
+    } else if (Array.isArray(sourceId) && sourceId.length) {
+      const placeholders = sourceId.map((_, index) => `@sourceId${index}`);
+      placeholders.forEach((placeholder, index) => {
+        values[`sourceId${index}`] = sourceId[index];
+      });
+      conditions.push(`source_id IN (${placeholders.join(", ")})`);
     }
     const rows = this.db
       .prepare(

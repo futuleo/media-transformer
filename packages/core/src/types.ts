@@ -108,6 +108,21 @@ export interface SearchResult {
   kind?: "transcript" | "output" | "document";
   text?: string;
   timestampUrl?: string;
+  charStart?: number;
+  charEnd?: number;
+  pageNumber?: number;
+}
+
+export interface DocumentChunk {
+  id: string;
+  workspaceId: WorkspaceId;
+  sourceId: SourceId;
+  mediaId?: string;
+  pageNumber?: number;
+  charStart: number;
+  charEnd: number;
+  text: string;
+  createdAt: string;
 }
 
 export interface Media {

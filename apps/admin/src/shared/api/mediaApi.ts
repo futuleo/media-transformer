@@ -100,6 +100,37 @@ export const mediaApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }),
+  createTextSource: (
+    workspaceId: string,
+    body: { name: string; text: string; rightsConfirmed: boolean },
+  ) =>
+    request<Source>(`/workspaces/${workspaceId}/sources/text`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  uploadPdfSource: (workspaceId: string, file: File, rightsConfirmed: boolean) => {
+    const body = new FormData();
+    body.append("file", file);
+    body.append("rightsConfirmed", String(rightsConfirmed));
+    return request<Source>(`/workspaces/${workspaceId}/sources/pdf`, {
+      method: "POST",
+      body,
+    });
+  },
   search: (workspaceId: string, query: string) =>
     request<SearchResult[]>(`/workspaces/${workspaceId}/search?q=${encodeURIComponent(query)}`),
+  previewRag: (workspaceId: string, query: string, sourceIds?: string[]) => {
+    const scope = sourceIds?.length ? `&sourceIds=${encodeURIComponent(sourceIds.join(","))}` : "";
+    return request<SearchResult[]>(
+      `/workspaces/${workspaceId}/rag/preview?q=${encodeURIComponent(query)}${scope}`,
+    );
+  },
+  indexingStatus: (workspaceId: string) =>
+    request<{
+      workspaceId: string;
+      sourceCount: number;
+      documentChunkCount: number;
+      processingSourceCount: number;
+    }>(`/workspaces/${workspaceId}/indexing-status`),
 };
