@@ -13,7 +13,7 @@ import {
   parseAndValidatePromptOutput,
   runMediaJob,
 } from "../src/index.js";
-import type { ChatProvider, Evidence, Job, Media, TranscriptSegment, Transcriber } from "../src/types.js";
+import type { ChatProvider, Job, Media, TranscriptSegment, Transcriber } from "../src/types.js";
 
 function temporaryStore(testName: string): { store: SQLiteStore; directory: string } {
   const directory = mkdtempSync(join(tmpdir(), `media-transformer-${testName}-`));

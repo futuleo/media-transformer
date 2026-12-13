@@ -39,7 +39,10 @@ export function AdminPage() {
     processingSourceCount: number;
   } | null>(null);
   const activeWorkspaceRef = useRef(selectedWorkspaceId);
-  activeWorkspaceRef.current = selectedWorkspaceId;
+
+  useEffect(() => {
+    activeWorkspaceRef.current = selectedWorkspaceId;
+  }, [selectedWorkspaceId]);
 
   async function refreshJobs() {
     try {
@@ -185,14 +188,6 @@ export function AdminPage() {
         .then(setIndexingStatus)
         .catch((cause) => setError(cause instanceof Error ? cause.message : "Could not load indexing status"));
     }
-  }
-
-  function selectMedia(item: Media) {
-    setSelectedMediaId(item.id);
-    setExternalTrafficAcknowledged(false);
-    setRetryExternalAcknowledged(false);
-    const source = sources.find((candidate) => candidate.mediaId === item.id);
-    setSelectedSourceId(source?.id ?? null);
   }
 
   function selectSource(source: Source) {
