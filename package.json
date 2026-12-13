@@ -19,8 +19,11 @@
     "test:e2e": "npm run test:e2e --workspace @media-transformer/api",
     "eval": "promptfoo eval -c evals/promptfoo.yaml",
     "test:eval-provider": "node --test evals/providers/*.test.mjs",
-    "eval:gate": "npm run test:eval-provider && mkdir -p evals/results && promptfoo eval -c evals/promptfoo.ci.yaml --no-cache --no-share --no-progress-bar --no-table -o evals/results/promptfoo-ci.json && node evals/gate.mjs",
+    "test:eval-mlflow": "node --test evals/mlflow.test.mjs",
+    "eval:gate": "npm run test:eval-provider && node --test evals/gate.test.mjs && node evals/run-gate.mjs",
+    "eval:mlflow": "npm run eval:gate -- --mlflow",
     "eval:external": "test \"$MEDIA_TRANSFORMER_EVAL_EXTERNAL\" = 1 && promptfoo eval -c evals/promptfoo.external.yaml",
+    "dev:mlflow": "node evals/mlflow-server.mjs",
     "dev:api": "cd apps/api && npm run start:dev",
     "dev:cli": "cd apps/cli && npm run dev",
     "dev:admin": "cd apps/admin && npm run dev"

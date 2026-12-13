@@ -7,6 +7,7 @@ import {
   OnModuleInit,
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { OUTPUT_FORMATS, JobCancelledError, runMediaJob, type Job } from "@media-transformer/core";
 import type { ArtifactDto, CreateJobDto, JobDetailDto, JobProgressDto } from "./dto.js";
 import { InMemoryJobQueue } from "./job.queue.js";
@@ -53,6 +54,27 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
       ? this.mediaService.get(dto.mediaId)
       : this.storage.store.listMedia()[0];
     if (!media) throw new NotFoundException("Media not found");
+    if (media.fileStatus === "deleted") {
+      throw new HttpException(
+        {
+          code: "MEDIA_FILE_DELETED",
+          message: "Original media file was deleted after a successful job; re-upload to run again",
+          details: { mediaId: media.id },
+        },
+        409,
+      );
+    }
+
+    if (!existsSync(media.path)) {
+      throw new HttpException(
+        {
+          code: "MEDIA_FILE_MISSING",
+          message: "Original media file is unavailable",
+          details: { mediaId: media.id },
+        },
+        409,
+      );
+    }
 
     const workspaceId =
       dto.workspaceId ?? media.workspaceId ?? this.storage.store.ensureDefaultWorkspace().id;
@@ -110,6 +132,8 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
       workspaceId,
       sourceId,
       mediaId: media.id,
+      ragMode: dto.ragMode ?? false,
+      ragTopK: dto.ragTopK ?? 8,
       status: "queued",
       goal: dto.goal.trim(),
       outputFormat,
@@ -192,6 +216,8 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
       goal: job.goal,
       outputFormat: job.outputFormat,
       provider: job.provider,
+      ragMode: job.ragMode,
+      ragTopK: job.ragTopK,
       externalTrafficAcknowledged,
     });
   }

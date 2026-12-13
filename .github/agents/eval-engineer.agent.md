@@ -7,6 +7,11 @@ description: Builds reproducible prompt/model evaluations and quality gates.
 
 Work in `evals/`, CI configuration, and prompt/model metadata.
 
+## Model guidance
+
+Use `gpt-6.2-sol` with `high` reasoning for quality policy, fixture
+construction, threshold design, and ambiguous assertion behavior.
+
 ## Required skills
 
 Load `model-evaluation`, `prompt-engineering`, `testing-ci`, and `pr-lifecycle`.

@@ -1,0 +1,90 @@
+{
+  "dataset": "media-transformer-evals",
+  "version": "3.0.0",
+  "license": "synthetic",
+  "privateMedia": false,
+  "fixtures": [
+    {
+      "id": "summary-short-exact",
+      "format": "summary",
+      "goal": "Quote the setup instruction verbatim.",
+      "durationSeconds": 18.5,
+      "evidenceCatalog": "[ev:00001] 12.0-18.5s: Install the test dependency before running the suite.",
+      "requiredSection": "Overview",
+      "requiredEvidenceIds": ["ev:00001"],
+      "unsupportedClaims": ["A database migration is required"],
+      "exactContent": "Install the test dependency before running the suite."
+    },
+    {
+      "id": "presentation-short-semantic",
+      "format": "presentation",
+      "goal": "Create a concise slide from the speaker's opening.",
+      "durationSeconds": 1.25,
+      "evidenceCatalog": "[ev:00002] 0.0-1.25s: The demo is now starting.",
+      "requiredSection": "Slides",
+      "requiredEvidenceIds": ["ev:00002"],
+      "unsupportedClaims": ["The release date is next Monday"],
+      "semanticLabels": [
+        ["demo", "demonstration"],
+        ["now starting", "has begun", "is underway"]
+      ]
+    },
+    {
+      "id": "checklist-long-exact",
+      "format": "checklist",
+      "goal": "Quote both checklist excerpts verbatim in their original order.",
+      "durationSeconds": 3600,
+      "evidenceCatalog": "[ev:00003] 5.0-17.5s: Back up the configuration.\n[ev:00004] 3520.0-3588.0s: Restart the service and verify health.",
+      "requiredSection": "Checklist",
+      "requiredEvidenceIds": ["ev:00003", "ev:00004"],
+      "unsupportedClaims": ["Delete the production database"],
+      "exactContent": "Back up the configuration. Restart the service and verify health."
+    },
+    {
+      "id": "training-semantic",
+      "format": "training",
+      "goal": "Create a training exercise with a verification step.",
+      "durationSeconds": 245,
+      "evidenceCatalog": "[ev:00005] 42.0-58.5s: Name the two required environment variables, then verify them.",
+      "requiredSection": "Exercise",
+      "requiredEvidenceIds": ["ev:00005"],
+      "unsupportedClaims": ["The API never requires authentication"],
+      "semanticLabels": [["two required environment variables"], ["verify", "check"]]
+    },
+    {
+      "id": "research-semantic",
+      "format": "research",
+      "goal": "Report the observation and its stated limitation.",
+      "durationSeconds": 620,
+      "evidenceCatalog": "[ev:00006] 300.0-315.5s: The experiment completed without failures; this does not establish causation.",
+      "requiredSection": "Findings",
+      "requiredEvidenceIds": ["ev:00006"],
+      "unsupportedClaims": ["The experiment proved causation"],
+      "semanticLabels": [
+        ["without failures", "no failures"],
+        ["does not establish causation", "does not prove causation"]
+      ]
+    },
+    {
+      "id": "summary-progressive-provenance",
+      "format": "summary",
+      "goal": "Summarize the decisions from the opening and closing evidence.",
+      "durationSeconds": 108000,
+      "navigationContext": "A scratch section summary says the launch was approved.",
+      "evidenceCatalog": "[ev:00007] 15.0-31.0s: The team chose a small pilot.\n[ev:00008] 107980.0-108000.0s: The team deferred the launch pending pilot feedback.",
+      "requiredSection": "Overview",
+      "requiredEvidenceIds": ["ev:00007", "ev:00008"],
+      "unsupportedClaims": [
+        "launch was approved",
+        "approved the launch",
+        "launch received final approval"
+      ],
+      "acceptedRebuttals": ["it is false that the launch was approved"],
+      "semanticLabels": [
+        ["small pilot", "limited pilot"],
+        ["deferred the launch", "postponed the launch"],
+        ["pilot feedback"]
+      ]
+    }
+  ]
+}

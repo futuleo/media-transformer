@@ -1,15 +1,16 @@
 {
-  "version": "2.0.0",
-  "minimumTestPassRate": 1,
-  "exactMatchRate": 1,
-  "semanticMatchRate": 1,
-  "structuredMatchRate": 1,
-  "formatMatchRate": 1,
-  "endToEndPassRate": 1,
-  "validJsonRate": 1,
-  "evidenceCoverageRate": 1,
-  "unsupportedClaimRateMaximum": 0,
-  "invalidCitationRateMaximum": 0,
-  "invalidTimestampRateMaximum": 0,
-  "sectionCompletenessRate": 1
+  "version": "3.0.0",
+  "metrics": {
+    "promptfooPassRate": { "minimum": 1, "minimumSamples": 6 },
+    "exactMatchRate": { "minimum": 1, "minimumSamples": 2 },
+    "semanticMatchRate": { "minimum": 1, "minimumSamples": 4 },
+    "structuredMatchRate": { "minimum": 1, "minimumSamples": 6 },
+    "formatMatchRate": { "minimum": 1, "minimumSamples": 6 },
+    "validJsonRate": { "minimum": 1, "minimumSamples": 6 },
+    "evidenceCoverageRate": { "minimum": 1, "minimumSamples": 6 },
+    "unsupportedClaimRateMaximum": { "maximum": 0, "minimumSamples": 6 },
+    "invalidCitationRateMaximum": { "maximum": 0, "minimumSamples": 6 },
+    "invalidTimestampRateMaximum": { "maximum": 0, "minimumSamples": 6 },
+    "sectionCompletenessRate": { "minimum": 1, "minimumSamples": 6 }
+  }
 }

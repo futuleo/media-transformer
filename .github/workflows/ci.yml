@@ -29,3 +29,5 @@ jobs:
         run: npm run format:check
       - name: Evaluation quality gate
         run: npm run eval:gate
+      - name: Offline MLflow exporter tests
+        run: npm run test:eval-mlflow

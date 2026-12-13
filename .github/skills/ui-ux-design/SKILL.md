@@ -1,6 +1,6 @@
 ---
 name: ui-ux-design
-description: Defines media-transformer screen flow, interaction states, responsive behavior, accessibility, and concise design handoff documentation.
+description: Defines media-transformer screen flow, interaction states, responsive behavior, accessibility, and implementation handoff documentation.
 ---
 
 # UI/UX design
@@ -16,6 +16,10 @@ Use one primary workspace flow with a clear top-level navigation:
 5. **Jobs** - show queued, running, completed, failed, cancelled, and retryable work.
 6. **Evidence** - inspect transcript segments and seek timestamped evidence.
 7. **Output** - preview the generated artifact and malformed-output fallback.
+
+Also cover text/PDF source import, RAG scope/search, and optional bounded
+progressive summaries for long media. Keep these within the Source, Rights,
+Setup, Jobs, Evidence, and Output states rather than creating unrelated screens.
 
 ## Information hierarchy
 

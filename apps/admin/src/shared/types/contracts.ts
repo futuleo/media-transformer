@@ -8,7 +8,18 @@ export interface Provider {
   endpointHost?: string;
 }
 
+export type MediaFileStatus = "available" | "deleted";
+
+/** Server-configured aggregate limit for retained (pending) original media. */
+export interface MediaLimits {
+  limitGb: number;
+  pendingGb: number;
+  remainingGb: number;
+}
+
 export interface Media {
+  /** "deleted" once the original file was removed after a successful job. */
+  fileStatus?: MediaFileStatus;
   id: string;
   originalName: string;
   path: string;
@@ -62,7 +73,15 @@ export interface Workspace {
   updatedAt: string;
 }
 
+export interface IndexingStatus {
+  workspaceId: string;
+  sourceCount: number;
+  documentChunkCount: number;
+  processingSourceCount: number;
+}
+
 export interface Source {
+  mediaFileStatus?: MediaFileStatus;
   id: string;
   workspaceId: string;
   name: string;
@@ -75,7 +94,7 @@ export interface Source {
 }
 
 export interface SearchResult {
-  entityType: "transcript" | "output";
+  entityType: "transcript" | "output" | "document";
   entityId: string;
   workspaceId?: string;
   sourceId?: string;
@@ -85,17 +104,13 @@ export interface SearchResult {
   endSeconds?: number;
   excerpt: string;
   rank: number;
+  charStart?: number;
+  charEnd?: number;
+  pageNumber?: number;
 }
 
 export interface JobDetail extends Job {
   output: Record<string, unknown> | null;
   segments: TranscriptSegment[];
   evidence: Evidence[];
-}
-
-export interface Provider {
-  name: string;
-  local: boolean;
-  external: boolean;
-  endpointHost?: string;
 }

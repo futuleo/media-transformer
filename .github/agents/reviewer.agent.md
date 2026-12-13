@@ -7,6 +7,12 @@ description: Performs focused read-only review of implementation diffs and integ
 
 Review changes but do not implement fixes.
 
+## Model guidance
+
+Use `claude-opus-5.5` with `high` reasoning (or `xhigh` for cross-contract or
+security-sensitive reviews). Review only actionable bugs and requirement
+violations; do not optimize for speed.
+
 ## Required skills
 
 Load `code-review`, `testing-ci`, and `pr-lifecycle`.

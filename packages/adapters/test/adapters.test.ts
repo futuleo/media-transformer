@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash } from "node:crypto";
-import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TranscriptionChunk, TranscriptionChunkStore } from "@media-transformer/core";
 import {
-  CaptionVttTranscriber,
   ChatProviderError,
   importYouTubeCaptions,
   LocalSourceError,
@@ -128,6 +127,9 @@ test("Ollama provider validates typed responses", async () => {
     const provider = new OllamaProvider("test-model", "http://127.0.0.1:11434");
     assert.equal(await provider.complete("test"), '{"sections":[]}');
     assert.equal(ollamaRequestBody?.format, "json");
+    assert.deepEqual(ollamaRequestBody?.options, { num_ctx: 8192 });
+    await new OllamaProvider("test-model", "http://127.0.0.1:11434", 1000, 32768).complete("test");
+    assert.deepEqual(ollamaRequestBody?.options, { num_ctx: 32768 });
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -261,20 +263,22 @@ Second cue`;
       text: "Second cue",
     },
   ]);
-  const transcriber = new CaptionVttTranscriber();
-  assert.equal(typeof transcriber.transcribe, "function");
 });
 
-test("text source extraction validates UTF-8 and returns normalized chunks", async () => {
+test("text source extraction keeps UTF-8 content and character offsets", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "text-source-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
   const textPath = join(directory, "notes.md");
-  await writeFile(textPath, "# Hello\n\nUTF-8 text", "utf8");
+  const text = "# Caf\u00e9\n\nUTF-8 text";
+  await writeFile(textPath, text, "utf8");
 
   const extractor = new TextFileSourceExtractor();
   const result = await extractor.extract(textPath, "source-1", "workspace-1");
   assert.equal(result.unavailable.length, 0);
   assert.equal(result.chunks.length, 1);
-  assert.equal(result.chunks[0].text, "# Hello\n\nUTF-8 text");
+  assert.equal(result.chunks[0].text, text);
+  assert.equal(result.chunks[0].startOffset, 0);
+  assert.equal(result.chunks[0].endOffset, text.length);
   assert.equal(result.chunks[0].sourceType, "text");
   assert.equal(result.chunks[0].workspaceId, "workspace-1");
   assert.equal(result.chunks[0].sha256.length, 64);
@@ -293,16 +297,20 @@ test("text source extraction validates UTF-8 and returns normalized chunks", asy
   );
 });
 
-function createMinimalPdf(text: string | null): Buffer {
-  const stream =
-    text === null ? "" : `BT\n/F1 12 Tf\n72 720 Td\n(${text.replace(/[()\\]/g, "\\$&")}) Tj\nET`;
+function createMinimalPdf(pages: Array<string | null>): Buffer {
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    `<< /Type /Pages /Kids [${pages.map((_, i) => `${4 + i * 2} 0 R`).join(" ")}] /Count ${pages.length} >>`,
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    `<< /Length ${Buffer.byteLength(stream, "ascii")} >>\nstream\n${stream}\nendstream`,
   ];
+  for (const text of pages) {
+    const stream =
+      text === null ? "" : `BT\n/F1 12 Tf\n72 720 Td\n(${text.replace(/[()\\]/g, "\\$&")}) Tj\nET`;
+    objects.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${objects.length + 2} 0 R >>`,
+      `<< /Length ${Buffer.byteLength(stream, "ascii")} >>\nstream\n${stream}\nendstream`,
+    );
+  }
   let pdf = "%PDF-1.4\n";
   const offsets = [0];
   for (let index = 0; index < objects.length; index++) {
@@ -319,32 +327,31 @@ function createMinimalPdf(text: string | null): Buffer {
   return Buffer.from(pdf, "ascii");
 }
 
-test("PDF extraction preserves page and character offsets", async () => {
+test("PDF extraction preserves page offsets across an OCR-required page", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "pdf-source-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
   const pdfPath = join(directory, "document.pdf");
-  await writeFile(pdfPath, createMinimalPdf("Hello PDF"));
+  await writeFile(pdfPath, createMinimalPdf(["Hello PDF", null, "Pilot feedback"]));
 
-  const extractor = new PdfSourceExtractor();
-  const result = await extractor.extract(pdfPath, "source-pdf", "workspace-1");
-  assert.equal(result.unavailable.length, 0);
-  assert.equal(result.chunks.length, 1);
-  assert.equal(result.chunks[0].text, "Hello PDF");
-  assert.equal(result.chunks[0].pageStart, 1);
-  assert.equal(result.chunks[0].pageEnd, 1);
-  assert.equal(result.chunks[0].startOffset, 0);
-  assert.equal(result.chunks[0].endOffset, 9);
-});
-
-test("scanned PDF pages return OCR unavailable evidence without text loss", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "pdf-scanned-"));
-  const pdfPath = join(directory, "scanned.pdf");
-  await writeFile(pdfPath, createMinimalPdf(null));
-
-  const result = await new PdfSourceExtractor().extract(pdfPath, "source-scanned", "workspace-1");
-  assert.equal(result.chunks.length, 0);
+  const result = await new PdfSourceExtractor().extract(pdfPath, "source-pdf", "workspace-1");
+  assert.deepEqual(
+    result.chunks.map(({ text, pageStart, pageEnd, startOffset, endOffset }) => [
+      text,
+      pageStart,
+      pageEnd,
+      startOffset,
+      endOffset,
+    ]),
+    [
+      ["Hello PDF", 1, 1, 0, 9],
+      ["Pilot feedback", 3, 3, 11, 25],
+    ],
+  );
   assert.equal(result.unavailable.length, 1);
   assert.equal(result.unavailable[0].code, "OCR_REQUIRED");
-  assert.equal(result.unavailable[0].pageStart, 1);
+  assert.equal(result.unavailable[0].pageStart, 2);
+  assert.equal(result.unavailable[0].startOffset, 10);
+  assert.equal(result.unavailable[0].endOffset, 11);
   assert.equal(result.unavailable[0].retryable, true);
 });
 

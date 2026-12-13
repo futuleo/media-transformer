@@ -1,29 +1,56 @@
 import type {
+  IndexingStatus,
   Job,
   JobDetail,
   Media,
+  MediaLimits,
   Provider,
   SearchResult,
   Source,
   Workspace,
 } from "../types/contracts";
 
-export const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
+export const API_URL = import.meta.env?.VITE_API_URL ?? "http://localhost:8000";
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code?: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_URL}${path}`, init);
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, init);
+  } catch {
+    throw new ApiError(`Could not reach the API at ${API_URL}. Check that it is running.`, 0);
+  }
   if (!response.ok) {
     let message = `Request failed (${response.status})`;
+    let code: string | undefined;
     try {
-      const body = (await response.json()) as { message?: string; error?: { message?: string } };
+      const body = (await response.json()) as {
+        message?: string;
+        error?: { message?: string; code?: string };
+      };
       if (body.error?.message) message = body.error.message;
       else if (body.message) message = body.message;
+      code = body.error?.code;
     } catch {
       // Keep the status-based fallback.
     }
-    throw new Error(message);
+    throw new ApiError(message, response.status, code);
   }
   return (await response.json()) as T;
+}
+
+export function mediaFileUrl(mediaId: string, workspaceId: string): string {
+  return `${API_URL}/media/${encodeURIComponent(mediaId)}/file?workspaceId=${encodeURIComponent(workspaceId)}`;
 }
 
 export const mediaApi = {
@@ -46,6 +73,10 @@ export const mediaApi = {
   listMedia: (workspaceId?: string) =>
     request<Media[]>(
       `/media${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ""}`,
+    ),
+  getMediaLimits: (workspaceId?: string) =>
+    request<MediaLimits>(
+      `/media/limits${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ""}`,
     ),
   uploadMedia: (file: File, workspaceId?: string) => {
     const body = new FormData();
@@ -94,10 +125,9 @@ export const mediaApi = {
       },
     ),
   deleteJob: (id: string, workspaceId: string) =>
-    request<{ deleted: true }>(
-      `/jobs/${id}${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ""}`,
-      { method: "DELETE" },
-    ),
+    request<{ deleted: true }>(`/jobs/${id}?workspaceId=${encodeURIComponent(workspaceId)}`, {
+      method: "DELETE",
+    }),
   listSources: (workspaceId: string) => request<Source[]>(`/workspaces/${workspaceId}/sources`),
   createSource: (
     workspaceId: string,
@@ -123,6 +153,32 @@ export const mediaApi = {
     request<{ deleted: true }>(`/workspaces/${workspaceId}/sources/${sourceId}`, {
       method: "DELETE",
     }),
+  createTextSource: (
+    workspaceId: string,
+    body: { name: string; text: string; rightsConfirmed: boolean },
+  ) =>
+    request<Source>(`/workspaces/${workspaceId}/sources/text`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  uploadPdfSource: (workspaceId: string, file: File, rightsConfirmed: boolean) => {
+    const body = new FormData();
+    body.append("file", file);
+    body.append("rightsConfirmed", String(rightsConfirmed));
+    return request<Source>(`/workspaces/${workspaceId}/sources/pdf`, {
+      method: "POST",
+      body,
+    });
+  },
   search: (workspaceId: string, query: string) =>
     request<SearchResult[]>(`/workspaces/${workspaceId}/search?q=${encodeURIComponent(query)}`),
+  previewRag: (workspaceId: string, query: string, sourceIds?: string[]) => {
+    const scope = sourceIds?.length ? `&sourceIds=${encodeURIComponent(sourceIds.join(","))}` : "";
+    return request<SearchResult[]>(
+      `/workspaces/${workspaceId}/rag/preview?q=${encodeURIComponent(query)}${scope}`,
+    );
+  },
+  indexingStatus: (workspaceId: string) =>
+    request<IndexingStatus>(`/workspaces/${workspaceId}/indexing-status`),
 };

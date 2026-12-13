@@ -1,37 +1,39 @@
 import type { Job } from "../../../shared/types/contracts";
+import { formatDateTime } from "../../../shared/lib/format";
+import { ProgressBar } from "../../../shared/ui/feedback";
+import { formatLabel, isActiveStatus } from "../model/job";
+import { JobStatusBadge } from "./JobStatusBadge";
 
 export function JobCard({
   job,
-  active,
+  sourceName,
+  selected,
   onSelect,
 }: {
   job: Job;
-  active: boolean;
+  sourceName?: string;
+  selected: boolean;
   onSelect: (job: Job) => void;
 }) {
-  const percent = Math.round(job.progress * 100);
+  const active = isActiveStatus(job.status);
   return (
     <button
-      className={`job-card ${active ? "is-selected" : ""}`}
+      className={`job-card ${selected ? "is-selected" : ""}`}
       type="button"
+      aria-current={selected ? "true" : undefined}
       onClick={() => onSelect(job)}
     >
       <span className="job-card__top">
-        <strong>{job.outputFormat}</strong>
-        <span className={`status status--${job.status}`}>{job.status}</span>
+        <strong>{formatLabel(job.outputFormat)}</strong>
+        <JobStatusBadge status={job.status} />
       </span>
-      <span
-        className="progress-track"
-        role="progressbar"
-        aria-label={`${job.outputFormat} job progress`}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={percent}
-      >
-        <span style={{ width: `${percent}%` }} />
-      </span>
+      <span className="job-card__source">{sourceName ?? "Unknown source"}</span>
+      {active ? (
+        <ProgressBar value={job.progress} label={`${formatLabel(job.outputFormat)} job progress`} />
+      ) : null}
       <small>
-        {percent}% · {job.provider}
+        {active ? `${Math.round(job.progress * 100)}% · ` : ""}
+        {job.provider} · {formatDateTime(job.createdAt)}
       </small>
     </button>
   );

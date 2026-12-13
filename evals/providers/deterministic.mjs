@@ -1,45 +1,27 @@
-export default class DeterministicEvidenceProvider {
-  constructor(options = {}) {
-    this.config = options.config || {};
-  }
+import { parseCatalog } from "../catalog.mjs";
 
+export default class DeterministicEvidenceProvider {
   id() {
     return "deterministic-evidence";
   }
 
-  async callApi(prompt, context = {}) {
-    const evidenceCatalog = String(context?.vars?.evidenceCatalog ?? "");
-    const format = String(context?.vars?.format ?? "summary");
-    const expectedOutputJson = context?.vars?.expectedOutputJson;
-    if (typeof expectedOutputJson === "string" && expectedOutputJson.length > 0) {
-      try {
-        return { output: expectedOutputJson };
-      } catch {
-        // Fall through to the deterministic format-specific output.
-      }
+  async callApi(prompt) {
+    const title = /^Section title: (.+)$/m.exec(prompt)?.[1];
+    const duration = Number(/^Media duration seconds: (.+)$/m.exec(prompt)?.[1]);
+    const catalog = /^Evidence catalog:\n([\s\S]+?)\n\nReturn JSON only,/m.exec(prompt)?.[1];
+    if (!title || !catalog || !Number.isFinite(duration)) {
+      return {
+        error: "Rendered prompt is missing the section title, duration, or evidence catalog",
+      };
     }
-    const ids = [...evidenceCatalog.matchAll(/ev:\d+/g)].map((match) => match[0]);
-    const title =
-      {
-        summary: "Overview",
-        presentation: "Slides",
-        checklist: "Checklist",
-        training: "Exercise",
-        research: "Findings",
-      }[format] ?? "Overview";
-
-    const content = evidenceCatalog
-      .replace(/\[ev:\d+\]\s*/g, "")
-      .replace(/\d+(?:\.\d+)?-\d+(?:\.\d+)?s:\s*/g, "")
-      .trim();
-
+    const entries = parseCatalog(catalog, duration);
     return {
       output: JSON.stringify({
         sections: [
           {
             title,
-            content: content || "The supplied evidence has no additional content.",
-            evidence_ids: ids,
+            content: [...entries.values()].map(({ content }) => content).join(" "),
+            evidence_ids: [...entries.keys()],
           },
         ],
       }),
