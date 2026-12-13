@@ -8,6 +8,13 @@ import type {
   Transcriber,
 } from "./types.js";
 import { SQLiteStore } from "./storage.js";
+import {
+  createPromptPlan,
+  createPromptTemplate,
+  evidenceCatalogFor,
+  parseAndValidatePromptOutput,
+  PromptOutputValidationError,
+} from "./prompts.js";
 
 export const OUTPUT_FORMATS: OutputFormat[] = [
   "summary",
@@ -22,22 +29,8 @@ export function formatPrompt(
   outputFormat: OutputFormat,
   transcriptChunks: string[],
 ): string {
-  const instructions: Record<OutputFormat, string> = {
-    summary: "Create an executive summary with decisions, open questions, and timeline.",
-    presentation: "Create a concise presentation with title, sections, slides, and speaker notes.",
-    checklist: "Create an ordered checklist with prerequisites, steps, verification, and mistakes.",
-    training: "Create a training guide with objectives, lessons, exercises, and quiz.",
-    research: "Create a research report with claims, evidence, confidence, and contradictions.",
-  };
-
-  return [
-    "Process transcript evidence only. Do not invent facts.",
-    "Return JSON only. Use {\"sections\":[{\"title\":\"\",\"content\":\"\",\"evidence_ids\":[]}]}.",
-    `Goal: ${goal}`,
-    `Output instruction: ${instructions[outputFormat]}`,
-    "Transcript chunks:",
-    ...transcriptChunks,
-  ].join("\n");
+  const plan = createPromptPlan(goal, outputFormat);
+  return createPromptTemplate(outputFormat).render(plan, transcriptChunks);
 }
 
 export async function runMediaJob(
@@ -65,6 +58,27 @@ export async function runMediaJob(
   };
   store.updateJob(jobId, { progress: 0.1, stages });
   const segments = await transcriber.transcribe(media.path, media.id);
+  for (const segment of segments) {
+    if (
+      segment.startSeconds < 0
+      || segment.endSeconds < segment.startSeconds
+      || (media.durationSeconds !== undefined
+        && segment.endSeconds > media.durationSeconds)
+    ) {
+      const message = `Transcript segment ${segment.id} exceeds the media duration or has an invalid range`;
+      stages = {
+        ...stages,
+        transcribe: { status: "failed", error: message },
+      };
+      store.updateJob(jobId, {
+        status: "failed",
+        progress: 0.1,
+        error: message,
+        stages,
+      });
+      throw new PromptOutputValidationError(message);
+    }
+  }
   store.replaceSegments(segments);
   stages = {
     ...stages,
@@ -81,25 +95,42 @@ export async function runMediaJob(
   }));
   store.replaceEvidence(evidence);
 
-  const chunks = segments.map((segment, index) =>
-    `[ev:${String(index + 1).padStart(5, "0")}] ${segment.startSeconds.toFixed(1)}-` +
-    `${segment.endSeconds.toFixed(1)}s: ${segment.text}`,
-  );
-
   stages = {
     ...stages,
     analyze: { status: "running" },
   };
   store.updateJob(jobId, { progress: 0.55, stages });
-  const response = await provider.complete(formatPrompt(job.goal, job.outputFormat, chunks));
-
+  const plan = createPromptPlan(job.goal, job.outputFormat);
+  const prompt = createPromptTemplate(job.outputFormat).render(
+    plan,
+    evidenceCatalogFor(evidence),
+  );
   let contentJson: Record<string, unknown>;
   try {
-    contentJson = JSON.parse(response) as Record<string, unknown>;
-  } catch {
-    contentJson = {
-      sections: [{ title: "Generated output", content: response, evidence_ids: [] }],
+    const response = await provider.complete(prompt);
+    contentJson = parseAndValidatePromptOutput(
+      response,
+      job.outputFormat,
+      evidence,
+      media.durationSeconds,
+    );
+  } catch (error) {
+    const message = error instanceof PromptOutputValidationError
+      ? error.message
+      : error instanceof Error
+        ? error.message
+        : "Provider analysis failed";
+    stages = {
+      ...stages,
+      analyze: { status: "failed", error: message },
     };
+    store.updateJob(jobId, {
+      status: "failed",
+      progress: 0.55,
+      error: message,
+      stages,
+    });
+    throw error;
   }
 
   stages = {

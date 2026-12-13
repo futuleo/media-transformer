@@ -18,3 +18,8 @@ Minimum suite:
 - output format completeness;
 - local provider availability;
 - external provider fallback policy.
+
+Release thresholds are stored in `threshold-policy.json` and follow
+`media-transformer` prompt pack version `1.0.0` and dataset
+`synthetic-v1`. The policy requires valid JSON and evidence coverage for
+every claim, with no invalid citations or unsupported claims.
