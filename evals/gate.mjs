@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 const root = process.cwd();
-const fixturePath = path.join(root, "evals/fixtures/dataset-v1.json");
+const fixturePath = path.join(root, "evals/fixtures/dataset-v2.json");
 const thresholdPath = path.join(root, "evals/config/thresholds.json");
 const modelPath = path.join(root, "evals/config/models.json");
 const promptPath = path.join(root, "evals/prompts/grounded-output-v1.txt");
@@ -42,6 +42,10 @@ for (const test of fixture.fixtures) {
   if (!test.requiredEvidenceIds?.length) fail(`${test.id}: missing evidence requirements`);
   if (!test.unsupportedClaimText) fail(`${test.id}: missing hallucination label`);
   if (!test.requiredSection) fail(`${test.id}: missing section profile`);
+  if (!test.expectedOutput) fail(`${test.id}: missing exact or semantic expected output`);
+  if (!test.semanticLabels?.length) fail(`${test.id}: missing semantic labels`);
+  if (!test.structuredMatch) fail(`${test.id}: missing structured match labels`);
+  if (!["exact", "semantic"].includes(test.matchType)) fail(`${test.id}: unsupported match type ${test.matchType}`);
   if (!test.evidenceCatalog.includes(`[ev:`)) fail(`${test.id}: missing evidence catalog`);
 
   const duration = test.durationSeconds;
@@ -58,6 +62,11 @@ for (const test of fixture.fixtures) {
   }
 }
 
+if (thresholds.exactMatchRate !== 1) fail("exact match threshold must remain 100%");
+if (thresholds.semanticMatchRate !== 1) fail("semantic match threshold must remain 100%");
+if (thresholds.structuredMatchRate !== 1) fail("structured match threshold must remain 100%");
+if (thresholds.formatMatchRate !== 1) fail("format match threshold must remain 100%");
+if (thresholds.endToEndPassRate !== 1) fail("end-to-end pass threshold must remain 100%");
 if (thresholds.validJsonRate !== 1) fail("valid JSON threshold must remain 100%");
 if (thresholds.evidenceCoverageRate !== 1) fail("evidence coverage threshold must remain 100%");
 if (thresholds.invalidCitationRateMaximum !== 0) fail("invalid citation threshold must remain zero");
@@ -118,10 +127,22 @@ if (!fs.existsSync(promptfooResultPath)) {
   let invalidCitationCount = 0;
   let invalidTimestampCount = 0;
   let sectionCompletenessCount = 0;
+  let exactMatchCount = 0;
+  let semanticMatchCount = 0;
+  let structuredMatchCount = 0;
+  let formatMatchCount = 0;
+  let endToEndPassCount = 0;
+  const exactFixtureCount = fixture.fixtures.filter((test) => test.matchType === "exact").length;
+  const semanticFixtureCount = fixture.fixtures.filter((test) => test.matchType === "semantic").length;
 
   for (const row of rows) {
     const output = String(row.response?.output ?? "");
     const vars = row.testCase?.vars ?? row.vars ?? {};
+    const fixtureId = String(vars.fixtureId ?? "");
+    const fixtureDefinition = fixture.fixtures.find((test) => test.id === fixtureId)
+      ?? fixture.fixtures.find((test) => test.format === vars.format);
+    if (!fixtureDefinition) continue;
+    if (row.success === true) endToEndPassCount += 1;
     let parsed;
     try {
       parsed = JSON.parse(output.replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trim());
@@ -131,11 +152,36 @@ if (!fs.existsSync(promptfooResultPath)) {
     }
     if (!parsed || !Array.isArray(parsed.sections) || parsed.sections.length === 0) continue;
 
-    const validIds = new Set(
-      String(vars.evidenceCatalog ?? "").match(/ev:\d+/g) ?? [],
-    );
+    if (fixtureDefinition.matchType === "exact"
+      && JSON.stringify(parsed) === JSON.stringify(fixtureDefinition.expectedOutput)) {
+      exactMatchCount += 1;
+    }
+    if (fixtureDefinition.matchType === "semantic") {
+      const outputText = JSON.stringify(parsed).toLowerCase();
+      if (fixtureDefinition.semanticLabels.every((label) => outputText.includes(label.toLowerCase()))) {
+        semanticMatchCount += 1;
+      }
+    }
+
+    const structured = fixtureDefinition.structuredMatch;
+    const requiredEvidence = structured.requiredEvidenceIds ?? [];
     const evidenceIds = parsed.sections.flatMap((section) =>
       Array.isArray(section.evidence_ids) ? section.evidence_ids : [],
+    );
+    if (parsed.sections.length === structured.sectionCount
+      && parsed.sections.some((section) =>
+        String(section.title).toLowerCase() === String(structured.requiredTitle).toLowerCase())
+      && requiredEvidence.every((id) => evidenceIds.includes(id))) {
+      structuredMatchCount += 1;
+    }
+
+    if (parsed.sections.some((section) =>
+      String(section.title).toLowerCase() === String(fixtureDefinition.requiredSection).toLowerCase())) {
+      formatMatchCount += 1;
+    }
+
+    const validIds = new Set(
+      String(vars.evidenceCatalog ?? "").match(/ev:\d+/g) ?? [],
     );
     const hasEmptyEvidenceSection = parsed.sections.some((section) =>
       !Array.isArray(section.evidence_ids) || section.evidence_ids.length === 0,
@@ -192,7 +238,17 @@ if (!fs.existsSync(promptfooResultPath)) {
   const invalidCitationRate = rows.length === 0 ? 0 : invalidCitationCount / rows.length;
   const invalidTimestampRate = rows.length === 0 ? 0 : invalidTimestampCount / rows.length;
   const sectionCompletenessRate = rows.length === 0 ? 0 : sectionCompletenessCount / rows.length;
+  const exactMatchRate = exactFixtureCount === 0 ? 1 : exactMatchCount / exactFixtureCount;
+  const semanticMatchRate = semanticFixtureCount === 0 ? 1 : semanticMatchCount / semanticFixtureCount;
+  const structuredMatchRate = rows.length === 0 ? 0 : structuredMatchCount / rows.length;
+  const formatMatchRate = rows.length === 0 ? 0 : formatMatchCount / rows.length;
+  const endToEndPassRate = rows.length === 0 ? 0 : endToEndPassCount / rows.length;
 
+  if (exactMatchRate < thresholds.exactMatchRate) fail(`exact match rate ${exactMatchRate} is below ${thresholds.exactMatchRate}`);
+  if (semanticMatchRate < thresholds.semanticMatchRate) fail(`semantic match rate ${semanticMatchRate} is below ${thresholds.semanticMatchRate}`);
+  if (structuredMatchRate < thresholds.structuredMatchRate) fail(`structured match rate ${structuredMatchRate} is below ${thresholds.structuredMatchRate}`);
+  if (formatMatchRate < thresholds.formatMatchRate) fail(`format match rate ${formatMatchRate} is below ${thresholds.formatMatchRate}`);
+  if (endToEndPassRate < thresholds.endToEndPassRate) fail(`end-to-end pass rate ${endToEndPassRate} is below ${thresholds.endToEndPassRate}`);
   if (validJsonRate < thresholds.validJsonRate) fail(`valid JSON rate ${validJsonRate} is below ${thresholds.validJsonRate}`);
   if (evidenceCoverageRate < thresholds.evidenceCoverageRate) fail(`evidence coverage rate ${evidenceCoverageRate} is below ${thresholds.evidenceCoverageRate}`);
   if (unsupportedClaimRate > thresholds.unsupportedClaimRateMaximum) fail(`unsupported claim rate ${unsupportedClaimRate} exceeds ${thresholds.unsupportedClaimRateMaximum}`);
@@ -200,7 +256,7 @@ if (!fs.existsSync(promptfooResultPath)) {
   if (invalidTimestampRate > thresholds.invalidTimestampRateMaximum) fail(`invalid timestamp rate ${invalidTimestampRate} exceeds ${thresholds.invalidTimestampRateMaximum}`);
   if (sectionCompletenessRate < thresholds.sectionCompletenessRate) fail(`section completeness rate ${sectionCompletenessRate} is below ${thresholds.sectionCompletenessRate}`);
 
-  console.log(`Promptfoo metrics: validJson=${validJsonRate}, evidenceCoverage=${evidenceCoverageRate}, unsupportedClaims=${unsupportedClaimRate}, invalidCitations=${invalidCitationRate}, invalidTimestamps=${invalidTimestampRate}, sectionCompleteness=${sectionCompletenessRate}`);
+  console.log(`Promptfoo metrics: exactMatch=${exactMatchRate}, semanticMatch=${semanticMatchRate}, structuredMatch=${structuredMatchRate}, formatMatch=${formatMatchRate}, endToEnd=${endToEndPassRate}, validJson=${validJsonRate}, evidenceCoverage=${evidenceCoverageRate}, unsupportedClaims=${unsupportedClaimRate}, invalidCitations=${invalidCitationRate}, invalidTimestamps=${invalidTimestampRate}, sectionCompleteness=${sectionCompletenessRate}`);
 }
 
 if (failures > 0) {
