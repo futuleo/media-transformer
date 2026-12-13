@@ -11,15 +11,7 @@ export interface Workspace {
   updatedAt: string;
 }
 
-export type SourceType =
-  | "media"
-  | "url"
-  | "text"
-  | "pdf"
-  | "youtube"
-  | "audio"
-  | "video"
-  | "document";
+export type SourceType = "media" | "url" | "text";
 export type SourceStatus = "ready" | "processing" | "failed";
 
 export type ChunkSourceType = "text" | "pdf" | "youtube" | "audio" | "video";
@@ -156,97 +148,12 @@ export interface TranscriptSegment {
 
 export interface Evidence {
   id: string;
-  mediaId?: string;
+  mediaId: string;
   jobId?: string;
-  sourceId?: SourceId;
-  documentId?: string;
-  chunkId?: string;
-  evidenceKind?: "media" | "text" | "pdf";
-  startSeconds?: number;
-  endSeconds?: number;
-  offsetStart?: number;
-  offsetEnd?: number;
-  pageStart?: number;
-  pageEnd?: number;
+  startSeconds: number;
+  endSeconds: number;
   excerpt: string;
   confidence: number;
-}
-
-export interface NormalizedDocument {
-  id: string;
-  workspaceId: WorkspaceId;
-  sourceId: SourceId;
-  name: string;
-  sourceType: Exclude<SourceType, "url">;
-  sha256: string;
-  path?: string;
-  mimeType?: string;
-  charLength?: number;
-  pageCount?: number;
-  durationSeconds?: number;
-  status: "queued" | "processing" | "completed" | "failed";
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface NormalizedChunk {
-  id: string;
-  workspaceId: WorkspaceId;
-  sourceId: SourceId;
-  documentId: string;
-  chunkIndex: number;
-  content: string;
-  contentHash: string;
-  offsetStart: number;
-  offsetEnd: number;
-  pageStart?: number;
-  pageEnd?: number;
-  startSeconds?: number;
-  endSeconds?: number;
-  createdAt: string;
-}
-
-export type IngestStageStatus = "queued" | "running" | "completed" | "failed";
-
-export interface IngestStageError {
-  code: string;
-  message: string;
-  retryable: boolean;
-  details?: Record<string, unknown>;
-}
-
-export interface IngestStage {
-  id: string;
-  documentId: string;
-  workspaceId: WorkspaceId;
-  stageName: string;
-  status: IngestStageStatus;
-  inputHash: string;
-  outputHash?: string;
-  provider: string;
-  modelVersion: string;
-  progress: number;
-  error?: IngestStageError;
-  retryable: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface ChunkSearchResult {
-  chunk: NormalizedChunk;
-  rank: number;
-  excerpt: string;
-}
-
-export interface WorkspaceRetrievalQuery {
-  workspaceId: WorkspaceId;
-  sourceId?: SourceId;
-  query: string;
-  limit?: number;
-}
-
-export interface RetrievalPort {
-  search(query: WorkspaceRetrievalQuery): ChunkSearchResult[];
 }
 
 export interface Job {
@@ -255,8 +162,6 @@ export interface Job {
   sourceId?: SourceId;
   executionId?: string;
   mediaId: string;
-  ragMode?: boolean;
-  ragTopK?: number;
   status: JobStatus;
   goal: string;
   outputFormat: OutputFormat;
@@ -289,7 +194,11 @@ export interface ChatProvider {
   complete(prompt: string, signal?: AbortSignal): Promise<string>;
 }
 
-export type TranscriptionChunkStatus = "queued" | "running" | "completed" | "failed";
+export type TranscriptionChunkStatus =
+  | "queued"
+  | "running"
+  | "completed"
+  | "failed";
 
 export interface TranscriptionChunk {
   id: string;
