@@ -71,7 +71,16 @@ export function TranscriptViewer({ detail, onCancel, onRetry, busy, externalProv
         <div className="in-progress">
           <span className="spinner" aria-hidden="true" />
           <div><strong>Processing media</strong><small>{Math.round(detail.progress * 100)}% complete</small></div>
-          <div className="progress-track"><span style={{ width: `${detail.progress * 100}%` }} /></div>
+          <div
+            className="progress-track"
+            role="progressbar"
+            aria-label="Job progress"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(detail.progress * 100)}
+          >
+            <span style={{ width: `${detail.progress * 100}%` }} />
+          </div>
         </div>
       ) : null}
 
@@ -94,6 +103,7 @@ export function TranscriptViewer({ detail, onCancel, onRetry, busy, externalProv
                   type="button"
                   className={activeSegment === segment.id ? "is-active" : ""}
                   onClick={() => seek(segment)}
+                  aria-label={`Seek to ${formatSeconds(segment.startSeconds)}: ${segment.text}`}
                 >
                   <time>{formatSeconds(segment.startSeconds)}</time>
                   <span>{segment.text}</span>
@@ -122,7 +132,7 @@ export function TranscriptViewer({ detail, onCancel, onRetry, busy, externalProv
                             startSeconds: evidence.startSeconds,
                             endSeconds: evidence.endSeconds,
                             text: evidence.excerpt,
-                          })}>
+                          })} aria-label={`Seek to evidence at ${formatSeconds(evidence.startSeconds)}: ${evidence.excerpt}`}>
                             {formatSeconds(evidence.startSeconds)} · Evidence
                           </button>
                         ) : null;

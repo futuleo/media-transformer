@@ -3,12 +3,31 @@
   color: #17231d;
   background: #f2f4ef;
   font-synthesis: none;
+  --color-brand: #1f6242;
+  --color-brand-dark: #173b2b;
+  --color-text: #17231d;
+  --color-muted: #657269;
+  --color-border: #dde3dc;
+  --color-focus: #357a55;
+  --radius-sm: 7px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --space-1: 8px;
+  --space-2: 12px;
+  --space-3: 16px;
+  --space-4: 22px;
 }
 
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 320px; }
 button, textarea, select { font: inherit; }
 button { cursor: pointer; }
+button, input, textarea, select { transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease; }
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
+  outline: 3px solid rgba(53, 122, 85, 0.28);
+  outline-offset: 2px;
+  border-color: var(--color-focus);
+}
 
 .app-shell { min-height: 100vh; }
 .app-header {
@@ -32,6 +51,10 @@ button { cursor: pointer; }
 .search-results a { color: #315f43; font-size: 12px; }
 
 .workspace { max-width: 1180px; margin: 0 auto; padding: 32px 24px 64px; }
+.workflow-intro { display: flex; justify-content: space-between; align-items: end; gap: 16px; margin-bottom: 18px; }
+.workflow-intro h1 { margin: 4px 0 0; font-size: 24px; }
+.workflow-intro p { max-width: 460px; margin: 0; color: #657269; font-size: 13px; text-align: right; }
+.workflow-kicker { color: #557861; font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; }
 .workspace-nav { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-bottom: 18px; }
 .workspace-switcher, .source-nav { display: flex; align-items: center; gap: 8px; background: white; border: 1px solid #dde3dc; border-radius: 10px; padding: 10px; }
 .workspace-switcher > span, .source-nav > span { color: #657269; font-size: 12px; font-weight: 700; }
@@ -57,6 +80,17 @@ button { cursor: pointer; }
 .dropzone:hover { border-color: #557861; background: #f5f8f3; }
 .dropzone__icon { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: #dfe8df; font-size: 20px; }
 .dropzone small { color: #718076; }
+.upload-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; border: 0; margin: 0 0 12px; padding: 0; }
+.upload-choice legend { margin-bottom: 8px; color: #526158; font-size: 13px; font-weight: 700; }
+.upload-choice label { min-height: 64px; display: flex; align-items: center; gap: 8px; border: 1px solid #ccd5cd; border-radius: 8px; padding: 8px 10px; cursor: pointer; }
+.upload-choice label.is-active { border-color: #769681; background: #f3f7f2; box-shadow: 0 0 0 2px #dde8df; }
+.upload-choice label span { display: flex; flex-direction: column; }
+.upload-choice label small { color: #718076; margin-top: 2px; }
+.url-import { display: grid; gap: 10px; }
+.url-import > label:not(.rights-confirmation) { color: #526158; font-size: 13px; font-weight: 700; }
+.url-import input[type="url"] { width: 100%; border: 1px solid #ccd5cd; border-radius: 8px; padding: 10px 12px; }
+.rights-confirmation { display: flex; align-items: flex-start; gap: 8px; color: #526158; font-size: 12px; line-height: 1.45; }
+.rights-confirmation input { margin-top: 2px; }
 .media-list { display: grid; gap: 7px; margin-top: 12px; }
 .media-card { width: 100%; display: flex; align-items: center; gap: 10px; border: 1px solid transparent; background: transparent; padding: 8px; border-radius: 8px; text-align: left; color: inherit; }
 .media-card.is-selected { border-color: #9fb7a5; background: #f3f7f2; }
@@ -71,6 +105,7 @@ button { cursor: pointer; }
 .field textarea, .field select { border: 1px solid #ccd5cd; border-radius: 8px; background: white; color: #17231d; padding: 11px 12px; outline: none; }
 .field textarea:focus, .field select:focus { border-color: #6e9178; box-shadow: 0 0 0 3px #edf3ed; }
 .field textarea { resize: vertical; }
+.provider-state { margin: -2px 0 14px; border-radius: 8px; background: #f3f6f1; color: #526158; padding: 9px 11px; font-size: 12px; line-height: 1.45; }
 .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .primary-button { width: 100%; border: 0; border-radius: 8px; padding: 12px; background: #1f6242; color: white; font-weight: 700; }
 .primary-button:disabled { cursor: not-allowed; background: #b2beb5; }
@@ -124,6 +159,13 @@ button { cursor: pointer; }
 
 @media (max-width: 800px) {
   .workspace { padding: 20px 14px 40px; }
+  .workflow-intro { align-items: start; flex-direction: column; }
+  .workflow-intro h1 { font-size: 20px; }
+  .workflow-intro p { text-align: left; }
+  .workspace-nav { grid-template-columns: 1fr; }
+  .workspace-switcher, .source-nav { flex-wrap: wrap; }
+  .workspace-switcher select, .workspace-switcher input, .source-nav input { flex: 1 1 160px; }
+  .upload-choice { grid-template-columns: 1fr; }
   .setup-grid, .detail-grid { grid-template-columns: 1fr; }
   .job-list { grid-template-columns: 1fr; }
   .transcript-card { border-right: 0; border-bottom: 1px solid #e5e9e3; }

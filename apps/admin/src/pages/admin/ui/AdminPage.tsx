@@ -235,6 +235,13 @@ export function AdminPage() {
       </header>
 
       <div className="workspace">
+        <section className="workflow-intro" aria-labelledby="workflow-title">
+          <div>
+            <span className="workflow-kicker">Workspace workflow</span>
+            <h1 id="workflow-title">Transform media into evidence-linked output</h1>
+          </div>
+          <p>1. Choose a source · 2. Set the goal · 3. Monitor the job · 4. Seek transcript evidence</p>
+        </section>
         <nav className="workspace-nav" aria-label="Workspace navigation">
           <div className="workspace-switcher">
             <span>Workspace</span>
@@ -265,6 +272,8 @@ export function AdminPage() {
                 key={source.id}
                 className={selectedSourceId === source.id ? "is-selected" : ""}
                 onClick={() => setSelectedSourceId(source.id)}
+                title={`${source.sourceType} source · ${source.status}`}
+                aria-label={`${source.name}, ${source.sourceType} source, ${source.status}`}
               >
                 {source.name}
               </button>

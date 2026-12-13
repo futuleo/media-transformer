@@ -47,6 +47,11 @@ export function JobConfig({ goal, format, provider, providers, externalTrafficAc
           </select>
         </label>
       </div>
+      <p className="provider-state" role="status">
+        {provider === "ollama"
+          ? "Ollama is local by default. No external provider credentials are sent by the UI."
+          : "OpenAI-compatible may contact an external endpoint. Configure credentials and endpoint in the server environment."}
+      </p>
       {providers.find((item) => item.name === provider)?.external ? (
         <label className="rights-confirmation">
           <input

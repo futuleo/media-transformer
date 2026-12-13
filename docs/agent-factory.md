@@ -11,6 +11,7 @@ single general agent.
 | core-pipeline | `packages/core` | media-pipeline, sqlite-core, testing-ci |
 | nest-backend | `apps/api` | nest-backend, testing-ci |
 | react-fsd | `apps/admin/src` | react-fsd, testing-ci |
+| ui-ux-designer | `docs/ui-ux.md`, `apps/admin/src` design surfaces | ui-ux-design, react-fsd, testing-ci, pr-lifecycle |
 | media-ai | `packages/adapters` | media-pipeline, local-ai-providers |
 | reviewer | Read-only diff review | code-review, testing-ci |
 | test-ci | Tests and GitHub Actions | testing-ci, sqlite-core, code-review |
