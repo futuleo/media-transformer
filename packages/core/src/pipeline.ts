@@ -51,7 +51,7 @@ export function parseOutputContent(response: string): Record<string, unknown> {
   try {
     parsed = JSON.parse(response);
   } catch {
-    parsed = null;
+    throw new Error("Provider returned malformed JSON");
   }
   if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
     const sections = (parsed as Record<string, unknown>).sections;
@@ -87,15 +87,7 @@ export function parseOutputContent(response: string): Record<string, unknown> {
       }
     }
   }
-  return {
-    sections: [{
-      title: "Generated output",
-      content: typeof response === "string" && response.trim()
-        ? response
-        : "The provider returned malformed structured output.",
-      evidence_ids: [],
-    }],
-  };
+  throw new Error("Provider output must contain a valid sections array");
 }
 
 export async function runMediaJob(
@@ -167,7 +159,16 @@ export async function runMediaJob(
     throw new Error("Job execution is no longer current");
   }
 
-  const contentJson = parseOutputContent(response);
+  let contentJson: Record<string, unknown>;
+  try {
+    contentJson = parseOutputContent(response);
+  } catch (error) {
+    store.updateJobIfExecution(jobId, executionId, {
+      status: "failed",
+      error: error instanceof Error ? error.message : "Provider returned malformed output",
+    });
+    throw error;
+  }
 
   stages = {
     ...stages,
