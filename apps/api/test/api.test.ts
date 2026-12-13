@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { NestFactory } from "@nestjs/core";
 import { ValidationPipe, type INestApplication } from "@nestjs/common";
 import { AppModule } from "../dist/app.module.js";
+import { InMemoryJobQueue } from "../dist/job.queue.js";
 import { StructuredErrorsFilter } from "../dist/structured-errors.filter.js";
 
 async function startApp(): Promise<{ app: INestApplication; baseUrl: string; dataDir: string }> {
@@ -33,6 +34,8 @@ async function startApp(): Promise<{ app: INestApplication; baseUrl: string; dat
 test("API exposes health, providers, upload, jobs, cancellation, and structured errors", async () => {
   const { app, baseUrl, dataDir } = await startApp();
   try {
+    app.get(InMemoryJobQueue).setHandler(async () => {});
+
     const health = await fetch(`${baseUrl}/health`);
     assert.equal(health.status, 200);
     assert.deepEqual(await health.json(), { status: "ok" });
@@ -81,36 +84,13 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
     assert.equal(created.status, 201);
     const job = await created.json() as { id: string };
 
-    let cancelledStatus = 0;
-    let cancelledBody: { status: string } | undefined;
-    for (let attempt = 0; attempt < 10 && cancelledStatus !== 200; attempt++) {
-      const cancelled = await fetch(`${baseUrl}/jobs/${job.id}/cancel`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reason: "User stopped the job" }),
-      });
-      cancelledStatus = cancelled.status;
-      if (cancelledStatus === 200) {
-        cancelledBody = await cancelled.json() as { status: string };
-      }
-      if (cancelledStatus !== 200 && attempt < 9) {
-        const next = await fetch(`${baseUrl}/jobs`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            mediaId: media.id,
-            goal: "Summarize",
-            outputFormat: "summary",
-            provider: "ollama",
-          }),
-        });
-        assert.equal(next.status, 201);
-        const nextJob = await next.json() as { id: string };
-        job.id = nextJob.id;
-      }
-    }
-    assert.equal(cancelledStatus, 200);
-    assert.ok(cancelledBody);
+    const cancelled = await fetch(`${baseUrl}/jobs/${job.id}/cancel`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason: "User stopped the job" }),
+    });
+    assert.equal(cancelled.status, 200);
+    const cancelledBody = await cancelled.json() as { status: string };
     assert.equal(cancelledBody.status, "cancelled");
 
     const retried = await fetch(`${baseUrl}/jobs/${job.id}/retry`, {
