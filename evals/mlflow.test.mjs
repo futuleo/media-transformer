@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { once } from "node:events";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import test from "node:test";
@@ -75,6 +83,19 @@ async function runScript(script, cwd, tracker) {
     if (typeof error.code !== "number") throw error;
     return error;
   }
+}
+
+function regressChecklistOutput(cwd) {
+  const provider = join(cwd, "evals/providers/deterministic.mjs");
+  const output = JSON.stringify({ sections: [{ content: secret }] });
+  writeFileSync(
+    provider,
+    readFileSync(provider, "utf8").replace(
+      "    const entries = parseCatalog(catalog, duration);",
+      `    if (title === "Checklist") return { output: ${JSON.stringify(output)} };
+    const entries = parseCatalog(catalog, duration);`,
+    ),
+  );
 }
 
 test("only a canonical HTTP IPv4 loopback URI with an explicit valid port is accepted", () => {
@@ -249,26 +270,24 @@ test("rejects a noncanonical run ID before transmitting the batch", async (t) =>
 test("npm scripts preserve Promptfoo's assertion failure exit and only eval:mlflow tracks it", async (t) => {
   const tracker = await fakeMlflow(t);
   const cwd = isolatedGate(t);
-  const config = join(cwd, "evals/promptfoo.ci.yaml");
-  writeFileSync(
-    config,
-    readFileSync(config, "utf8").replace(
-      "    - type: is-json",
-      `    - type: is-json\n    - type: contains\n      value: ${secret}`,
-    ),
-  );
+  regressChecklistOutput(cwd);
 
   const tracked = await runScript("eval:mlflow", cwd, tracker);
   assert.equal(tracked.code, 100, tracked.stderr);
   const latestReport = join(cwd, reportPath);
   const { stats, results: rows } = JSON.parse(readFileSync(latestReport, "utf8")).results;
-  assert.ok(stats.failures > 0);
   assert.equal(stats.errors, 0);
-  assert.equal(stats.failures, rows.length);
+  assert.equal(stats.failures, 1);
+  const { componentResults } = rows.find(({ success }) => !success).gradingResult;
+  const passedByType = new Map(
+    componentResults.map(({ assertion, pass }) => [assertion.type, pass]),
+  );
+  assert.equal(passedByType.get("is-json"), true);
+  assert.equal(passedByType.get("javascript"), false);
   assert.equal(tracker.calls.length, 3);
   const [, batch, update] = tracker.calls;
   const metrics = Object.fromEntries(batch.body.metrics.map(({ key, value }) => [key, value]));
-  assert.equal(metrics.promptfooPassRate, 0);
+  assert.equal(metrics.promptfooPassRate, (rows.length - 1) / rows.length);
   assert.equal(metrics.validJsonRate, 1);
   assert.equal(metrics.gate_passed, 0);
   assert.equal(update.body.status, "FAILED");
@@ -316,4 +335,27 @@ test("npm run eval:mlflow does not track completed reports with provider errors"
   assert.notEqual(errored.code, 0);
   assert.match(errored.stderr, /report has infrastructure errors/);
   assert.deepEqual(tracker.calls, []);
+});
+
+test("npm run eval:mlflow does not publish or track a thrown JavaScript grader", async (t) => {
+  const tracker = await fakeMlflow(t);
+  const cwd = isolatedGate(t);
+  // The honest grader would also fail this output. Pass and score alone cannot
+  // distinguish that quality failure from Promptfoo's catch result.
+  regressChecklistOutput(cwd);
+  const assertions = join(cwd, "evals/assertions.mjs");
+  writeFileSync(
+    assertions,
+    readFileSync(assertions, "utf8").replace(
+      "export default function assertGroundedOutput(output, context) {",
+      `export default function assertGroundedOutput(output, context) {
+  if (context.vars.fixtureId === "checklist-long-exact") throw new Error("Synthetic grader error");`,
+    ),
+  );
+
+  const errored = await runScript("eval:mlflow", cwd, tracker);
+  assert.notEqual(errored.code, 0);
+  assert.equal(existsSync(join(cwd, reportPath)), false, "must not publish a grader error");
+  assert.deepEqual(tracker.calls, []);
+  assert.match(errored.stderr, /invalid JavaScript grounding assertion result/);
 });

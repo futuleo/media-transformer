@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import dataset from "./fixtures/dataset-v3.json" with { type: "json" };
 import policy from "./config/thresholds.json" with { type: "json" };
-import { evaluateOutput } from "./assertions.mjs";
+import { evaluateOutput, groundingAssertionResult } from "./assertions.mjs";
 import { promptVars } from "./cases.mjs";
 import { checkGate } from "./gate.mjs";
 
@@ -11,6 +11,14 @@ const [exact, semantic] = dataset.fixtures;
 const progressive = dataset.fixtures.find(({ id }) => id === "summary-progressive-provenance");
 const output = (fixture, content, ids = fixture.requiredEvidenceIds) =>
   JSON.stringify({ sections: [{ evidence_ids: ids, content, title: fixture.requiredSection }] });
+const gradingResult = (text, fixture) => ({
+  componentResults: [
+    {
+      assertion: { type: "javascript", value: "file://assertions.mjs" },
+      ...groundingAssertionResult(evaluateOutput(text, fixture)),
+    },
+  ],
+});
 
 test("exact comparison ignores JSON key order but not wording or citation order", () => {
   const fixture = dataset.fixtures.find(({ id }) => id === "checklist-long-exact");
@@ -85,17 +93,17 @@ test("gate rejects duplicated fixture rows, missing coverage and outputs that re
   );
   const rows = dataset.fixtures.map((fixture) => {
     const vars = promptVars(fixture);
+    const text = output(
+      fixture,
+      fixture.exactContent ?? fixture.semanticLabels.map(([phrase]) => phrase).join(". "),
+    );
     return {
       testCase: { vars },
       prompt: { raw: template.replace(/\{\{(\w+)}}/g, (_, name) => vars[name]) },
       provider: { id: "deterministic-evidence" },
       success: true,
-      response: {
-        output: output(
-          fixture,
-          fixture.exactContent ?? fixture.semanticLabels.map(([phrase]) => phrase).join(". "),
-        ),
-      },
+      response: { output: text },
+      gradingResult: gradingResult(text, fixture),
     };
   });
   assert.deepEqual(checkGate(dataset, policy, rows).violations, []);
@@ -120,6 +128,7 @@ test("gate rejects duplicated fixture rows, missing coverage and outputs that re
   );
 
   rows[0].response.output = output(exact, exact.unsupportedClaims[0], ["ev:99999"]);
+  rows[0].gradingResult = gradingResult(rows[0].response.output, exact);
   const { violations } = checkGate(dataset, policy, rows);
   for (const metric of [
     "exactMatchRate",

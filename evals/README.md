@@ -68,7 +68,8 @@ prompts, transcripts, media, report rows, or artifacts. The separate Promptfoo
 report stays in `evals/results/`. A validated threshold regression is logged
 as a failed run and still exits nonzero, including when Promptfoo exits `100`
 for failed assertions. Missing, invalid, or infrastructure-error reports are
-not exported, and an earlier report is never reused for tracking.
+not exported, even if Promptfoo reports a thrown JavaScript grader as an
+assertion failure. An earlier report is never reused for tracking.
 If tracking fails, `eval:mlflow` exits nonzero and MLflow may retain an incomplete
 run. `eval:gate` does not require or contact MLflow.
 

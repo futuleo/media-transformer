@@ -81,10 +81,8 @@ export function evaluateOutput(output, fixture) {
   };
 }
 
-export default function assertGroundedOutput(output, context) {
-  const fixture = dataset.fixtures.find(({ id }) => id === context.vars.fixtureId);
-  if (!fixture) throw new Error(`Unknown fixture: ${context.vars.fixtureId}`);
-  const failures = Object.entries(evaluateOutput(output, fixture))
+export function groundingAssertionResult(metrics) {
+  const failures = Object.entries(metrics)
     .filter(([metric, matched]) => matched === metric.endsWith("Maximum"))
     .map(([metric]) => metric);
   return {
@@ -92,4 +90,10 @@ export default function assertGroundedOutput(output, context) {
     score: failures.length ? 0 : 1,
     reason: failures.join(", "),
   };
+}
+
+export default function assertGroundedOutput(output, context) {
+  const fixture = dataset.fixtures.find(({ id }) => id === context.vars.fixtureId);
+  if (!fixture) throw new Error(`Unknown fixture: ${context.vars.fixtureId}`);
+  return groundingAssertionResult(evaluateOutput(output, fixture));
 }

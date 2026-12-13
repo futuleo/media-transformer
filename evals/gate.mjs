@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { promptVars } from "./cases.mjs";
-import { evaluateOutput } from "./assertions.mjs";
+import { evaluateOutput, groundingAssertionResult } from "./assertions.mjs";
 import { parseCatalog } from "./catalog.mjs";
 
 const formats = ["summary", "presentation", "checklist", "training", "research"];
@@ -28,6 +28,25 @@ function assertRenderedPrompt(prompt, fixture) {
   ]) {
     assert(instructions?.includes(rule), `${fixture.id}: missing rendered prompt rule: ${rule}`);
   }
+}
+
+function assertGroundingGrade(grading, outputMetrics, id) {
+  const components = grading?.componentResults;
+  const matches = Array.isArray(components)
+    ? components.filter((component) => component?.assertion?.type === "javascript")
+    : [];
+  const [actual] = matches;
+  const expected = groundingAssertionResult(outputMetrics);
+  // Promptfoo can serialize a thrown grader as an ordinary failure. Match the
+  // known grader's exact result, not a list of Promptfoo exception messages.
+  assert(
+    matches.length === 1 &&
+      actual.assertion.value === "file://assertions.mjs" &&
+      actual.pass === expected.pass &&
+      actual.score === expected.score &&
+      actual.reason === expected.reason,
+    `${id}: invalid JavaScript grounding assertion result`,
+  );
 }
 
 export function checkGate(dataset, policy, rows) {
@@ -87,9 +106,11 @@ export function checkGate(dataset, policy, rows) {
     );
     assert.equal(row.provider?.id, "deterministic-evidence", `${id}: unexpected provider`);
     assertRenderedPrompt(row.prompt?.raw, fixture);
+    const outputMetrics = evaluateOutput(row.response?.output, fixture);
+    assertGroundingGrade(row.gradingResult, outputMetrics, id);
     const metrics = {
       promptfooPassRate: row.success === true,
-      ...evaluateOutput(row.response?.output, fixture),
+      ...outputMetrics,
     };
     for (const [name, passed] of Object.entries(metrics)) {
       const values = samples.get(name) ?? [];
