@@ -1,8 +1,6 @@
 import type { ChatProvider } from "@media-transformer/core";
 
-export type ProviderErrorCode =
-  | "provider_unavailable"
-  | "invalid_provider_response";
+export type ProviderErrorCode = "provider_unavailable" | "invalid_provider_response";
 
 export class ChatProviderError extends Error {
   constructor(
@@ -19,9 +17,10 @@ export class OllamaProvider implements ChatProvider {
 
   constructor(
     private readonly model = process.env.OLLAMA_MODEL ?? "llama3.1",
-    private readonly endpoint = (
-      process.env.OLLAMA_URL ?? "http://127.0.0.1:11434"
-    ).replace(/\/$/, ""),
+    private readonly endpoint = (process.env.OLLAMA_URL ?? "http://127.0.0.1:11434").replace(
+      /\/$/,
+      "",
+    ),
     private readonly timeoutMs = 300_000,
   ) {}
 
@@ -43,10 +42,7 @@ export class OllamaProvider implements ChatProvider {
         signal: requestSignal,
       });
     } catch {
-      throw new ChatProviderError(
-        "provider_unavailable",
-        "Ollama provider is unavailable",
-      );
+      throw new ChatProviderError("provider_unavailable", "Ollama provider is unavailable");
     }
     if (!response.ok) {
       throw new ChatProviderError(
@@ -58,10 +54,7 @@ export class OllamaProvider implements ChatProvider {
     try {
       data = await response.json();
     } catch {
-      throw new ChatProviderError(
-        "invalid_provider_response",
-        "Ollama returned malformed JSON",
-      );
+      throw new ChatProviderError("invalid_provider_response", "Ollama returned malformed JSON");
     }
     if (
       typeof data !== "object" ||
@@ -141,9 +134,11 @@ export class OpenAICompatibleProvider implements ChatProvider {
         "OpenAI-compatible provider returned an invalid choices field",
       );
     }
-    const choice = (data as {
-      choices: Array<{ message?: { content?: unknown } }>;
-    }).choices[0];
+    const choice = (
+      data as {
+        choices: Array<{ message?: { content?: unknown } }>;
+      }
+    ).choices[0];
     if (
       typeof choice?.message?.content !== "string" ||
       choice.message.content.trim().length === 0

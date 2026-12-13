@@ -19,13 +19,14 @@ export default class DeterministicEvidenceProvider {
       }
     }
     const ids = [...evidenceCatalog.matchAll(/ev:\d+/g)].map((match) => match[0]);
-    const title = {
-      summary: "Overview",
-      presentation: "Slides",
-      checklist: "Checklist",
-      training: "Exercise",
-      research: "Findings",
-    }[format] ?? "Overview";
+    const title =
+      {
+        summary: "Overview",
+        presentation: "Slides",
+        checklist: "Checklist",
+        training: "Exercise",
+        research: "Findings",
+      }[format] ?? "Overview";
 
     const content = evidenceCatalog
       .replace(/\[ev:\d+\]\s*/g, "")
@@ -34,11 +35,13 @@ export default class DeterministicEvidenceProvider {
 
     return {
       output: JSON.stringify({
-        sections: [{
-          title,
-          content: content || "The supplied evidence has no additional content.",
-          evidence_ids: ids,
-        }],
+        sections: [
+          {
+            title,
+            content: content || "The supplied evidence has no additional content.",
+            evidence_ids: ids,
+          },
+        ],
       }),
     };
   }

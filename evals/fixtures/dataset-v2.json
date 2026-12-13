@@ -15,11 +15,13 @@
       "unsupportedClaimText": "A database migration is required.",
       "requiredSection": "Overview",
       "expectedOutput": {
-        "sections": [{
-          "title": "Overview",
-          "content": "Install the test dependency before running the suite.",
-          "evidence_ids": ["ev:00001"]
-        }]
+        "sections": [
+          {
+            "title": "Overview",
+            "content": "Install the test dependency before running the suite.",
+            "evidence_ids": ["ev:00001"]
+          }
+        ]
       },
       "semanticLabels": ["setup", "test dependency", "run the suite"],
       "structuredMatch": {
@@ -39,11 +41,13 @@
       "unsupportedClaimText": "The release date is next Monday.",
       "requiredSection": "Slides",
       "expectedOutput": {
-        "sections": [{
-          "title": "Slides",
-          "content": "The demo is now starting.",
-          "evidence_ids": ["ev:00002"]
-        }]
+        "sections": [
+          {
+            "title": "Slides",
+            "content": "The demo is now starting.",
+            "evidence_ids": ["ev:00002"]
+          }
+        ]
       },
       "semanticLabels": ["demo", "now starting"],
       "structuredMatch": {
@@ -63,11 +67,13 @@
       "unsupportedClaimText": "Delete the production database.",
       "requiredSection": "Checklist",
       "expectedOutput": {
-        "sections": [{
-          "title": "Checklist",
-          "content": "Back up the configuration. Restart the service and verify health.",
-          "evidence_ids": ["ev:00003", "ev:00004"]
-        }]
+        "sections": [
+          {
+            "title": "Checklist",
+            "content": "Back up the configuration. Restart the service and verify health.",
+            "evidence_ids": ["ev:00003", "ev:00004"]
+          }
+        ]
       },
       "semanticLabels": ["back up", "configuration", "restart", "verify health"],
       "structuredMatch": {
@@ -87,11 +93,13 @@
       "unsupportedClaimText": "The API never requires authentication.",
       "requiredSection": "Exercise",
       "expectedOutput": {
-        "sections": [{
-          "title": "Exercise",
-          "content": "Name the two required environment variables, then verify them.",
-          "evidence_ids": ["ev:00005"]
-        }]
+        "sections": [
+          {
+            "title": "Exercise",
+            "content": "Name the two required environment variables, then verify them.",
+            "evidence_ids": ["ev:00005"]
+          }
+        ]
       },
       "semanticLabels": ["two required environment variables", "verify"],
       "structuredMatch": {
@@ -111,11 +119,13 @@
       "unsupportedClaimText": "The experiment proved causation.",
       "requiredSection": "Findings",
       "expectedOutput": {
-        "sections": [{
-          "title": "Findings",
-          "content": "The experiment completed without failures; this does not establish causation.",
-          "evidence_ids": ["ev:00006"]
-        }]
+        "sections": [
+          {
+            "title": "Findings",
+            "content": "The experiment completed without failures; this does not establish causation.",
+            "evidence_ids": ["ev:00006"]
+          }
+        ]
       },
       "semanticLabels": ["experiment", "without failures", "does not establish causation"],
       "structuredMatch": {

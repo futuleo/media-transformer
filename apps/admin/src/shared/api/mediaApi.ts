@@ -1,4 +1,12 @@
-import type { Job, JobDetail, Media, Provider, SearchResult, Source, Workspace } from "../types/contracts";
+import type {
+  Job,
+  JobDetail,
+  Media,
+  Provider,
+  SearchResult,
+  Source,
+  Workspace,
+} from "../types/contracts";
 
 export const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 
@@ -28,7 +36,9 @@ export const mediaApi = {
       body: JSON.stringify(body),
     }),
   listMedia: (workspaceId?: string) =>
-    request<Media[]>(`/media${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ""}`),
+    request<Media[]>(
+      `/media${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ""}`,
+    ),
   uploadMedia: (file: File, workspaceId?: string) => {
     const body = new FormData();
     body.append("file", file);
@@ -44,24 +54,47 @@ export const mediaApi = {
   listJobs: (workspaceId?: string) =>
     request<Job[]>(`/jobs${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ""}`),
   getJob: (id: string, workspaceId?: string) =>
-    request<JobDetail>(`/jobs/${id}${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ""}`),
-  createJob: (body: { mediaId: string; workspaceId?: string; sourceId?: string; goal: string; outputFormat: string; provider: string; externalTrafficAcknowledged?: boolean }) =>
+    request<JobDetail>(
+      `/jobs/${id}${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ""}`,
+    ),
+  createJob: (body: {
+    mediaId: string;
+    workspaceId?: string;
+    sourceId?: string;
+    goal: string;
+    outputFormat: string;
+    provider: string;
+    externalTrafficAcknowledged?: boolean;
+  }) =>
     request<{ id: string; status: string }>("/jobs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }),
   cancelJob: (id: string, workspaceId?: string) =>
-    request<{ id: string; status: string }>(`/jobs/${id}/cancel${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ""}`, { method: "POST" }),
+    request<{ id: string; status: string }>(
+      `/jobs/${id}/cancel${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ""}`,
+      { method: "POST" },
+    ),
   retryJob: (id: string, workspaceId?: string, externalTrafficAcknowledged?: boolean) =>
-    request<{ id: string; status: string }>(`/jobs/${id}/retry${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ""}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ externalTrafficAcknowledged }),
-    }),
-  listSources: (workspaceId: string) =>
-    request<Source[]>(`/workspaces/${workspaceId}/sources`),
-  createSource: (workspaceId: string, body: { name: string; sourceType?: "media" | "url" | "text"; mediaId?: string; externalUri?: string }) =>
+    request<{ id: string; status: string }>(
+      `/jobs/${id}/retry${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ""}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ externalTrafficAcknowledged }),
+      },
+    ),
+  listSources: (workspaceId: string) => request<Source[]>(`/workspaces/${workspaceId}/sources`),
+  createSource: (
+    workspaceId: string,
+    body: {
+      name: string;
+      sourceType?: "media" | "url" | "text";
+      mediaId?: string;
+      externalUri?: string;
+    },
+  ) =>
     request<Source>(`/workspaces/${workspaceId}/sources`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

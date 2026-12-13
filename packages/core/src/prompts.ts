@@ -34,16 +34,12 @@ export interface PromptTemplate {
 
 const citationSchema = {
   type: "object",
-  required: ["evidenceId"],
+  required: ["evidenceId", "startSeconds", "endSeconds"],
   additionalProperties: false,
   properties: {
     evidenceId: { type: "string", pattern: "^(ev:[0-9]{5}|ev:[^:]+:[0-9]{5})$" },
     startSeconds: { type: "number", minimum: 0 },
     endSeconds: { type: "number", minimum: 0 },
-    offsetStart: { type: "integer", minimum: 0 },
-    offsetEnd: { type: "integer", minimum: 0 },
-    pageStart: { type: "integer", minimum: 1 },
-    pageEnd: { type: "integer", minimum: 1 },
   },
 };
 
@@ -190,7 +186,7 @@ export function createPromptTemplate(format: OutputFormat): PromptTemplate {
   return {
     packVersion: PROMPT_PACK_VERSION,
     systemContract:
-      "Process only the provided workspace-scoped evidence. Never infer facts, timestamps, offsets, pages, media access, or provider behavior.",
+      "Process transcript evidence only. Never infer facts, timestamps, media access, or provider behavior.",
     formatProfile,
     render(plan: TypedAnalysisPlan, evidenceCatalog: string[]): string {
       return [
@@ -218,19 +214,7 @@ export function evidenceCatalogFor(
   evidence: Evidence[],
 ): string[] {
   return evidence.map((item) => {
-    if (item.offsetStart !== undefined && item.offsetEnd !== undefined) {
-      const pages = item.pageStart !== undefined && item.pageEnd !== undefined
-        ? ` pages ${item.pageStart}-${item.pageEnd}`
-        : "";
-      return `[${item.id}] chars ${item.offsetStart}-${item.offsetEnd}${pages}: ${item.excerpt}`;
-    }
-    if (
-      item.startSeconds !== undefined
-      && item.endSeconds !== undefined
-    ) {
-      return `[${item.id}] ${item.startSeconds.toFixed(1)}-${item.endSeconds.toFixed(1)}s: ${item.excerpt}`;
-    }
-    return `[${item.id}] ${item.excerpt}`;
+    return `[${item.id}] ${item.startSeconds.toFixed(1)}-${item.endSeconds.toFixed(1)}s: ${item.excerpt}`;
   });
 }
 
@@ -278,113 +262,48 @@ function validateClaim(
     if (!isRecord(citation)) {
       throw new PromptOutputValidationError("Citation must be an object");
     }
+    if (
+      Object.keys(citation).sort().join(",")
+      !== "endSeconds,evidenceId,startSeconds"
+    ) {
+      throw new PromptOutputValidationError("Citation has invalid fields");
+    }
     const evidenceId = citation.evidenceId;
-    if (typeof evidenceId !== "string") {
-      throw new PromptOutputValidationError("Citation evidenceId must be a string");
+    const startSeconds = citation.startSeconds;
+    const endSeconds = citation.endSeconds;
+    if (
+      typeof evidenceId !== "string"
+      || typeof startSeconds !== "number"
+      || typeof endSeconds !== "number"
+      || !Number.isFinite(startSeconds)
+      || !Number.isFinite(endSeconds)
+    ) {
+      throw new PromptOutputValidationError("Citation fields have invalid types");
+    }
+    if (startSeconds < 0 || endSeconds < startSeconds) {
+      throw new PromptOutputValidationError(
+        `Citation ${evidenceId} has an invalid timestamp range`,
+      );
     }
     const evidence = evidenceById.get(evidenceId);
     if (!evidence) {
       throw new PromptOutputValidationError(`Unknown evidence ID: ${evidenceId}`);
     }
-    if (evidence.offsetStart !== undefined && evidence.offsetEnd !== undefined) {
-      if (
-        Object.keys(citation).sort().join(",")
-          !== "evidenceId,offsetEnd,offsetStart"
-        && !(
-          Object.keys(citation).length === 5
-          && Object.keys(citation).includes("evidenceId")
-          && Object.keys(citation).includes("offsetStart")
-          && Object.keys(citation).includes("offsetEnd")
-          && Object.keys(citation).includes("pageStart")
-          && Object.keys(citation).includes("pageEnd")
-        )
-      ) {
-        throw new PromptOutputValidationError("Citation has invalid RAG offset fields");
-      }
-      const offsetStart = citation.offsetStart;
-      const offsetEnd = citation.offsetEnd;
-      if (
-        typeof offsetStart !== "number"
-        || typeof offsetEnd !== "number"
-        || !Number.isInteger(offsetStart)
-        || !Number.isInteger(offsetEnd)
-        || offsetStart < 0
-        || offsetEnd <= offsetStart
-      ) {
-        throw new PromptOutputValidationError("Citation fields have invalid types");
-      }
-      if (
-        offsetStart < evidence.offsetStart
-        || offsetEnd > evidence.offsetEnd
-      ) {
-        throw new PromptOutputValidationError(
-          `Citation ${evidenceId} exceeds its persisted character range`,
-        );
-      }
-      if (citation.pageStart !== undefined || citation.pageEnd !== undefined) {
-        const pageStart = citation.pageStart;
-        const pageEnd = citation.pageEnd;
-        if (
-          typeof pageStart !== "number"
-          || typeof pageEnd !== "number"
-          || !Number.isInteger(pageStart)
-          || !Number.isInteger(pageEnd)
-          || pageStart < 1
-          || pageEnd < pageStart
-        ) {
-          throw new PromptOutputValidationError("Citation has invalid page range");
-        }
-        if (
-          evidence.pageStart === undefined
-          || evidence.pageEnd === undefined
-          || pageStart < evidence.pageStart
-          || pageEnd > evidence.pageEnd
-        ) {
-          throw new PromptOutputValidationError(
-            `Citation ${evidenceId} exceeds its persisted page range`,
-          );
-        }
-      }
-    } else {
-      if (
-        Object.keys(citation).sort().join(",")
-        !== "endSeconds,evidenceId,startSeconds"
-      ) {
-        throw new PromptOutputValidationError("Citation has invalid fields");
-      }
-      const startSeconds = citation.startSeconds;
-      const endSeconds = citation.endSeconds;
-      if (
-        typeof startSeconds !== "number"
-        || typeof endSeconds !== "number"
-        || !Number.isFinite(startSeconds)
-        || !Number.isFinite(endSeconds)
-      ) {
-        throw new PromptOutputValidationError("Citation fields have invalid types");
-      }
-      if (startSeconds < 0 || endSeconds <= startSeconds) {
-        throw new PromptOutputValidationError(
-          `Citation ${evidenceId} has an invalid timestamp range`,
-        );
-      }
-      if (
-        evidence.startSeconds === undefined
-        || evidence.endSeconds === undefined
-        || startSeconds < evidence.startSeconds - CITATION_ROUNDING_TOLERANCE_SECONDS
-        || endSeconds > evidence.endSeconds + CITATION_ROUNDING_TOLERANCE_SECONDS
-      ) {
-        throw new PromptOutputValidationError(
-          `Citation ${evidenceId} exceeds its persisted evidence range`,
-        );
-      }
-      if (
-        mediaDurationSeconds !== undefined
-        && (endSeconds > mediaDurationSeconds || startSeconds > mediaDurationSeconds)
-      ) {
-        throw new PromptOutputValidationError(
-          `Citation ${evidenceId} exceeds media duration`,
-        );
-      }
+    if (
+      startSeconds < evidence.startSeconds - CITATION_ROUNDING_TOLERANCE_SECONDS
+      || endSeconds > evidence.endSeconds + CITATION_ROUNDING_TOLERANCE_SECONDS
+    ) {
+      throw new PromptOutputValidationError(
+        `Citation ${evidenceId} exceeds its persisted evidence range`,
+      );
+    }
+    if (
+      mediaDurationSeconds !== undefined
+      && (endSeconds > mediaDurationSeconds || startSeconds > mediaDurationSeconds)
+    ) {
+      throw new PromptOutputValidationError(
+        `Citation ${evidenceId} exceeds media duration`,
+      );
     }
   }
 }

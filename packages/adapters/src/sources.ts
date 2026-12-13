@@ -14,10 +14,7 @@ import type {
 } from "@media-transformer/core";
 
 export type SourceAdapterErrorCode =
-  | "UNSUPPORTED_ENCODING"
-  | "UNSUPPORTED_SOURCE_TYPE"
-  | "PDF_EXTRACTION_FAILED"
-  | "OCR_REQUIRED";
+  "UNSUPPORTED_ENCODING" | "UNSUPPORTED_SOURCE_TYPE" | "PDF_EXTRACTION_FAILED" | "OCR_REQUIRED";
 
 export class LocalSourceError extends Error implements SourceAdapterError {
   constructor(

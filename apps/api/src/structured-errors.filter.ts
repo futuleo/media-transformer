@@ -1,10 +1,4 @@
-import {
-  ArgumentsHost,
-  Catch,
-  HttpException,
-  HttpStatus,
-  Logger,
-} from "@nestjs/common";
+import { ArgumentsHost, Catch, HttpException, HttpStatus, Logger } from "@nestjs/common";
 import type { Request, Response } from "express";
 import type { ApiErrorDto } from "./dto.js";
 
@@ -37,7 +31,7 @@ export class StructuredErrorsFilter {
         if (body.code) code = body.code;
         message = Array.isArray(body.message)
           ? body.message.join(", ")
-          : body.message ?? body.error ?? exception.message;
+          : (body.message ?? body.error ?? exception.message);
         if (Array.isArray(body.message)) details = { validationErrors: body.message };
         if (body.details) details = body.details;
       }

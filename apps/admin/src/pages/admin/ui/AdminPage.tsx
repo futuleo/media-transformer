@@ -1,5 +1,14 @@
 import { useEffect, useState } from "react";
-import type { Job, JobDetail, Media, OutputFormat, Provider, SearchResult, Source, Workspace } from "../../../shared/types/contracts";
+import type {
+  Job,
+  JobDetail,
+  Media,
+  OutputFormat,
+  Provider,
+  SearchResult,
+  Source,
+  Workspace,
+} from "../../../shared/types/contracts";
 import { mediaApi } from "../../../shared/api/mediaApi";
 import { UploadPanel } from "../../../features/upload/ui/UploadPanel";
 import { JobConfig } from "../../../features/job-config/ui/JobConfig";
@@ -66,18 +75,20 @@ export function AdminPage() {
         return items;
       }),
       mediaApi.listSources(selectedWorkspaceId),
-    ]).then(([items, workspaceSources]) => {
-      setMedia(items);
-      setSources(workspaceSources);
-      const nextMediaId = items.some((item) => item.id === selectedMediaId)
-        ? selectedMediaId
-        : (items[0]?.id ?? null);
-      setSelectedMediaId(nextMediaId);
-      const nextSource = workspaceSources.find((source) => source.mediaId === nextMediaId);
-      setSelectedSourceId(nextSource?.id ?? null);
-    }).catch((cause) =>
-      setError(cause instanceof Error ? cause.message : "Could not load workspace media"),
-    );
+    ])
+      .then(([items, workspaceSources]) => {
+        setMedia(items);
+        setSources(workspaceSources);
+        const nextMediaId = items.some((item) => item.id === selectedMediaId)
+          ? selectedMediaId
+          : (items[0]?.id ?? null);
+        setSelectedMediaId(nextMediaId);
+        const nextSource = workspaceSources.find((source) => source.mediaId === nextMediaId);
+        setSelectedSourceId(nextSource?.id ?? null);
+      })
+      .catch((cause) =>
+        setError(cause instanceof Error ? cause.message : "Could not load workspace media"),
+      );
   }, [selectedWorkspaceId]);
 
   useEffect(() => {
@@ -143,14 +154,6 @@ export function AdminPage() {
     }
   }
 
-  function selectMedia(item: Media) {
-    setSelectedMediaId(item.id);
-    setExternalTrafficAcknowledged(false);
-    setRetryExternalAcknowledged(false);
-    const source = sources.find((candidate) => candidate.mediaId === item.id);
-    setSelectedSourceId(source?.id ?? null);
-  }
-
   function selectSource(source: Source) {
     setSelectedSourceId(source.id);
     setExternalTrafficAcknowledged(false);
@@ -171,7 +174,9 @@ export function AdminPage() {
           const source = items.find((candidate) => candidate.mediaId === item.id);
           setSelectedSourceId(source?.id ?? null);
         }),
-      ]).catch((cause) => setError(cause instanceof Error ? cause.message : "Could not load workspace data"));
+      ]).catch((cause) =>
+        setError(cause instanceof Error ? cause.message : "Could not load workspace data"),
+      );
     }
   }
 
@@ -196,10 +201,9 @@ export function AdminPage() {
         goal,
         outputFormat: format,
         provider,
-        externalTrafficAcknowledged:
-          providers.find((item) => item.name === provider)?.external
-            ? externalTrafficAcknowledged
-            : undefined,
+        externalTrafficAcknowledged: providers.find((item) => item.name === provider)?.external
+          ? externalTrafficAcknowledged
+          : undefined,
       });
       setSelectedJobId(created.id);
       setExternalTrafficAcknowledged(false);
@@ -235,10 +239,12 @@ export function AdminPage() {
         await mediaApi.cancelJob(selectedJobId, selectedWorkspaceId ?? undefined);
       }
       await refreshJobs();
-      setDetail(await mediaApi.getJob(
-        action === "retry" ? (retriedJobId ?? selectedJobId) : selectedJobId,
-        selectedWorkspaceId ?? undefined,
-      ));
+      setDetail(
+        await mediaApi.getJob(
+          action === "retry" ? (retriedJobId ?? selectedJobId) : selectedJobId,
+          selectedWorkspaceId ?? undefined,
+        ),
+      );
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : `Could not ${action} job`);
     } finally {
@@ -255,9 +261,16 @@ export function AdminPage() {
   return (
     <main className="app-shell">
       <header className="app-header">
-        <div className="brand-mark" aria-hidden="true">MT</div>
-        <div><strong>Media Transformer</strong><small>Local AI workspace</small></div>
-        <span className="privacy"><span /> Local processing</span>
+        <div className="brand-mark" aria-hidden="true">
+          MT
+        </div>
+        <div>
+          <strong>Media Transformer</strong>
+          <small>Local AI workspace</small>
+        </div>
+        <span className="privacy">
+          <span /> Local processing
+        </span>
       </header>
 
       <div className="workspace">
@@ -266,7 +279,9 @@ export function AdminPage() {
             <span className="workflow-kicker">Workspace workflow</span>
             <h1 id="workflow-title">Transform media into evidence-linked output</h1>
           </div>
-          <p>1. Choose a source · 2. Set the goal · 3. Monitor the job · 4. Seek transcript evidence</p>
+          <p>
+            1. Choose a source · 2. Set the goal · 3. Monitor the job · 4. Seek transcript evidence
+          </p>
         </section>
         <nav className="workspace-nav" aria-label="Workspace navigation">
           <div className="workspace-switcher">
@@ -280,7 +295,9 @@ export function AdminPage() {
               }}
             >
               {workspaces.map((workspace) => (
-                <option key={workspace.id} value={workspace.id}>{workspace.name}</option>
+                <option key={workspace.id} value={workspace.id}>
+                  {workspace.name}
+                </option>
               ))}
             </select>
             <input
@@ -289,7 +306,11 @@ export function AdminPage() {
               value={workspaceName}
               onChange={(event) => setWorkspaceName(event.target.value)}
             />
-            <button type="button" className="secondary-button" onClick={() => void createWorkspace()}>
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => void createWorkspace()}
+            >
               Create
             </button>
           </div>
@@ -314,7 +335,12 @@ export function AdminPage() {
               value={sourceName}
               onChange={(event) => setSourceName(event.target.value)}
             />
-            <button type="button" className="secondary-button" disabled={!selectedWorkspaceId} onClick={() => void createSource()}>
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={!selectedWorkspaceId}
+              onClick={() => void createSource()}
+            >
               Add
             </button>
           </div>
@@ -331,7 +357,12 @@ export function AdminPage() {
                 if (event.key === "Enter") void runSearch();
               }}
             />
-            <button type="button" className="primary-button" disabled={!selectedWorkspaceId} onClick={() => void runSearch()}>
+            <button
+              type="button"
+              className="primary-button"
+              disabled={!selectedWorkspaceId}
+              onClick={() => void runSearch()}
+            >
               Search
             </button>
           </div>
@@ -353,7 +384,9 @@ export function AdminPage() {
                 </button>
               ))}
             </div>
-          ) : searchQuery ? <p className="empty-text">No matching workspace content.</p> : null}
+          ) : searchQuery ? (
+            <p className="empty-text">No matching workspace content.</p>
+          ) : null}
         </section>
 
         <div className="setup-grid">
@@ -373,8 +406,10 @@ export function AdminPage() {
             externalProvider={providers.find((item) => item.name === provider)?.external ?? false}
             externalTrafficAcknowledged={externalTrafficAcknowledged}
             mediaSelected={Boolean(selectedMediaId)}
-            sourceMatched={!sources.find((source) => source.id === selectedSourceId)?.mediaId ||
-              sources.find((source) => source.id === selectedSourceId)?.mediaId === selectedMediaId}
+            sourceMatched={
+              !sources.find((source) => source.id === selectedSourceId)?.mediaId ||
+              sources.find((source) => source.id === selectedSourceId)?.mediaId === selectedMediaId
+            }
             busy={actionBusy}
             onGoal={setGoal}
             onFormat={setFormat}
@@ -399,7 +434,9 @@ export function AdminPage() {
           <TranscriptViewer
             detail={detail}
             busy={actionBusy}
-            externalProvider={providers.find((item) => item.name === detail.provider)?.external === true}
+            externalProvider={
+              providers.find((item) => item.name === detail.provider)?.external === true
+            }
             externalTrafficAcknowledged={retryExternalAcknowledged}
             onExternalTrafficAcknowledged={setRetryExternalAcknowledged}
             providerHost={providers.find((item) => item.name === detail.provider)?.endpointHost}

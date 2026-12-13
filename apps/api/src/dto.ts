@@ -123,11 +123,11 @@ export interface ProviderDto {
   endpointHost?: string;
 }
 
-export interface WorkspaceDto extends Workspace {}
-export interface SourceDto extends Source {}
-export interface SearchResultDto extends SearchResult {}
+export type WorkspaceDto = Workspace;
+export type SourceDto = Source;
+export type SearchResultDto = SearchResult;
 
-export interface JobDto extends Job {}
+export type JobDto = Job;
 
 export interface JobDetailDto extends JobDto {
   output?: Record<string, unknown>;

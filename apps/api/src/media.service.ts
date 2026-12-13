@@ -25,7 +25,8 @@ export class MediaService {
   }
 
   list(workspaceId?: string): MediaDto[] {
-    return this.storage.store.listMedia()
+    return this.storage.store
+      .listMedia()
       .filter((media) => !workspaceId || media.workspaceId === workspaceId)
       .map(toMediaDto);
   }
@@ -42,8 +43,7 @@ export class MediaService {
 
   async upload(file: Express.Multer.File | undefined, workspaceId?: string): Promise<MediaDto> {
     if (!file) throw new BadRequestException("File is required");
-    const resolvedWorkspaceId =
-      workspaceId ?? this.storage.store.ensureDefaultWorkspace().id;
+    const resolvedWorkspaceId = workspaceId ?? this.storage.store.ensureDefaultWorkspace().id;
     if (!this.storage.store.getWorkspace(resolvedWorkspaceId)) {
       throw new NotFoundException("Workspace not found");
     }
@@ -54,8 +54,12 @@ export class MediaService {
     writeFileSync(path, file.buffer);
 
     const extension = file.originalname.toLowerCase().match(/\.[^.]+$/)?.[0];
-    const isDocument = extension === ".txt" || extension === ".md" ||
-      extension === ".csv" || extension === ".json" || extension === ".pdf";
+    const isDocument =
+      extension === ".txt" ||
+      extension === ".md" ||
+      extension === ".csv" ||
+      extension === ".json" ||
+      extension === ".pdf";
 
     const media: Media = {
       id,
@@ -101,12 +105,15 @@ export class MediaService {
     } catch (error) {
       unlinkSync(path);
       if (error instanceof LocalSourceError) {
-        throw new HttpException({
-          code: error.code,
-          message: error.message,
-          status: error.status,
-          details: error.details,
-        }, error.status);
+        throw new HttpException(
+          {
+            code: error.code,
+            message: error.message,
+            status: error.status,
+            details: error.details,
+          },
+          error.status,
+        );
       }
       throw error;
     }
@@ -122,10 +129,7 @@ export class MediaService {
 
     let imported: Awaited<ReturnType<typeof importYouTubeCaptions>>;
     try {
-      imported = await importYouTubeCaptions(
-        dto.url,
-        dto.rightsConfirmed,
-      );
+      imported = await importYouTubeCaptions(dto.url, dto.rightsConfirmed);
     } catch (error) {
       throw this.mapYouTubeError(error);
     }
@@ -178,15 +182,21 @@ export class MediaService {
 
   private mapYouTubeError(error: unknown): HttpException {
     if (error instanceof YouTubeSourceError) {
-      return new HttpException({
-        code: error.code,
-        message: error.message,
-        details: error.details,
-      }, error.status);
+      return new HttpException(
+        {
+          code: error.code,
+          message: error.message,
+          details: error.details,
+        },
+        error.status,
+      );
     }
-    return new HttpException({
-      code: "YOUTUBE_API_ERROR",
-      message: "YouTube import failed",
-    }, 502);
+    return new HttpException(
+      {
+        code: "YOUTUBE_API_ERROR",
+        message: "YouTube import failed",
+      },
+      502,
+    );
   }
 }

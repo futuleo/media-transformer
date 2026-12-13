@@ -61,19 +61,19 @@ provider endpoints are adapter configuration, not application dependencies.
 
 Provider and storage environment variables:
 
-| Variable | Default | Purpose |
-|---|---|---|
-| `PORT` | `8000` | API port |
-| `MEDIA_TRANSFORMER_DATA_DIR` | `data` | API SQLite and local media directory |
-| `OLLAMA_URL` | `http://127.0.0.1:11434` | Ollama endpoint |
-| `OLLAMA_MODEL` | `llama3.1` | Ollama model |
-| `OPENAI_COMPATIBLE_URL` | `http://127.0.0.1:1234/v1` | OpenAI-compatible endpoint |
-| `OPENAI_COMPATIBLE_MODEL` | `local-model` | OpenAI-compatible model |
-| `OPENAI_COMPATIBLE_API_KEY` | empty | Optional explicit bearer token |
-| `WHISPER_CPP_BINARY` | `whisper-cli` | whisper.cpp executable |
-| `WHISPER_MODEL` | `models/ggml-base.en.bin` | whisper.cpp model |
-| `YOUTUBE_API_KEY` | empty | YouTube metadata and validation |
-| `YOUTUBE_ACCESS_TOKEN` | empty | Authorized YouTube captions |
+| Variable                     | Default                    | Purpose                              |
+| ---------------------------- | -------------------------- | ------------------------------------ |
+| `PORT`                       | `8000`                     | API port                             |
+| `MEDIA_TRANSFORMER_DATA_DIR` | `data`                     | API SQLite and local media directory |
+| `OLLAMA_URL`                 | `http://127.0.0.1:11434`   | Ollama endpoint                      |
+| `OLLAMA_MODEL`               | `llama3.1`                 | Ollama model                         |
+| `OPENAI_COMPATIBLE_URL`      | `http://127.0.0.1:1234/v1` | OpenAI-compatible endpoint           |
+| `OPENAI_COMPATIBLE_MODEL`    | `local-model`              | OpenAI-compatible model              |
+| `OPENAI_COMPATIBLE_API_KEY`  | empty                      | Optional explicit bearer token       |
+| `WHISPER_CPP_BINARY`         | `whisper-cli`              | whisper.cpp executable               |
+| `WHISPER_MODEL`              | `models/ggml-base.en.bin`  | whisper.cpp model                    |
+| `YOUTUBE_API_KEY`            | empty                      | YouTube metadata and validation      |
+| `YOUTUBE_ACCESS_TOKEN`       | empty                      | Authorized YouTube captions          |
 
 The CLI currently stores data under `./data` relative to its working directory;
 the `dev:cli` script runs from `apps/cli`, while the API data directory is
@@ -137,4 +137,3 @@ Agent definitions are in `.github/agents/`. Repository skills are in
 
 SQLite data is stored in `data/media-transformer.db` by default. Media files are
 stored separately in `data/media/`; no media bytes are stored in SQLite.
-

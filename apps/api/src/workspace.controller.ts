@@ -23,18 +23,12 @@ export class WorkspaceController {
   }
 
   @Get(":id/search")
-  search(
-    @Param("id") id: string,
-    @Query("q") query: string,
-  ): SearchResultDto[] {
+  search(@Param("id") id: string, @Query("q") query: string): SearchResultDto[] {
     return this.workspaces.search(id, query);
   }
 
   @Post(":id/sources")
-  createSource(
-    @Param("id") id: string,
-    @Body() dto: CreateSourceDto,
-  ): SourceDto {
+  createSource(@Param("id") id: string, @Body() dto: CreateSourceDto): SourceDto {
     return this.workspaces.createSource(id, dto);
   }
 
