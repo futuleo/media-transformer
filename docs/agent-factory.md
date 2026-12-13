@@ -3,6 +3,25 @@
 Use one or more specialized agents instead of assigning the full monorepo to a
 single general agent.
 
+This is a development-time coordination system. The custom agents below are
+repository roles used to scope work, edit code, run checks, review diffs, and
+coordinate branches or pull requests. They are not runtime services, LLM
+personas, media pipeline stages, RAG components, or provider implementations.
+Media processing components and application assets are documented separately in
+[Concept boundaries](architecture/concept-boundaries.md).
+
+## Concept boundary
+
+| Category           | Examples                                                                                                          | When it exists                                  |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Repository agents  | orchestrator, core-pipeline, UI, reviewer, test/CI, documentation roles                                           | Development sessions and pull request workflows |
+| Runtime components | source ingestion, SQLite/FTS, RAG retrieval, prompt construction, provider adapters, evidence validation, API, UI | Application execution                           |
+| Application assets | prompt profiles, prompt packs, evaluation fixtures, threshold policies                                            | Repository code and evaluation runs             |
+
+Repository agents may edit or coordinate these components, but they do not become
+part of the media-processing graph. Prompt profiles and evaluation suites are
+configuration and test assets; they are not agents.
+
 ## Roles
 
 | Agent                    | Primary scope                                                               | Required skills                                                                  |
