@@ -7,7 +7,8 @@
   ],
   "scripts": {
     "build": "cd packages/core && npm run build && cd ../../packages/adapters && npm run build && cd ../../apps/api && npm run build && cd ../cli && npm run build && cd ../admin && npm run build",
-    "test": "cd packages/core && npm test && cd ../adapters && npm test",
+    "pretest": "npm run build --workspace @media-transformer/core && npm run build --workspace @media-transformer/adapters",
+    "test": "npm test --workspaces --if-present",
     "eval": "promptfoo eval -c evals/promptfoo.yaml",
     "dev:api": "npm run start:dev -w @media-transformer/api",
     "dev:cli": "npm run dev -w @media-transformer/cli",
@@ -17,6 +18,21 @@
     "node": ">=22"
   },
   "devDependencies": {
+    "gaxios": "7.3.1",
+    "gcp-metadata": "7.0.1",
+    "google-logging-utils": "1.2.0",
     "promptfoo": "^0.128.0"
+  },
+  "optionalDependencies": {
+    "@rollup/rollup-linux-x64-gnu": "4.70.2"
+  },
+  "overrides": {
+    "mongoose": {
+      "mongodb": {
+        "gcp-metadata": "7.0.1",
+        "gaxios": "7.3.1",
+        "google-logging-utils": "1.2.0"
+      }
+    }
   }
 }

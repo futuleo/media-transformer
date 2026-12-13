@@ -44,6 +44,7 @@ export function AdminPage() {
     if (!selectedJobId) return;
     const jobId = selectedJobId;
     let active = true;
+    setDetail(null);
     async function refreshDetail() {
       try {
         const next = await mediaApi.getJob(jobId);
@@ -98,19 +99,12 @@ export function AdminPage() {
     setActionBusy(true);
     try {
       if (action === "retry") {
-        if (!detail) throw new Error("Original job details are unavailable");
-        const retried = await mediaApi.createJob({
-          mediaId: detail.mediaId,
-          goal: detail.goal,
-          outputFormat: detail.outputFormat,
-          provider: detail.provider,
-        });
-        setSelectedJobId(retried.id);
+        await mediaApi.retryJob(selectedJobId);
       } else {
         await mediaApi.cancelJob(selectedJobId);
       }
       await refreshJobs();
-      if (action === "cancel") setDetail(await mediaApi.getJob(selectedJobId));
+      setDetail(await mediaApi.getJob(selectedJobId));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : `Could not ${action} job`);
     } finally {
@@ -119,6 +113,7 @@ export function AdminPage() {
   }
 
   function selectJob(job: Job) {
+    setDetail(null);
     setSelectedJobId(job.id);
   }
 
