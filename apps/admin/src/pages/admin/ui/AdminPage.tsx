@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { buildPath, switchWorkspace, type WorkspaceViewId } from "../../../shared/lib/route";
+import { useRoute } from "../../../shared/lib/useRoute";
 import { EmptyState, LoadingState, Notice } from "../../../shared/ui/feedback";
 import { CreateWorkspaceDialog } from "../../../features/workspace-create/ui/CreateWorkspaceDialog";
 import { ManageWorkspaceDialog } from "../../../features/workspace-manage/ui/ManageWorkspaceDialog";
@@ -9,12 +11,11 @@ import {
   type ReadinessStatus,
 } from "../../../widgets/system-status/ui/SystemStatus";
 import { useProviders, useWorkspaces } from "../model/hooks";
-import { WorkspaceView, type WorkspaceViewId } from "./WorkspaceView";
+import { WorkspaceView } from "./WorkspaceView";
 
-const NAV_ITEMS: NavItem[] = [
+const NAV_SECTIONS: Array<{ id: WorkspaceViewId; label: string }> = [
   { id: "sources", label: "Sources" },
   { id: "outcomes", label: "Outcomes" },
-  { id: "new", label: "New outcome", primary: true },
   { id: "search", label: "Search" },
 ];
 
@@ -25,13 +26,42 @@ function toStatus(status: "loading" | "ready" | "error"): ReadinessStatus {
 export function AdminPage() {
   const workspaces = useWorkspaces();
   const providers = useProviders();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const { route, navigate } = useRoute();
   const [dialog, setDialog] = useState<"create" | "manage" | null>(null);
-  const [view, setView] = useState<WorkspaceViewId>("sources");
 
-  const current =
-    workspaces.workspaces.find((workspace) => workspace.id === selectedId) ??
-    workspaces.workspaces[0];
+  const { view, jobId } = route;
+  const routeWorkspaceId = route.workspaceId;
+  const loaded = workspaces.status === "ready" || Boolean(workspaces.data);
+  const current = routeWorkspaceId
+    ? workspaces.workspaces.find((workspace) => workspace.id === routeWorkspaceId)
+    : undefined;
+  const missingWorkspace =
+    loaded && routeWorkspaceId !== null && !current && workspaces.workspaces.length > 0;
+  const firstWorkspaceId = workspaces.workspaces[0]?.id ?? null;
+
+  // The root (or an unknown path) opens the first workspace; the URL is replaced, not stacked.
+  useEffect(() => {
+    if (loaded && routeWorkspaceId === null && firstWorkspaceId) {
+      navigate({ workspaceId: firstWorkspaceId, view: "sources", jobId: null }, true);
+    }
+  }, [loaded, routeWorkspaceId, firstWorkspaceId, navigate]);
+
+  const goTo = useCallback(
+    (next: { view: WorkspaceViewId; jobId?: string | null }, replace = false) => {
+      if (routeWorkspaceId) {
+        navigate(
+          { workspaceId: routeWorkspaceId, view: next.view, jobId: next.jobId ?? null },
+          replace,
+        );
+      }
+    },
+    [routeWorkspaceId, navigate],
+  );
+
+  const navItems: NavItem[] = NAV_SECTIONS.map((section) => ({
+    ...section,
+    href: buildPath({ workspaceId: routeWorkspaceId, view: section.id, jobId: null }),
+  }));
 
   const checks: ReadinessCheck[] = [
     {
@@ -63,12 +93,12 @@ export function AdminPage() {
         workspaces={workspaces.workspaces}
         state={workspaces.status === "error" && workspaces.data ? "ready" : workspaces.status}
         selectedId={current?.id ?? null}
-        items={NAV_ITEMS}
-        activeItem={view}
-        onSelect={setSelectedId}
+        items={navItems}
+        activeItem={view === "new" ? "outcomes" : view}
+        onSelect={(id) => navigate(switchWorkspace(route, id))}
         onNew={() => setDialog("create")}
         onManage={() => setDialog("manage")}
-        onNavigate={(id) => setView(id as WorkspaceViewId)}
+        onNavigate={(id) => goTo({ view: id as WorkspaceViewId })}
         footer={
           <SystemStatus
             checks={checks}
@@ -91,7 +121,20 @@ export function AdminPage() {
             {workspaces.error}
           </Notice>
         ) : null}
-        {workspaces.status === "ready" && !current ? (
+        {missingWorkspace ? (
+          <Notice
+            tone="error"
+            title="Workspace not found"
+            actionLabel={firstWorkspaceId ? "Open another workspace" : undefined}
+            onAction={() =>
+              firstWorkspaceId &&
+              navigate({ workspaceId: firstWorkspaceId, view: "sources", jobId: null }, true)
+            }
+          >
+            This address points to a workspace that does not exist or was deleted.
+          </Notice>
+        ) : null}
+        {workspaces.status === "ready" && workspaces.workspaces.length === 0 ? (
           <EmptyState
             title="Create your first workspace"
             action={
@@ -112,7 +155,8 @@ export function AdminPage() {
             key={current.id}
             workspace={current}
             view={view}
-            onNavigate={setView}
+            selectedJobId={view === "outcomes" ? jobId : null}
+            onRoute={goTo}
             providers={providers.providers}
             providerState={providers.status}
             onRetryProviders={() => void providers.reload()}
@@ -124,8 +168,7 @@ export function AdminPage() {
           onClose={() => setDialog(null)}
           onCreated={(workspace) => {
             workspaces.setData((list) => [...(list ?? []), workspace]);
-            setSelectedId(workspace.id);
-            setView("sources");
+            navigate({ workspaceId: workspace.id, view: "sources", jobId: null });
             setDialog(null);
           }}
         />
@@ -142,7 +185,7 @@ export function AdminPage() {
           }}
           onDeleted={(id) => {
             workspaces.setData((list) => (list ?? []).filter((item) => item.id !== id));
-            setSelectedId(null);
+            navigate({ workspaceId: null, view: "sources", jobId: null }, true);
             setDialog(null);
           }}
         />

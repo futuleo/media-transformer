@@ -6,16 +6,17 @@ import type {
   Source,
   Workspace,
 } from "../../../shared/types/contracts";
+import type { WorkspaceViewId } from "../../../shared/lib/route";
 import { LiveRegion, Notice } from "../../../shared/ui/feedback";
 import {
   STATUS_LABEL,
   countJobsBySource,
   formatLabel,
   isActiveStatus,
-  jobsForSource,
+  jobSourceLabel,
+  sortJobsNewestFirst,
 } from "../../../entities/job/model/job";
 import { findProvider } from "../../../entities/provider/model/provider";
-import { isProcessable } from "../../../entities/source/model/source";
 import { AddSourceDialog, type AddedSource } from "../../../features/source-add/ui/AddSourceDialog";
 import {
   CreateOutcomeWizard,
@@ -40,8 +41,6 @@ import { useWorkspaceSearch } from "../../../widgets/workspace-search/model/useW
 import { WorkspaceSearch } from "../../../widgets/workspace-search/ui/WorkspaceSearch";
 import { useJobDetail, useJobs, useWorkspaceData } from "../model/hooks";
 
-export type WorkspaceViewId = "sources" | "outcomes" | "new" | "search";
-
 type DialogState =
   | { kind: "add-source"; forWizard: boolean }
   | { kind: "rename-source"; source: Source }
@@ -58,9 +57,10 @@ const VIEW_TITLE: Record<WorkspaceViewId, string> = {
   search: "Search",
 };
 const VIEW_SUMMARY: Record<WorkspaceViewId, string> = {
-  sources: "Everything you have imported. Add sources here, then create outcomes from them.",
+  sources:
+    "Everything you have imported. Add, rename, or remove sources here; build outcomes from them on the Outcomes page.",
   outcomes: "Transcripts, summaries, and other results generated from your sources.",
-  new: "Choose a source, describe what to produce, and pick a provider.",
+  new: "Choose one or more sources, describe what to produce, and pick a provider.",
   search: "Find evidence across transcripts and documents in this workspace.",
 };
 
@@ -72,14 +72,17 @@ function isEditable(target: EventTarget | null): boolean {
 export function WorkspaceView({
   workspace,
   view,
-  onNavigate,
+  selectedJobId,
+  onRoute,
   providers,
   providerState,
   onRetryProviders,
 }: {
   workspace: Workspace;
   view: WorkspaceViewId;
-  onNavigate: (view: WorkspaceViewId) => void;
+  /** Outcome selected by the URL; null when none. */
+  selectedJobId: string | null;
+  onRoute: (next: { view: WorkspaceViewId; jobId?: string | null }, replace?: boolean) => void;
   providers: Provider[];
   providerState: ProviderLoadState;
   onRetryProviders: () => void;
@@ -90,13 +93,11 @@ export function WorkspaceView({
   const search = useWorkspaceSearch(workspaceId);
 
   const [dialog, setDialog] = useState<DialogState>(null);
-  const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
-  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+  const onNavigate = useCallback((next: WorkspaceViewId) => onRoute({ view: next }), [onRoute]);
   const [seekRequest, setSeekRequest] = useState<SeekRequest | null>(null);
   const [searchFocusToken, setSearchFocusToken] = useState(0);
   const [focusToken, setFocusToken] = useState(0);
   const [added, setAdded] = useState<AddedSource | null>(null);
-  const [wizardSourceId, setWizardSourceId] = useState<string | null>(null);
   const [pendingImportMediaId, setPendingImportMediaId] = useState<string | null>(null);
   const [selection, setSelection] = useState<SourceSelection | null>(null);
   const [highlightedSourceId, setHighlightedSourceId] = useState<string | null>(null);
@@ -115,28 +116,16 @@ export function WorkspaceView({
   const detail: JobDetailData | null = jobDetail.detail;
   const detailId = detail?.id ?? null;
   const clearSeek = useCallback(() => setSeekRequest(null), []);
+  const clearSelection = useCallback(() => setSelection(null), []);
 
   const outcomeCounts = useMemo(
     () => countJobsBySource(jobsResource.jobs, sources),
     [jobsResource.jobs, sources],
   );
-  const visibleJobs = useMemo(
-    () => jobsForSource(jobsResource.jobs, sources, selectedSourceId),
-    [jobsResource.jobs, sources, selectedSourceId],
-  );
-  const filterName = selectedSourceId
-    ? (sources.find((source) => source.id === selectedSourceId)?.name ?? null)
-    : null;
-  const addedSource =
-    added?.kind === "media"
-      ? sources.find((source) => source.mediaId === added.media.id)
-      : undefined;
+  const visibleJobs = useMemo(() => sortJobsNewestFirst(jobsResource.jobs), [jobsResource.jobs]);
 
-  const sourceNameFor = (job: Job | JobDetailData | null) => {
-    if (!job) return undefined;
-    const id = job.sourceId ?? sources.find((source) => source.mediaId === job.mediaId)?.id;
-    return sources.find((source) => source.id === id)?.name;
-  };
+  const sourceNameFor = (job: Job | JobDetailData | null) =>
+    job ? jobSourceLabel(job, sources) : undefined;
 
   // The dialog opener is gone after a delete, so focus would otherwise fall back to <body>.
   function focusViewHeading() {
@@ -149,8 +138,8 @@ export function WorkspaceView({
       firstView.current = false;
       return;
     }
-    if (view !== "new") setWizardSourceId(null);
     if (view !== "sources") setHighlightedSourceId(null);
+    if (view !== "outcomes") focusDetailPending.current = false;
     if (view === "search") setSearchFocusToken((token) => token + 1);
     else if (!focusDetailPending.current) viewHeadingRef.current?.focus();
   }, [view]);
@@ -164,6 +153,10 @@ export function WorkspaceView({
     setSelection({ sourceId: imported.id, nonce: selectionNonce.current });
     setPendingImportMediaId(null);
   }, [pendingImportMediaId, sources]);
+
+  useEffect(() => {
+    if (jobDetail.status === "error") focusDetailPending.current = false;
+  }, [jobDetail.status]);
 
   useEffect(() => {
     if (focusToken === 0 || !focusDetailPending.current) return;
@@ -207,8 +200,7 @@ export function WorkspaceView({
   function openJob(jobId: string, seconds?: number) {
     focusDetailPending.current = true;
     setFocusToken((token) => token + 1);
-    setSelectedJobId(jobId);
-    onNavigate("outcomes");
+    onRoute({ view: "outcomes", jobId });
     if (seconds !== undefined) {
       seekNonce.current += 1;
       setSeekRequest({ seconds, nonce: seekNonce.current });
@@ -219,11 +211,6 @@ export function WorkspaceView({
 
   function openSearchTarget(target: Exclude<SearchTarget, null>) {
     if (target.kind === "job") {
-      const job = jobsResource.jobs.find((item) => item.id === target.jobId);
-      const sourceId = job
-        ? (job.sourceId ?? sources.find((source) => source.mediaId === job.mediaId)?.id)
-        : undefined;
-      if (selectedSourceId && sourceId !== selectedSourceId) setSelectedSourceId(null);
       openJob(target.jobId, target.seconds);
     } else {
       setHighlightedSourceId(target.sourceId);
@@ -231,27 +218,14 @@ export function WorkspaceView({
     }
   }
 
-  function createOutcomeFrom(source: Source | null) {
-    setWizardSourceId(source?.id ?? null);
+  function startNewOutcome() {
     onNavigate("new");
-  }
-
-  function viewOutcomesOf(source: Source) {
-    setSelectedSourceId(source.id);
-    setSelectedJobId(null);
-    setSeekRequest(null);
-    onNavigate("outcomes");
   }
 
   const selectedMedia = detail ? media.find((item) => item.id === detail.mediaId) : undefined;
   const selectedProvider = detail ? findProvider(providers, detail.provider) : undefined;
 
-  const addedAction =
-    added?.kind === "document"
-      ? "Search sources"
-      : addedSource && isProcessable(addedSource)
-        ? "Create outcome"
-        : undefined;
+  const addedAction = added?.kind === "document" ? "Search sources" : undefined;
 
   return (
     <div className="workspace">
@@ -262,6 +236,15 @@ export function WorkspaceView({
           {VIEW_TITLE[view]}
         </h1>
         <p>{VIEW_SUMMARY[view]}</p>
+        {view === "outcomes" ? (
+          <button
+            type="button"
+            className="button button--primary workspace__action"
+            onClick={startNewOutcome}
+          >
+            New outcome
+          </button>
+        ) : null}
       </div>
 
       {added && view !== "new" ? (
@@ -270,15 +253,14 @@ export function WorkspaceView({
           title="Source added"
           actionLabel={addedAction}
           onAction={() => {
-            if (added.kind === "document") onNavigate("search");
-            else createOutcomeFrom(addedSource ?? null);
+            onNavigate("search");
             setAdded(null);
           }}
           onDismiss={() => setAdded(null)}
         >
           {added.kind === "document"
             ? `${added.source.name} is indexed as a searchable document. No outcome is needed.`
-            : `${added.media.originalName} is ready. Create an outcome to transcribe and analyze it.`}
+            : `${added.media.originalName} is in your library. Choose it in New outcome on the Outcomes page to transcribe and analyze it.`}
         </Notice>
       ) : null}
 
@@ -291,8 +273,6 @@ export function WorkspaceView({
           highlightedId={highlightedSourceId}
           onRetry={() => void data.reload()}
           onAdd={() => setDialog({ kind: "add-source", forWizard: false })}
-          onCreateOutcome={createOutcomeFrom}
-          onViewOutcomes={viewOutcomesOf}
           onRename={(source) => setDialog({ kind: "rename-source", source })}
           onRemove={(source) => setDialog({ kind: "remove-source", source })}
         />
@@ -307,11 +287,8 @@ export function WorkspaceView({
             state={jobsResource.status}
             error={jobsResource.error}
             selectedJobId={selectedJobId}
-            filterName={filterName}
             onRetry={() => void jobsResource.reload()}
             onSelect={(job) => openJob(job.id)}
-            onNew={() => createOutcomeFrom(null)}
-            onClearFilter={() => setSelectedSourceId(null)}
           />
           <JobDetail
             jobId={selectedJobId}
@@ -336,15 +313,17 @@ export function WorkspaceView({
       {view === "new" ? (
         <CreateOutcomeWizard
           sources={sources}
-          initialSourceId={wizardSourceId}
+          sourcesState={data.status}
+          sourcesError={data.error}
+          onRetrySources={() => void data.reload()}
           selection={selection}
+          onSelectionConsumed={clearSelection}
           providers={providers}
           providerState={providerState}
           onRetryProviders={onRetryProviders}
           onImport={() => setDialog({ kind: "add-source", forWizard: true })}
-          onCancel={() => onNavigate(selectedJobId ? "outcomes" : "sources")}
-          onCreated={(jobId, sourceId) => {
-            if (selectedSourceId && selectedSourceId !== sourceId) setSelectedSourceId(null);
+          onCancel={() => onNavigate("outcomes")}
+          onCreated={(jobId) => {
             void jobsResource.reload(true);
             openJob(jobId);
           }}
@@ -403,7 +382,6 @@ export function WorkspaceView({
           outcomeCount={outcomeCounts.get(dialog.source.id) ?? 0}
           onClose={() => setDialog(null)}
           onRemoved={() => {
-            if (selectedSourceId === dialog.source.id) setSelectedSourceId(null);
             setDialog(null);
             focusViewHeading();
             void data.refresh();
@@ -443,7 +421,7 @@ export function WorkspaceView({
           onClose={() => setDialog(null)}
           onDeleted={() => {
             setDialog(null);
-            setSelectedJobId(null);
+            onRoute({ view: "outcomes" }, true);
             focusViewHeading();
             void jobsResource.reload(true);
             void data.refresh();

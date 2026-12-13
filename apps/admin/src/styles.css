@@ -581,6 +581,7 @@ fieldset {
   list-style: none;
 }
 .nav__item {
+  text-decoration: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -600,9 +601,6 @@ fieldset {
 .nav__item[aria-current="page"] {
   background: #fff;
   color: var(--color-brand-dark);
-}
-.nav__item--primary:not([aria-current="page"]) {
-  border-color: rgba(255, 255, 255, 0.7);
 }
 .nav__item:disabled {
   opacity: 0.55;
@@ -1038,6 +1036,27 @@ fieldset {
 .output__section p {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+.output__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.output__raw {
+  margin: 0;
+  padding: var(--space-2);
+  max-height: 480px;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-alt);
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.output__unverified {
+  color: var(--color-warning-text, var(--color-muted));
+  font-weight: 600;
 }
 .output__evidence {
   display: flex;

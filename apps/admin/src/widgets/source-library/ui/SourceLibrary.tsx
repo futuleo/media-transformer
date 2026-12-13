@@ -9,7 +9,7 @@ import {
 } from "../../../entities/source/model/source";
 import { SourceStatusBadge } from "../../../entities/source/ui/SourceStatusBadge";
 
-/** The one place sources are listed and managed. Outcomes are created from sources elsewhere. */
+/** The one place sources are listed and managed. Outcomes are created only from the Outcomes page. */
 export function SourceLibrary({
   sources,
   state,
@@ -18,8 +18,6 @@ export function SourceLibrary({
   highlightedId,
   onRetry,
   onAdd,
-  onCreateOutcome,
-  onViewOutcomes,
   onRename,
   onRemove,
 }: {
@@ -30,8 +28,6 @@ export function SourceLibrary({
   highlightedId: string | null;
   onRetry: () => void;
   onAdd: () => void;
-  onCreateOutcome: (source: Source) => void;
-  onViewOutcomes: (source: Source) => void;
   onRename: (source: Source) => void;
   onRemove: (source: Source) => void;
 }) {
@@ -94,31 +90,16 @@ export function SourceLibrary({
                       </span>
                     ) : null}
                   </span>
+                  {outcomes > 0 ? (
+                    <small className="source__usage">
+                      Used in {outcomes} {outcomes === 1 ? "outcome" : "outcomes"}
+                    </small>
+                  ) : null}
                   {!isProcessable(source) && reason ? (
                     <small className="source__reason">{reason}</small>
                   ) : null}
                 </div>
                 <div className="source__actions">
-                  {isProcessable(source) ? (
-                    <button
-                      type="button"
-                      className="button button--primary button--small"
-                      aria-label={`Create outcome from ${source.name}`}
-                      onClick={() => onCreateOutcome(source)}
-                    >
-                      Create outcome
-                    </button>
-                  ) : null}
-                  {outcomes > 0 ? (
-                    <button
-                      type="button"
-                      className="button button--secondary button--small"
-                      aria-label={`View ${outcomes} ${outcomes === 1 ? "outcome" : "outcomes"} from ${source.name}`}
-                      onClick={() => onViewOutcomes(source)}
-                    >
-                      {outcomes} {outcomes === 1 ? "outcome" : "outcomes"}
-                    </button>
-                  ) : null}
                   <button
                     type="button"
                     className="button button--secondary button--small"

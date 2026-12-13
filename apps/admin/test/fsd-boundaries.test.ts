@@ -60,3 +60,15 @@ test("Pages compose dialogs and the wizard instead of owning input fields", () =
   assert.match(view, /RetryJobDialog/);
   assert.doesNotMatch(page + view, /<input|<textarea/);
 });
+
+test("New outcome is a contextual Outcomes action, not a sidebar item or a source action", () => {
+  const page = readFileSync(join(sourceRoot, "pages/admin/ui/AdminPage.tsx"), "utf8");
+  const view = readFileSync(join(sourceRoot, "pages/admin/ui/WorkspaceView.tsx"), "utf8");
+  const library = readFileSync(
+    join(sourceRoot, "widgets/source-library/ui/SourceLibrary.tsx"),
+    "utf8",
+  );
+  assert.doesNotMatch(page, /label: "New outcome"/);
+  assert.match(view, /view === "outcomes"[\s\S]{0,200}New outcome/);
+  assert.doesNotMatch(library, /onCreateOutcome|Create outcome|New outcome/);
+});

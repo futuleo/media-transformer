@@ -1,6 +1,6 @@
 import type { Job, Source } from "../../../shared/types/contracts";
 import { EmptyState, LoadingState, Notice } from "../../../shared/ui/feedback";
-import { jobSourceId } from "../../../entities/job/model/job";
+import { jobSourceLabel } from "../../../entities/job/model/job";
 import { JobCard } from "../../../entities/job/ui/JobCard";
 
 export function JobList({
@@ -10,11 +10,8 @@ export function JobList({
   state,
   error,
   selectedJobId,
-  filterName,
   onRetry,
   onSelect,
-  onNew,
-  onClearFilter,
 }: {
   jobs: Job[];
   totalJobs: number;
@@ -22,14 +19,10 @@ export function JobList({
   state: "loading" | "ready" | "error";
   error: string | null;
   selectedJobId: string | null;
-  filterName: string | null;
   onRetry: () => void;
   onSelect: (job: Job) => void;
-  onNew: () => void;
-  onClearFilter: () => void;
 }) {
-  const sourceName = (job: Job) =>
-    sources.find((source) => source.id === jobSourceId(job, sources))?.name;
+  const sourceName = (job: Job) => jobSourceLabel(job, sources);
 
   return (
     <section className="panel" aria-labelledby="outcomes-title" aria-busy={state === "loading"}>
@@ -37,20 +30,7 @@ export function JobList({
         <h2 id="outcomes-title">
           Outcomes <span className="count">{state === "loading" ? "" : jobs.length}</span>
         </h2>
-        <button type="button" className="button button--primary button--small" onClick={onNew}>
-          New outcome
-        </button>
       </div>
-      {filterName ? (
-        <p className="filter-chip">
-          <span>
-            Source: <strong>{filterName}</strong>
-          </span>
-          <button type="button" className="link-button" onClick={onClearFilter}>
-            Show all outcomes
-          </button>
-        </p>
-      ) : null}
 
       {state === "loading" ? <LoadingState label="Loading outcomes…" /> : null}
       {state === "error" ? (
@@ -64,8 +44,8 @@ export function JobList({
         </Notice>
       ) : null}
       {state !== "loading" && jobs.length === 0 && !(state === "error" && totalJobs === 0) ? (
-        <EmptyState title={filterName ? "No outcomes for this source" : "No outcomes yet"}>
-          Use New outcome to pick a source, a goal, and an output format.
+        <EmptyState title="No outcomes yet">
+          Use New outcome to pick one or more sources, a goal, and an output format.
         </EmptyState>
       ) : null}
 

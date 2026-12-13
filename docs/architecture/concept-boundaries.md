@@ -1,25 +1,24 @@
 # Concept boundaries
 
 Media Transformer documentation separates three kinds of concepts that are easy
-to mix:
+to mix. They have different lifetimes, owners, and source locations.
+
+| Concept                        | Purpose                                                                                                  | Where it exists                                                                     |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Repository agents              | Development roles that edit and verify repository work                                                   | `.github/agents/*.agent.md`                                                         |
+| Runtime application components | Source import, processing, storage, retrieval, provider calls, evidence, retention and delivery          | `packages/core/`, `packages/adapters/`, `apps/api/`, `apps/cli/`, `apps/admin/src/` |
+| Prompt/evaluation assets       | Versioned prompt profiles, synthetic fixtures, Promptfoo suites, thresholds and optional MLflow metadata | `packages/core/src/prompts.ts`, `evals/`                                            |
+
+## Repository agent graph
 
 ```mermaid
-flowchart LR
-  subgraph Development
-    Agents[Repository custom agents] --> Work[Scoped work and PRs]
-  end
-
-  subgraph Application
-    Source[Sources] --> Storage[SQLite and FTS]
-    Storage --> RAG[RAG retrieval]
-    RAG --> Prompt[Prompt and profile construction]
-    Prompt --> Provider[Provider adapter]
-    Provider --> Evidence[Timestamped evidence validation]
-    Evidence --> Output[API and UI output]
-  end
-
-  Assets[Prompt profiles and evaluation suites] --> Prompt
-  Assets --> Evaluation[Quality gate]
+flowchart TD
+  Task[Repository task] --> Orchestrator[orchestrator]
+  Orchestrator --> Implementation[Implementation roles]
+  Implementation --> Review[reviewer]
+  Review --> Test[test-ci]
+  Test --> Documentation[documentation-maintainer]
+  Documentation --> PR[Scoped PR]
 ```
 
 ## Repository agents
@@ -49,6 +48,21 @@ Source: `.github/agents/`.
 
 ## Runtime application components
 
+```mermaid
+flowchart LR
+  Source[Source import] --> Ingest[Media / caption / text adapters]
+  Ingest --> Pipeline[Resumable core pipeline]
+  Pipeline --> Storage[(SQLite metadata and FTS)]
+  Pipeline --> Media[(data/media)]
+  Storage --> RAG[RAG and bounded context]
+  RAG --> Prompt[Prompt and format profile construction]
+  Prompt --> Provider[Configured provider adapter]
+  Provider --> Evidence[Timestamped evidence validation]
+  Evidence --> Outcome[API and UI outcome]
+  Storage --> Outcome
+  Media -->|Kept while pending| Retention[Retention and cleanup]
+```
+
 The runtime processing graph contains application components:
 
 | Component                   | Responsibility                                                    |
@@ -71,6 +85,19 @@ Sources: `packages/core/`, `packages/adapters/`, `apps/api/`, `apps/cli/`,
 `apps/admin/src/`.
 
 ## Prompt and evaluation assets
+
+```mermaid
+flowchart LR
+  Pack[Prompt pack / format profiles] --> Render[Grounded prompt]
+  Dataset[Synthetic fixtures] --> Render
+  Render --> Offline[Deterministic Promptfoo provider]
+  Render --> Live[Explicit local / live provider]
+  Offline --> Assertions[Promptfoo assertions]
+  Live --> Assertions
+  Assertions --> Gate[Threshold gate]
+  Gate --> Report[Evaluation report]
+  Gate --> MLflow[Optional local MLflow metadata]
+```
 
 Prompt profiles and evaluation suites are application or quality assets:
 

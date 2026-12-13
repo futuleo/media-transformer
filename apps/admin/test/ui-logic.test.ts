@@ -8,7 +8,7 @@ import type {
   TranscriptSegment,
 } from "../src/shared/types/contracts";
 import { ApiError } from "../src/shared/api/mediaApi";
-import { parseOutputSections } from "../src/shared/lib/output";
+import { describeOutput, outputDownloads, parseOutputSections } from "../src/shared/lib/output";
 import {
   describeImportError,
   validateYouTubeUrl,
@@ -21,10 +21,12 @@ import {
 } from "../src/features/outcome-create/model/outcomeForm";
 import {
   countJobsBySource,
+  jobsForSource,
+  jobSourceLabel,
+  sortJobsNewestFirst,
   hasActiveJobs,
   isRetryableStatus,
-  jobSourceId,
-  jobsForSource,
+  jobSourceIds,
 } from "../src/entities/job/model/job";
 import { defaultProviderName } from "../src/entities/provider/model/provider";
 import { isProcessable, processableReason } from "../src/entities/source/model/source";
@@ -97,7 +99,7 @@ test("import errors map API codes to actionable messages", () => {
 
 test("outcomes require a goal, a stored source, and acknowledgement for external providers", () => {
   const draft: JobDraft = {
-    sourceId: "source-1",
+    sourceIds: ["source-1"],
     goal: "Summarize",
     format: "summary",
     provider: "openai",
@@ -123,7 +125,7 @@ test("outcomes require a goal, a stored source, and acknowledgement for external
 
 test("wizard steps gate on the inputs they own", () => {
   const draft: JobDraft = {
-    sourceId: "source-1",
+    sourceIds: ["source-1"],
     goal: "Summarize",
     format: "summary",
     provider: "openai",
@@ -131,7 +133,7 @@ test("wizard steps gate on the inputs they own", () => {
   };
   const providers = [local, external];
   assert.equal(canLeaveStep(1, draft, [source()], providers), true);
-  assert.equal(canLeaveStep(1, { ...draft, sourceId: "" }, [source()], providers), false);
+  assert.equal(canLeaveStep(1, { ...draft, sourceIds: [] }, [source()], providers), false);
   assert.equal(canLeaveStep(1, draft, [source({ mediaId: undefined })], providers), false);
   assert.equal(canLeaveStep(2, { ...draft, goal: " " }, [source()], providers), false);
   assert.equal(canLeaveStep(2, draft, [source()], providers), true);
@@ -144,17 +146,17 @@ test("wizard steps gate on the inputs they own", () => {
 
 test("acknowledgement is only sent for external providers", () => {
   const draft: JobDraft = {
-    sourceId: "source-1",
+    sourceIds: ["source-1"],
     goal: " Summarize ",
     format: "summary",
     provider: "ollama",
     externalTrafficAcknowledged: true,
   };
-  const localRequest = toJobRequest(draft, source(), local);
+  const localRequest = toJobRequest(draft, [source()], local);
   assert.equal(localRequest.externalTrafficAcknowledged, undefined);
   assert.equal(localRequest.goal, "Summarize");
   assert.equal(localRequest.workspaceId, "ws-1");
-  assert.equal(toJobRequest(draft, source(), external).externalTrafficAcknowledged, true);
+  assert.equal(toJobRequest(draft, [source()], external).externalTrafficAcknowledged, true);
   assert.deepEqual(localRequest.sourceIds, ["source-1"]);
 });
 
@@ -178,23 +180,65 @@ test("default provider prefers the local default and falls back sensibly", () =>
   assert.equal(defaultProviderName([]), "ollama");
 });
 
-test("jobs resolve to their source, newest first, with legacy media fallback", () => {
-  const sources = [source(), source({ id: "source-2", mediaId: "media-2" })];
+test("jobs resolve to every source, newest first, with legacy fallbacks", () => {
+  const sources = [
+    source(),
+    source({ id: "source-2", name: "Second", mediaId: "media-2" }),
+    source({ id: "source-3", name: "Third", mediaId: "media-3" }),
+  ];
   const jobs = [
     job({ id: "old", sourceId: "source-1", createdAt: "2026-01-01T00:00:00Z" }),
     job({ id: "new", mediaId: "media-1", createdAt: "2026-02-01T00:00:00Z" }),
-    job({ id: "other", mediaId: "media-2", sourceId: "source-2" }),
+    job({ id: "multi", sourceIds: ["source-1", "source-2", "source-3"] }),
   ];
-  assert.equal(jobSourceId(jobs[1], sources), "source-1");
-  assert.deepEqual(jobsForSource(jobs, sources, null).map((item) => item.id)[0], "new");
-  assert.deepEqual(
-    jobsForSource(jobs, sources, "source-1").map((item) => item.id),
-    ["new", "old"],
-  );
+  assert.deepEqual(jobSourceIds(jobs[1], sources), ["source-1"]);
+  assert.deepEqual(jobSourceIds(jobs[2], sources), ["source-1", "source-2", "source-3"]);
+  assert.equal(jobSourceLabel(jobs[2], sources), "Lecture + 2 more");
+  assert.equal(jobSourceLabel(jobs[0], sources), "Lecture");
+  assert.equal(sortJobsNewestFirst(jobs)[0].id, "new");
   assert.deepEqual([...countJobsBySource(jobs, sources)].sort(), [
-    ["source-1", 2],
+    ["source-1", 3],
     ["source-2", 1],
+    ["source-3", 1],
   ]);
+});
+
+test("a multi-source outcome carries every selected source id and rejects invalid picks", () => {
+  const sources = [
+    source(),
+    source({ id: "source-2", mediaId: "media-2" }),
+    source({ id: "source-3", mediaId: "media-3", status: "processing" }),
+    source({ id: "source-4", mediaId: undefined }),
+  ];
+  const draft: JobDraft = {
+    sourceIds: ["source-2", "source-1"],
+    goal: "Compare",
+    format: "summary",
+    provider: "ollama",
+    externalTrafficAcknowledged: false,
+  };
+  const providers = [local, external];
+  assert.equal(canStartJob(draft, sources, providers), true);
+  const request = toJobRequest(draft, sources, local);
+  assert.deepEqual(request.sourceIds, ["source-1", "source-2"]);
+  assert.equal("mediaId" in request, false);
+  assert.equal("sourceId" in request, false);
+  assert.equal(canLeaveStep(1, { ...draft, sourceIds: [] }, sources, providers), false);
+  assert.equal(
+    canLeaveStep(1, { ...draft, sourceIds: ["source-1", "source-3"] }, sources, providers),
+    false,
+  );
+  assert.equal(
+    canLeaveStep(1, { ...draft, sourceIds: ["source-1", "source-4"] }, sources, providers),
+    false,
+  );
+  assert.equal(canLeaveStep(1, { ...draft, sourceIds: ["gone"] }, sources, providers), false);
+  const many = Array.from({ length: 25 }, (_, i) => source({ id: `s${i}`, mediaId: `m${i}` }));
+  assert.equal(
+    toJobRequest({ ...draft, sourceIds: many.map((item) => item.id) }, many, local).sourceIds
+      .length,
+    25,
+  );
 });
 
 test("job status helpers classify active and retryable states", () => {
@@ -233,6 +277,60 @@ test("output sections require known evidence ids", () => {
     [],
   );
   assert.deepEqual(parseOutputSections(null, known), []);
+});
+
+test("output view never hides an artifact: verified, unverified, or raw", () => {
+  const known = new Set(["e1"]);
+  const valid = { sections: [{ title: "T", content: "C", evidence_ids: ["e1"] }] };
+  assert.equal(describeOutput(valid, known)?.kind, "verified");
+
+  const missing = {
+    sections: [
+      { title: "A", content: "a", evidence_ids: ["e1"] },
+      { title: "B", content: "b", evidence_ids: ["nope"] },
+      { title: "C", content: "c" },
+    ],
+  };
+  const unverified = describeOutput(missing, known);
+  assert.equal(unverified?.kind, "unverified");
+  if (unverified?.kind === "unverified") {
+    assert.equal(unverified.sections.length, 3);
+    assert.equal(unverified.unverifiedCount, 2);
+    assert.deepEqual(unverified.sections[1].missing_evidence_ids, ["nope"]);
+  }
+
+  const raw = describeOutput({ summary: "free form" }, known);
+  assert.equal(raw?.kind, "raw");
+  if (raw?.kind === "raw") assert.match(raw.text, /"summary": "free form"/);
+  assert.equal(describeOutput(null, known), null);
+});
+
+test("downloads always include JSON and add Markdown for readable sections", () => {
+  const known = new Set(["e1"]);
+  const value = { sections: [{ title: "Intro", content: "Hello", evidence_ids: ["gone"] }] };
+  const [json, markdown] = outputDownloads("job:1/x", "Checklist · Lecture", value, known);
+  assert.equal(json.filename, "outcome-job-1-x.json");
+  assert.equal(json.mimeType, "application/json");
+  assert.deepEqual(JSON.parse(json.content), value);
+  assert.equal(markdown.filename, "outcome-job-1-x.md");
+  assert.equal(
+    markdown.content,
+    "# Checklist · Lecture\n\n## Intro\n\nHello\n\n_Evidence: gone Evidence not fully verified._\n",
+  );
+  const [, verified] = outputDownloads(
+    "job-4",
+    "T",
+    { sections: [{ title: "A", content: "B", evidence_ids: ["e1"] }] },
+    known,
+  );
+  assert.equal(verified.content, "# T\n\n## A\n\nB\n\n_Evidence: e1_\n");
+
+  const rawOnly = outputDownloads("job-2", "T", { other: true }, known);
+  assert.deepEqual(
+    rawOnly.map((item) => item.filename),
+    ["outcome-job-2.json"],
+  );
+  assert.deepEqual(outputDownloads("job-3", "T", null, known), []);
 });
 
 test("transcript lookup finds the containing or closest preceding segment", () => {

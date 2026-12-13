@@ -15,6 +15,7 @@ import {
   WIZARD_STEPS,
   canLeaveStep,
   canStartJob,
+  selectedSources,
   toJobRequest,
   type JobDraft,
   type WizardStep,
@@ -22,21 +23,24 @@ import {
 
 export type ProviderLoadState = "loading" | "ready" | "error";
 
-/** Asks the wizard to select a source, e.g. one that was just imported. */
+/** Asks the wizard to add a source to the selection, e.g. one that was just imported. */
 export interface SourceSelection {
   sourceId: string;
   nonce: number;
 }
 
 /**
- * Three-step flow: pick a source from the library (or import one), describe the outcome,
- * then choose a provider and review. Sources are never entered here; importing reuses
+ * Three-step flow: pick one or more sources from the library (or import one), describe the
+ * outcome, then choose a provider and review. Sources are never entered here; importing reuses
  * the shared add-source dialog owned by the page.
  */
 export function CreateOutcomeWizard({
   sources,
-  initialSourceId,
+  sourcesState = "ready",
+  sourcesError = null,
+  onRetrySources,
   selection,
+  onSelectionConsumed,
   providers,
   providerState,
   onRetryProviders,
@@ -46,24 +50,27 @@ export function CreateOutcomeWizard({
 }: {
   /** All workspace sources; only media-backed ones are offered. */
   sources: Source[];
-  initialSourceId: string | null;
+  /** Load state of the source list; the empty state is only shown once it has loaded. */
+  sourcesState?: "loading" | "ready" | "error";
+  sourcesError?: string | null;
+  onRetrySources?: () => void;
   selection: SourceSelection | null;
+  /** Called once the imported-source selection has been applied so it is not replayed later. */
+  onSelectionConsumed?: () => void;
   providers: Provider[];
   providerState: ProviderLoadState;
   onRetryProviders: () => void;
   onImport: () => void;
   onCancel: () => void;
-  onCreated: (jobId: string, sourceId: string) => void;
+  onCreated: (jobId: string) => void;
 }) {
   const candidates = sources.filter((source) => Boolean(source.mediaId));
   const documentCount = sources.length - candidates.length;
-  const startSource = candidates.find(
-    (source) => source.id === initialSourceId && isProcessable(source),
-  );
+  const readyCandidates = candidates.filter(isProcessable);
 
-  const [step, setStep] = useState<WizardStep>(startSource ? 2 : 1);
+  const [step, setStep] = useState<WizardStep>(1);
   const [draft, setDraft] = useState<JobDraft>(() => ({
-    sourceId: startSource?.id ?? "",
+    sourceIds: [],
     goal: "Create a practical learning checklist",
     format: "checklist",
     provider: defaultProviderName(providers),
@@ -75,18 +82,23 @@ export function CreateOutcomeWizard({
   const stepChanged = useRef(false);
   const handledSelection = useRef(0);
 
-  // A freshly imported source arrives through the shared list; select it once it is processable.
+  // A freshly imported source arrives through the shared list; add it once it is processable.
   useEffect(() => {
     if (!selection || selection.nonce === handledSelection.current) return;
     const target = sources.find((source) => source.id === selection.sourceId);
     if (!target) return;
     if (isProcessable(target)) {
       handledSelection.current = selection.nonce;
-      setDraft((current) => ({ ...current, sourceId: target.id }));
-      setStep(2);
-      stepChanged.current = true;
+      setDraft((current) => ({
+        ...current,
+        sourceIds: current.sourceIds.includes(target.id)
+          ? current.sourceIds
+          : [...current.sourceIds, target.id],
+      }));
+      setStep(1);
+      onSelectionConsumed?.();
     }
-  }, [selection, sources]);
+  }, [selection, sources, onSelectionConsumed]);
 
   useEffect(() => {
     if (stepChanged.current) {
@@ -101,12 +113,23 @@ export function CreateOutcomeWizard({
     : defaultProviderName(providers);
   const effective: JobDraft = { ...draft, provider: providerName };
   const provider = findProvider(providers, providerName);
-  const source = sources.find((item) => item.id === draft.sourceId);
+  const chosen = selectedSources(effective, sources);
   const stepValid = canLeaveStep(step, effective, sources, providers);
   const canSubmit = canStartJob(effective, sources, providers);
 
   function update(patch: Partial<JobDraft>) {
     setDraft((current) => ({ ...current, ...patch }));
+  }
+
+  function toggleSource(id: string, checked: boolean) {
+    setDraft((current) => ({
+      ...current,
+      sourceIds: checked
+        ? current.sourceIds.includes(id)
+          ? current.sourceIds
+          : [...current.sourceIds, id]
+        : current.sourceIds.filter((item) => item !== id),
+    }));
   }
 
   function go(next: WizardStep) {
@@ -116,12 +139,12 @@ export function CreateOutcomeWizard({
   }
 
   async function submit() {
-    if (!canSubmit || !source || !provider) return;
+    if (!canSubmit || !provider) return;
     setBusy(true);
     setError(null);
     try {
-      const created = await mediaApi.createJob(toJobRequest(effective, source, provider));
-      onCreated(created.id, source.id);
+      const created = await mediaApi.createJob(toJobRequest(effective, sources, provider));
+      onCreated(created.id);
     } catch (cause) {
       setError(errorMessage(cause, "Could not start the outcome."));
       setBusy(false);
@@ -173,7 +196,18 @@ export function CreateOutcomeWizard({
       <div className="stack">
         {step === 1 ? (
           <>
-            {candidates.length === 0 ? (
+            {sourcesState === "loading" && sources.length === 0 ? (
+              <LoadingState label="Loading sources…" />
+            ) : sourcesState === "error" && sources.length === 0 ? (
+              <Notice
+                tone="error"
+                title="Sources could not be loaded"
+                actionLabel={onRetrySources ? "Retry" : undefined}
+                onAction={onRetrySources}
+              >
+                {sourcesError ?? "Try again in a moment."}
+              </Notice>
+            ) : candidates.length === 0 ? (
               <EmptyState
                 title="No media sources yet"
                 action={
@@ -182,27 +216,55 @@ export function CreateOutcomeWizard({
                   </button>
                 }
               >
-                Import a file or YouTube URL, then choose what to produce from it.
+                Import a file or YouTube URL, then choose what to produce from it. You can combine
+                several sources in one outcome.
               </EmptyState>
             ) : (
               <fieldset className="choice-group">
-                <legend>Choose a source from your library</legend>
-                {candidates.map((item) => {
+                <legend>Choose the sources to use as input</legend>
+                <div className="choice-group__bar">
+                  <span aria-live="polite">
+                    {chosen.length} of {readyCandidates.length} selected
+                  </span>
+                  <button
+                    type="button"
+                    className="link-button"
+                    disabled={readyCandidates.length === 0}
+                    onClick={() =>
+                      setDraft((current) => ({
+                        ...current,
+                        sourceIds: readyCandidates.map((item) => item.id),
+                      }))
+                    }
+                  >
+                    Select all
+                  </button>
+                  <button
+                    type="button"
+                    className="link-button"
+                    disabled={draft.sourceIds.length === 0}
+                    onClick={() => setDraft((current) => ({ ...current, sourceIds: [] }))}
+                  >
+                    Clear
+                  </button>
+                </div>
+                {candidates.map((item, index) => {
                   const processable = isProcessable(item);
                   const reason = processableReason(item);
+                  const checked = draft.sourceIds.includes(item.id);
                   return (
                     <label
                       key={item.id}
-                      className={`choice ${draft.sourceId === item.id ? "is-selected" : ""} ${processable ? "" : "is-disabled"}`}
+                      className={`choice ${checked ? "is-selected" : ""} ${processable ? "" : "is-disabled"}`}
                     >
                       <input
-                        type="radio"
-                        name="outcome-source"
+                        type="checkbox"
+                        name="outcome-sources"
                         value={item.id}
-                        checked={draft.sourceId === item.id}
+                        checked={checked}
                         disabled={!processable}
-                        data-autofocus
-                        onChange={() => update({ sourceId: item.id })}
+                        data-autofocus={index === 0 ? true : undefined}
+                        onChange={(event) => toggleSource(item.id, event.target.checked)}
                       />
                       <span>
                         <strong>{item.name}</strong>
@@ -232,7 +294,10 @@ export function CreateOutcomeWizard({
         {step === 2 ? (
           <>
             <p className="hint">
-              Source: <strong>{source?.name ?? "None selected"}</strong>{" "}
+              {chosen.length === 1 ? "Source" : `Sources (${chosen.length})`}:{" "}
+              <strong>
+                {chosen.length ? chosen.map((item) => item.name).join(", ") : "None selected"}
+              </strong>{" "}
               <button type="button" className="link-button" onClick={() => go(1)}>
                 Change
               </button>
@@ -342,8 +407,18 @@ export function CreateOutcomeWizard({
             ) : null}
             <dl className="summary">
               <div>
-                <dt>Source</dt>
-                <dd>{source?.name ?? "—"}</dd>
+                <dt>{chosen.length === 1 ? "Source" : `Sources (${chosen.length})`}</dt>
+                <dd>
+                  {chosen.length ? (
+                    <ul className="summary__list">
+                      {chosen.map((item) => (
+                        <li key={item.id}>{item.name}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    "—"
+                  )}
+                </dd>
               </div>
               <div>
                 <dt>Goal</dt>

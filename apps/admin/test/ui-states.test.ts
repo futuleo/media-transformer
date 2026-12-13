@@ -55,11 +55,8 @@ function renderJobList(props: Partial<Parameters<typeof JobList>[0]>) {
       state: "ready",
       error: null,
       selectedJobId: null,
-      filterName: null,
       onRetry: noop,
       onSelect: noop,
-      onNew: noop,
-      onClearFilter: noop,
       ...props,
     }),
   );
@@ -76,12 +73,22 @@ test("outcome list shows loading, empty, error-with-retry, and populated states"
   assert.match(populated, /role="progressbar"/);
 });
 
-test("outcome list offers New outcome and a clearable source filter", () => {
-  const html = renderJobList({ filterName: "Lecture" });
-  assert.match(html, />New outcome</);
-  assert.match(html, /Source: <strong>Lecture<\/strong>/);
-  assert.match(html, /Show all outcomes/);
-  assert.match(html, /No outcomes for this source/);
+test("outcome list shows every source of a multi-source outcome and has no source filter", () => {
+  const second = { ...source, id: "source-2", name: "Panel" };
+  const html = renderToStaticMarkup(
+    createElement(JobList, {
+      jobs: [{ ...runningJob, sourceIds: ["source-1", "source-2"] }],
+      totalJobs: 1,
+      sources: [source, second],
+      state: "ready",
+      error: null,
+      selectedJobId: null,
+      onRetry: noop,
+      onSelect: noop,
+    }),
+  );
+  assert.match(html, /Lecture \+ 1 more/);
+  assert.doesNotMatch(html, /Show all outcomes|Source: <strong>/);
 });
 
 function renderLibrary(props: Partial<Parameters<typeof SourceLibrary>[0]>) {
@@ -94,8 +101,6 @@ function renderLibrary(props: Partial<Parameters<typeof SourceLibrary>[0]>) {
       highlightedId: null,
       onRetry: noop,
       onAdd: noop,
-      onCreateOutcome: noop,
-      onViewOutcomes: noop,
       onRename: noop,
       onRemove: noop,
       ...props,
@@ -103,11 +108,10 @@ function renderLibrary(props: Partial<Parameters<typeof SourceLibrary>[0]>) {
   );
 }
 
-test("source library is the single place to add, create from, rename, and remove sources", () => {
+test("source library is the single place to add, rename, and remove sources", () => {
   const html = renderLibrary({ highlightedId: "source-1" });
   assert.match(html, />Add source</);
-  assert.match(html, /aria-label="Create outcome from Lecture"/);
-  assert.match(html, /aria-label="View 2 outcomes from Lecture"/);
+  assert.match(html, /Used in 2 outcomes/);
   assert.match(html, /aria-label="Rename Lecture"/);
   assert.match(html, /aria-label="Remove Lecture"/);
   assert.match(html, /aria-current="true"/);
@@ -115,14 +119,20 @@ test("source library is the single place to add, create from, rename, and remove
   assert.match(renderLibrary({ state: "error", error: "Down" }), /Sources could not be loaded/);
 });
 
-test("unprocessable sources explain why no outcome can be created", () => {
+test("source cards never expose outcome creation or per-source outcome actions", () => {
+  const html = renderLibrary({ outcomeCounts: new Map([["source-1", 1]]) });
+  assert.doesNotMatch(html, /Create outcome|New outcome|View \d+ outcome/i);
+  assert.doesNotMatch(html, /aria-label="[^"]*outcome/i);
+  assert.match(html, /Used in 1 outcome</);
+});
+
+test("unprocessable sources explain why they cannot be used yet", () => {
   const html = renderLibrary({
     sources: [{ ...source, status: "processing" }],
     outcomeCounts: new Map(),
   });
-  assert.doesNotMatch(html, /Create outcome from/);
   assert.match(html, /still being prepared/);
-  assert.doesNotMatch(html, /View \d+ outcome/);
+  assert.doesNotMatch(html, /Used in/);
 });
 
 test("sidebar holds the workspace switcher and marks the current section", () => {
@@ -132,9 +142,8 @@ test("sidebar holds the workspace switcher and marks the current section", () =>
       state: "ready",
       selectedId: "ws",
       items: [
-        { id: "sources", label: "Sources" },
-        { id: "outcomes", label: "Outcomes" },
-        { id: "new", label: "New outcome", primary: true },
+        { id: "sources", label: "Sources", href: "/workspaces/ws/sources" },
+        { id: "outcomes", label: "Outcomes", href: "/workspaces/ws/outcomes" },
       ],
       activeItem: "outcomes",
       footer: createElement("p", null, "footer-slot"),
@@ -149,13 +158,14 @@ test("sidebar holds the workspace switcher and marks the current section", () =>
   assert.match(html, />Manage</);
   assert.match(html, /footer-slot/);
   assert.equal(html.match(/aria-current="page"/g)?.length, 1);
-  assert.match(html, /aria-current="page"[^>]*><span>Outcomes</);
+  assert.match(html, /<a class="nav__item" href="\/workspaces\/ws\/outcomes" aria-current="page"/);
+  assert.match(html, /<a class="nav__item" href="\/workspaces\/ws\/sources"><span>Sources/);
   const none = renderToStaticMarkup(
     createElement(AppSidebar, {
       workspaces: [],
       state: "ready",
       selectedId: null,
-      items: [{ id: "sources", label: "Sources" }],
+      items: [{ id: "sources", label: "Sources", href: "/" }],
       activeItem: "sources",
       onSelect: noop,
       onNew: noop,
@@ -170,7 +180,6 @@ function renderWizard(props: Partial<Parameters<typeof CreateOutcomeWizard>[0]>)
   return renderToStaticMarkup(
     createElement(CreateOutcomeWizard, {
       sources: [source, { ...source, id: "source-2", name: "Cleaned", mediaFileStatus: "deleted" }],
-      initialSourceId: null,
       selection: null,
       providers: [{ name: "ollama", local: true, external: false }],
       providerState: "ready",
@@ -183,25 +192,49 @@ function renderWizard(props: Partial<Parameters<typeof CreateOutcomeWizard>[0]>)
   );
 }
 
-test("wizard starts by choosing a library source and offers import instead of a second input", () => {
+test("wizard shows loading and load errors instead of the empty state", () => {
+  const loading = renderWizard({ sources: [], sourcesState: "loading" });
+  assert.match(loading, /Loading sources/);
+  assert.doesNotMatch(loading, /No media sources yet/);
+  const failed = renderWizard({
+    sources: [],
+    sourcesState: "error",
+    sourcesError: "Offline",
+    onRetrySources: noop,
+  });
+  assert.match(failed, /Sources could not be loaded/);
+  assert.match(failed, /Offline/);
+  assert.match(failed, />Retry</);
+  assert.doesNotMatch(failed, /No media sources yet/);
+  assert.match(renderWizard({ sources: [], sourcesState: "ready" }), /No media sources yet/);
+});
+
+test("wizard starts by choosing library sources with checkboxes and offers import instead of a second input", () => {
   const html = renderWizard({});
-  assert.match(html, /Step 1 of 3: Source/);
+  assert.match(html, /Step 1 of 3: Sources/);
   assert.match(html, /aria-current="step"/);
-  assert.match(html, /name="outcome-source"/);
+  assert.match(
+    html,
+    /type="checkbox"[^>]*name="outcome-sources"|name="outcome-sources"[^>]*type="checkbox"/,
+  );
+  assert.doesNotMatch(html, /type="radio"[^>]*name="outcome-source/);
+  assert.match(html, /0 of 1 selected/);
+  assert.match(html, />Select all</);
   assert.match(html, />Import a source</);
   assert.match(html, /Original media was cleaned up/);
   assert.doesNotMatch(html, /type="file"|type="url"/);
   assert.match(html, /disabled=""[^>]*>Next</);
 });
 
-test("wizard skips to goal and format when a source is preselected", () => {
-  const html = renderWizard({ initialSourceId: "source-1" });
-  assert.match(html, /Step 2 of 3: Goal and format/);
-  assert.match(html, /<strong>Lecture<\/strong>/);
-  assert.match(html, /id="outcome-goal"/);
-  assert.match(html, />Back</);
-  const cleaned = renderWizard({ initialSourceId: "source-2" });
-  assert.match(cleaned, /Step 1 of 3/);
+test("wizard lists many sources as independent checkboxes", () => {
+  const many = Array.from({ length: 12 }, (_, index) => ({
+    ...source,
+    id: `source-${index}`,
+    name: `Clip ${index}`,
+  }));
+  const html = renderWizard({ sources: many });
+  assert.equal((html.match(/name="outcome-sources"/g) ?? []).length, 12);
+  assert.match(html, /0 of 12 selected/);
 });
 
 test("wizard without media sources prompts to import", () => {
@@ -271,6 +304,52 @@ test("job detail exposes Cancel only while active and Retry only when failed or 
   assert.doesNotMatch(render("running"), />Delete</);
   assert.match(render("completed"), /No output|without generating output/);
   assert.match(render("completed"), /timestamps are shown as text/);
+});
+
+test("completed outcomes always show their output and download actions", () => {
+  const evidence = [
+    { id: "e1", startSeconds: 5, endSeconds: 9, text: "quote", mediaId: "media-1" },
+  ] as unknown as JobDetailData["evidence"];
+  function render(output: JobDetailData["output"]) {
+    return renderToStaticMarkup(
+      createElement(JobDetail, {
+        jobId: "job-1",
+        detail: { ...runningJob, status: "completed", output, segments: [], evidence },
+        status: "ready",
+        error: null,
+        workspaceId: "ws",
+        media: undefined,
+        provider: undefined,
+        seekRequest: null,
+        onSeekHandled: noop,
+        headingRef: createRef<HTMLHeadingElement>(),
+        onReload: noop,
+        onCancel: noop,
+        onRetry: noop,
+        onDelete: noop,
+      }),
+    );
+  }
+  const verified = render({
+    sections: [{ title: "Plan", content: "Do it", evidence_ids: ["e1"] }],
+  });
+  assert.match(verified, /Plan/);
+  assert.match(verified, />Download JSON</);
+  assert.match(verified, />Download Markdown</);
+  assert.doesNotMatch(verified, /not fully verified/);
+
+  const missing = render({ sections: [{ title: "Plan", content: "Do it", evidence_ids: ["zz"] }] });
+  assert.match(missing, /Evidence not fully verified/);
+  assert.match(missing, /Do it/);
+  assert.match(missing, /1 reference not found/);
+  assert.match(missing, />Download JSON</);
+  assert.doesNotMatch(missing, /could not be displayed/);
+
+  const raw = render({ weird: ["shape"] });
+  assert.match(raw, /Showing the raw output/);
+  assert.match(raw, /&quot;weird&quot;/);
+  assert.match(raw, />Download JSON</);
+  assert.doesNotMatch(raw, />Download Markdown</);
 });
 
 test("search covers idle, loading, empty, error, and result states", () => {
