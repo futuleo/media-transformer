@@ -1047,11 +1047,26 @@ export class SQLiteStore {
 
   deleteSource(id: string): boolean {
     const result = this.db.transaction(() => {
+      const affectedMediaIds = (
+        this.db
+          .prepare(
+            `
+          SELECT id AS media_id FROM media WHERE source_id = ?
+          UNION
+          SELECT media_id AS media_id FROM jobs WHERE source_id = ?
+        `,
+          )
+          .all(id, id) as Array<{ media_id: string }>
+      ).map((row) => row.media_id);
       this.db.prepare("UPDATE media SET source_id = NULL WHERE source_id = ?").run(id);
       this.db.prepare("UPDATE jobs SET source_id = NULL WHERE source_id = ?").run(id);
       this.db.prepare("DELETE FROM source_chunks WHERE source_id = ?").run(id);
       this.db.prepare("DELETE FROM content_search WHERE source_id = ?").run(id);
-      return this.db.prepare("DELETE FROM sources WHERE id = ?").run(id);
+      const deleted = this.db.prepare("DELETE FROM sources WHERE id = ?").run(id);
+      for (const mediaId of affectedMediaIds) {
+        if (mediaId) this.reindexMedia(mediaId);
+      }
+      return deleted;
     })();
     return result.changes > 0;
   }

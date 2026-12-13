@@ -72,8 +72,12 @@ export function AdminPage() {
       setSelectedSourceId(null);
       setSelectedJobId(null);
       setDetail(null);
+      setSearchQuery("");
+      setSearchResults([]);
       return;
     }
+    setSearchQuery("");
+    setSearchResults([]);
     void Promise.all([
       mediaApi.listMedia(selectedWorkspaceId).then((items) => {
         return items;
@@ -156,6 +160,12 @@ export function AdminPage() {
       setWorkspaces(remaining);
       setSelectedWorkspaceId(remaining[0]?.id ?? null);
       setWorkspaceManagerOpen(false);
+      setSelectedJobId(null);
+      setDetail(null);
+      setExternalTrafficAcknowledged(false);
+      setRetryExternalAcknowledged(false);
+      setSearchQuery("");
+      setSearchResults([]);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not remove workspace");
     }
@@ -187,6 +197,8 @@ export function AdminPage() {
       setSelectedMediaId(nextSource?.mediaId ?? null);
       setSelectedJobId(null);
       setDetail(null);
+      setExternalTrafficAcknowledged(false);
+      setRetryExternalAcknowledged(false);
       await refreshJobs();
       setSourceManagerOpen(false);
     } catch (cause) {
@@ -349,6 +361,8 @@ export function AdminPage() {
                 setDetail(null);
                 setExternalTrafficAcknowledged(false);
                 setRetryExternalAcknowledged(false);
+                setSearchQuery("");
+                setSearchResults([]);
               }}
             >
               {!workspaces.length ? <option value="">No workspace</option> : null}
