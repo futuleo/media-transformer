@@ -82,50 +82,19 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
     const workspace = (await workspaceResponse.json()) as { id: string; name: string };
     assert.equal(workspace.name, "Engineering");
 
-    const invalidUrl = await fetch(`${baseUrl}/media/url`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        url: "https://example.com/video",
-        workspaceId: workspace.id,
-        rightsConfirmed: true,
-      }),
-    });
-    assert.equal(invalidUrl.status, 400);
-    const invalidUrlBody = (await invalidUrl.json()) as { error: { code: string } };
-    assert.equal(invalidUrlBody.error.code, "INVALID_YOUTUBE_URL");
-
     const originalYouTubeApiKey = process.env.YOUTUBE_API_KEY;
     const originalYouTubeAccessToken = process.env.YOUTUBE_ACCESS_TOKEN;
-    delete process.env.YOUTUBE_API_KEY;
-    delete process.env.YOUTUBE_ACCESS_TOKEN;
-    const missingCredentials = await fetch(`${baseUrl}/media/url`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        url: "https://youtu.be/Fixture0001",
-        workspaceId: workspace.id,
-        rightsConfirmed: true,
-      }),
-    });
-    assert.equal(missingCredentials.status, 503);
-    const missingCredentialsBody = (await missingCredentials.json()) as { error: { code: string } };
-    assert.equal(missingCredentialsBody.error.code, "MISSING_YOUTUBE_CREDENTIALS");
-
-    process.env.YOUTUBE_API_KEY = "test-api-key";
-    process.env.YOUTUBE_ACCESS_TOKEN = "test-access-token";
     const originalFetch = globalThis.fetch;
     const requests: string[] = [];
     const vtt =
       "WEBVTT\r\n\r\nintro\r\n00:12.000 --> 00:18.500 align:start\r\n<b>Synthetic caption evidence.</b>\r\n\r\n00:59.250 --> 01:05.000\r\nClose the pilot.";
     globalThis.fetch = (async (input, init) => {
-      const url = String(input);
-      if (url.startsWith(baseUrl)) {
+      const upstream = new URL(String(input));
+      if (upstream.origin === baseUrl) {
         return originalFetch(input, init);
       }
-      const upstream = new URL(url);
-      assert.equal(upstream.origin, "https://www.googleapis.com");
       requests.push(upstream.pathname);
+      assert.equal(upstream.origin, "https://www.googleapis.com");
       if (upstream.pathname === "/youtube/v3/videos") {
         assert.equal(upstream.searchParams.get("id"), "Fixture0001");
         assert.equal(upstream.searchParams.get("key"), "test-api-key");
@@ -162,29 +131,30 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       throw new Error(`Unexpected upstream path: ${upstream.pathname}`);
     }) as typeof fetch;
     try {
-      const guarded = await fetch(`${baseUrl}/media/url`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          url: "https://youtu.be/Fixture0001",
-          workspaceId: workspace.id,
-          rightsConfirmed: false,
-        }),
-      });
+      const importUrl = (url: string, rightsConfirmed: boolean) =>
+        fetch(`${baseUrl}/media/url`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url, workspaceId: workspace.id, rightsConfirmed }),
+        });
+      delete process.env.YOUTUBE_API_KEY;
+      delete process.env.YOUTUBE_ACCESS_TOKEN;
+      const missingCredentials = await importUrl("https://youtu.be/Fixture0001", true);
+      assert.equal(missingCredentials.status, 503);
+      assert.equal((await missingCredentials.json()).error.code, "MISSING_YOUTUBE_CREDENTIALS");
+
+      process.env.YOUTUBE_API_KEY = "test-api-key";
+      process.env.YOUTUBE_ACCESS_TOKEN = "test-access-token";
+      const invalidUrl = await importUrl("https://example.com/video", true);
+      assert.equal(invalidUrl.status, 400);
+      assert.equal((await invalidUrl.json()).error.code, "INVALID_YOUTUBE_URL");
+      const guarded = await importUrl("https://youtu.be/Fixture0001", false);
       assert.equal(guarded.status, 403);
       assert.equal((await guarded.json()).error.code, "RIGHTS_NOT_CONFIRMED");
       assert.deepEqual(requests, []);
       assert.deepEqual(app.get(StorageService).store.listSources(workspace.id), []);
 
-      const successfulUrl = await fetch(`${baseUrl}/media/url`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          url: "https://www.youtube.com/watch?v=Fixture0001",
-          workspaceId: workspace.id,
-          rightsConfirmed: true,
-        }),
-      });
+      const successfulUrl = await importUrl("https://www.youtube.com/watch?v=Fixture0001", true);
       assert.equal(successfulUrl.status, 201);
       const imported = (await successfulUrl.json()) as {
         id: string;

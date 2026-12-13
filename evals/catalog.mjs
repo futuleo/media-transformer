@@ -1,6 +1,35 @@
 const number = "-?\\d+(?:\\.\\d+)?";
 const catalogLine = new RegExp(`^\\[(ev:\\d+)\\] (${number})-(${number})s: (\\S.*)$`);
-export const timestampRange = new RegExp(`(${number})\\s*[-–]\\s*(${number})\\s*s\\b`, "g");
+const clock = "-?(?:\\d{1,2}:)?\\d{1,2}:\\d{2}(?:\\.\\d+)?";
+const separator = "\\s*[-–—]\\s*";
+const unit = "\\s*(?:seconds?|secs?|s)\\b";
+const timestamps = new RegExp(
+  [
+    `(?<![\\w:.])(${clock})(?:${separator}(${clock}))?(?![\\d:])(?:${unit})?`,
+    `(?<![\\w:.])(${number})(?:${unit})?${separator}(${number})${unit}`,
+    `\\b(?:at\\s+(?:exactly\\s+)?|timestamp:?\\s*)(${number})${unit}`,
+  ].join("|"),
+  "gi",
+);
+
+function clockSeconds(clock) {
+  const sign = clock.startsWith("-") ? -1 : 1;
+  return (
+    sign *
+    clock
+      .replace(/^-/, "")
+      .split(":")
+      .reduce((total, part) => total * 60 + Number(part), 0)
+  );
+}
+
+export function timestampRanges(content) {
+  return [...content.matchAll(timestamps)].map(([, clockStart, clockEnd, start, end, point]) =>
+    clockStart
+      ? [clockSeconds(clockStart), clockSeconds(clockEnd ?? clockStart)]
+      : [Number(start ?? point), Number(end ?? point)],
+  );
+}
 
 export function parseCatalog(catalog, duration) {
   const entries = new Map();

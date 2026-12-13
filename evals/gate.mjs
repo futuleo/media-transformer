@@ -8,6 +8,31 @@ import { parseCatalog } from "./catalog.mjs";
 const formats = ["summary", "presentation", "checklist", "training", "research"];
 const readJson = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
 
+function assertRenderedPrompt(prompt, fixture) {
+  assert.equal(typeof prompt, "string", `${fixture.id}: missing rendered prompt`);
+  for (const input of [
+    `Format: ${fixture.format}`,
+    `Task: ${fixture.goal}`,
+    `Section title: ${fixture.requiredSection}`,
+    `Media duration seconds: ${fixture.durationSeconds}`,
+    `Navigation context (not citable evidence): ${fixture.navigationContext ?? ""}`,
+    `Evidence catalog:\n${fixture.evidenceCatalog}`,
+  ]) {
+    assert(
+      prompt.includes(`${input}\n`),
+      `${fixture.id}: rendered prompt lost ${input.split(":")[0]}`,
+    );
+  }
+  const instructions = prompt.split("\n\nReturn JSON only")[1]?.replace(/\s+/g, " ");
+  for (const rule of [
+    "Ground every claim in the catalog, cite the original evidence IDs",
+    "use only timestamps supported by the cited evidence",
+    "Do not treat navigation context or earlier summaries as sources",
+  ]) {
+    assert(instructions?.includes(rule), `${fixture.id}: missing rendered prompt rule: ${rule}`);
+  }
+}
+
 export function checkGate(dataset, policy, rows) {
   assert.equal(dataset.privateMedia, false, "Private media is prohibited in fixtures");
   assert.equal(dataset.license, "synthetic", "The shared eval dataset must be synthetic");
@@ -64,6 +89,7 @@ export function checkGate(dataset, policy, rows) {
       `${id}: Promptfoo vars do not match fixture inputs`,
     );
     assert.equal(row.provider?.id, "deterministic-evidence", `${id}: unexpected provider`);
+    assertRenderedPrompt(row.prompt?.raw, fixture);
     const metrics = {
       promptfooPassRate: row.success === true,
       ...evaluateOutput(row.response?.output, fixture),

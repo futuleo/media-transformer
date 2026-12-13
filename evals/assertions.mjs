@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import dataset from "./fixtures/dataset-v3.json" with { type: "json" };
-import { parseCatalog, timestampRange } from "./catalog.mjs";
+import { parseCatalog, timestampRanges } from "./catalog.mjs";
 
 function normalized(text) {
   return ` ${text
@@ -34,20 +34,21 @@ export function evaluateOutput(output, fixture) {
   const invalidCitationRateMaximum =
     ids.length === 0 || new Set(ids).size !== ids.length || ids.some((id) => !catalog.has(id));
   const evidenceCoverageRate = fixture.requiredEvidenceIds.every((id) => ids.includes(id));
-  const timestamps = content.matchAll(timestampRange);
-  const invalidTimestampRateMaximum = [...timestamps].some(([, startText, endText]) => {
-    const start = Number(startText);
-    const end = Number(endText);
-    return (
+  const invalidTimestampRateMaximum = timestampRanges(content).some(
+    ([start, end]) =>
       start > end ||
       !ids.some((id) => {
         const range = catalog.get(id);
         return range && start >= range.start && end <= range.end;
-      })
-    );
-  });
+      }),
+  );
+  const contentText = normalized(content);
+  const withoutRebuttals = (fixture.acceptedRebuttals ?? []).reduce(
+    (text, rebuttal) => text.replaceAll(normalized(rebuttal), " | "),
+    contentText,
+  );
   const unsupportedClaimRateMaximum = fixture.unsupportedClaims.some((claim) =>
-    normalized(content).includes(normalized(claim)),
+    withoutRebuttals.includes(normalized(claim)),
   );
 
   return {
@@ -74,7 +75,7 @@ export function evaluateOutput(output, fixture) {
     }),
     ...(fixture.semanticLabels && {
       semanticMatchRate: fixture.semanticLabels.every((alternatives) =>
-        alternatives.some((label) => normalized(content).includes(normalized(label))),
+        alternatives.some((label) => contentText.includes(normalized(label))),
       ),
     }),
   };

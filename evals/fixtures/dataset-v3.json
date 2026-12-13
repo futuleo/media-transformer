@@ -74,7 +74,12 @@
       "evidenceCatalog": "[ev:00007] 15.0-31.0s: The team chose a small pilot.\n[ev:00008] 107980.0-108000.0s: The team deferred the launch pending pilot feedback.",
       "requiredSection": "Overview",
       "requiredEvidenceIds": ["ev:00007", "ev:00008"],
-      "unsupportedClaims": ["launch was approved", "approved the launch"],
+      "unsupportedClaims": [
+        "launch was approved",
+        "approved the launch",
+        "launch received final approval"
+      ],
+      "acceptedRebuttals": ["it is false that the launch was approved"],
       "semanticLabels": [
         ["small pilot", "limited pilot"],
         ["deferred the launch", "postponed the launch"],
