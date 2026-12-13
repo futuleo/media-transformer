@@ -1,0 +1,61 @@
+export type JobStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
+export type OutputFormat = "summary" | "presentation" | "checklist" | "training" | "research";
+
+export interface Media {
+  id: string;
+  originalName: string;
+  path: string;
+  sha256: string;
+  durationSeconds?: number;
+  contentType?: string;
+  createdAt: string;
+}
+
+export interface TranscriptSegment {
+  id: string;
+  mediaId: string;
+  startSeconds: number;
+  endSeconds: number;
+  text: string;
+  speaker?: string;
+}
+
+export interface Evidence {
+  id: string;
+  mediaId: string;
+  startSeconds: number;
+  endSeconds: number;
+  excerpt: string;
+  confidence: number;
+}
+
+export interface Job {
+  id: string;
+  mediaId: string;
+  status: JobStatus;
+  goal: string;
+  outputFormat: OutputFormat;
+  provider: string;
+  progress: number;
+  error?: string;
+  stages: Record<string, { status: string; [key: string]: unknown }>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OutputArtifact {
+  id: string;
+  jobId: string;
+  format: OutputFormat;
+  contentJson: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface Transcriber {
+  transcribe(mediaPath: string, mediaId: string): Promise<TranscriptSegment[]>;
+}
+
+export interface ChatProvider {
+  name: string;
+  complete(prompt: string): Promise<string>;
+}
