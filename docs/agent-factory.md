@@ -5,17 +5,17 @@ single general agent.
 
 ## Roles
 
-| Agent | Primary scope | Required skills |
-|---|---|---|
-| orchestrator | Scope and integration | code-review, testing-ci |
-| core-pipeline | `packages/core` | media-pipeline, sqlite-core, testing-ci |
-| nest-backend | `apps/api` | nest-backend, testing-ci |
-| react-fsd | `apps/admin/src` | react-fsd, testing-ci |
-| media-ai | `packages/adapters` | media-pipeline, local-ai-providers |
-| reviewer | Read-only diff review | code-review, testing-ci |
-| test-ci | Tests and GitHub Actions | testing-ci, sqlite-core, code-review |
-| ai-engineer | Prompt packs and AI pipeline behavior | prompt-engineering, media-pipeline, local-ai-providers |
-| eval-engineer | Prompt/model evaluation and quality gates | model-evaluation, prompt-engineering, testing-ci |
+| Agent              | Primary scope                                                               | Required skills                                                                  |
+| ------------------ | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| orchestrator       | Scope and integration                                                       | code-review, testing-ci                                                          |
+| core-pipeline      | `packages/core`                                                             | media-pipeline, sqlite-core, testing-ci                                          |
+| nest-backend       | `apps/api`                                                                  | nest-backend, testing-ci                                                         |
+| react-fsd          | `apps/admin/src`                                                            | react-fsd, testing-ci                                                            |
+| media-ai           | `packages/adapters`                                                         | media-pipeline, local-ai-providers                                               |
+| reviewer           | Read-only diff review                                                       | code-review, testing-ci                                                          |
+| test-ci            | Tests and GitHub Actions                                                    | testing-ci, sqlite-core, code-review                                             |
+| ai-engineer        | Prompt packs and AI pipeline behavior                                       | prompt-engineering, media-pipeline, local-ai-providers                           |
+| eval-engineer      | Prompt/model evaluation and quality gates                                   | model-evaluation, prompt-engineering, testing-ci                                 |
 | senior-ai-engineer | Architecture, contracts, diagrams, standards, and run/eval/privacy guidance | prompt-engineering, media-pipeline, local-ai-providers, testing-ci, pr-lifecycle |
 
 ## Pull request lifecycle
