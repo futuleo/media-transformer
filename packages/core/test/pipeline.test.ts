@@ -215,10 +215,115 @@ test("SQLite enables WAL, foreign keys, migrations, and indexes", () => {
   assert.equal(db.pragma("foreign_keys", { simple: true }), 1);
   assert.equal(db.pragma("journal_mode", { simple: true }), "wal");
   const migrations = db.prepare("SELECT version FROM schema_migrations ORDER BY version").all() as Array<{ version: number }>;
-  assert.deepEqual(migrations.map((row) => row.version), [1, 2]);
+  assert.deepEqual(migrations.map((row) => row.version), [1, 2, 3]);
   const indexes = db.prepare(
     "SELECT name FROM sqlite_master WHERE type = 'index' ORDER BY name",
   ).all() as Array<{ name: string }>;
   assert.ok(indexes.some((row) => row.name === "idx_jobs_media_id"));
   db.close();
+});
+
+test("provider JSON failures are structured and never completed", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "media-transformer-json-"));
+  const store = new SQLiteStore(join(directory, "json.db"));
+  const now = new Date().toISOString();
+  store.addMedia({
+    id: "media-json",
+    originalName: "recording.mp4",
+    path: "/tmp/recording.mp4",
+    sha256: "hash-json",
+    durationSeconds: 10,
+    createdAt: now,
+  });
+  store.addJob({
+    id: "job-json",
+    mediaId: "media-json",
+    status: "queued",
+    goal: "Do not complete malformed output",
+    outputFormat: "summary",
+    provider: "fake",
+    progress: 0,
+    stages: {},
+    createdAt: now,
+    updatedAt: now,
+  });
+  const transcriber: Transcriber = {
+    async transcribe() {
+      return [{
+        id: "segment-json",
+        mediaId: "media-json",
+        startSeconds: 0,
+        endSeconds: 2,
+        text: "Test transcript.",
+      }];
+    },
+  };
+  const provider: ChatProvider = {
+    name: "fake",
+    async complete() {
+      return "not json";
+    },
+  };
+
+  await assert.rejects(
+    () => runMediaJob(store, "job-json", transcriber, provider),
+    (error) => error instanceof PipelineError && error.code === "INVALID_PROVIDER_OUTPUT",
+  );
+  assert.equal(store.getJob("job-json")?.status, "failed");
+  assert.equal(store.getOutput("job-json"), undefined);
+  store.close();
+});
+
+test("cancellation wins over provider completion", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "media-transformer-cancel-"));
+  const store = new SQLiteStore(join(directory, "cancel.db"));
+  const now = new Date().toISOString();
+  store.addMedia({
+    id: "media-cancel",
+    originalName: "recording.mp4",
+    path: "/tmp/recording.mp4",
+    sha256: "hash-cancel",
+    durationSeconds: 10,
+    createdAt: now,
+  });
+  store.addJob({
+    id: "job-cancel",
+    mediaId: "media-cancel",
+    status: "queued",
+    goal: "Cancel safely",
+    outputFormat: "summary",
+    provider: "fake",
+    progress: 0,
+    stages: {},
+    createdAt: now,
+    updatedAt: now,
+  });
+  const transcriber: Transcriber = {
+    async transcribe() {
+      return [{
+        id: "segment-cancel",
+        mediaId: "media-cancel",
+        startSeconds: 0,
+        endSeconds: 2,
+        text: "Test transcript.",
+      }];
+    },
+  };
+  const provider: ChatProvider = {
+    name: "fake",
+    async complete() {
+      store.cancelJob("job-cancel");
+      return JSON.stringify({
+        sections: [{ title: "Summary", content: "Too late.", evidence_ids: ["ev:00001"] }],
+      });
+    },
+  };
+
+  await assert.rejects(
+    () => runMediaJob(store, "job-cancel", transcriber, provider),
+    (error) => error instanceof PipelineError && error.code === "JOB_CANCELLED",
+  );
+  assert.equal(store.getJob("job-cancel")?.status, "cancelled");
+  assert.equal(store.getOutput("job-cancel"), undefined);
+  store.close();
 });

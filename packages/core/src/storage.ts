@@ -58,6 +58,14 @@ export class SQLiteStore {
               this.db.exec(`ALTER TABLE jobs ADD COLUMN ${name} ${type}`);
             }
           }
+        } else if (migration.version === 3) {
+          const columns = new Set(
+            (this.db.prepare("PRAGMA table_info(jobs)").all() as Array<{ name: string }>).map((row) => row.name),
+          );
+          if (!columns.has("execution_token")) {
+            this.db.exec("ALTER TABLE jobs ADD COLUMN execution_token TEXT");
+          }
+          this.db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_output_job_unique ON output_artifacts(job_id)");
         } else {
           this.db.exec(migration.sql);
         }
@@ -174,10 +182,10 @@ export class SQLiteStore {
       INSERT INTO jobs
       (id, media_id, status, goal, output_format, provider, provider_version, model_version,
        input_hash, output_hash, progress, error, stages, retry_attempt, max_retry_attempts,
-       created_at, updated_at)
+       execution_token, created_at, updated_at)
       VALUES (@id, @mediaId, @status, @goal, @outputFormat, @provider, @providerVersion, @modelVersion,
        @inputHash, @outputHash, @progress, @error, @stages, @retryAttempt, @maxRetryAttempts,
-       @createdAt, @updatedAt)
+       @executionToken, @createdAt, @updatedAt)
     `).run({
       id: job.id,
       mediaId: job.mediaId,
@@ -194,6 +202,7 @@ export class SQLiteStore {
       stages: JSON.stringify(job.stages),
       retryAttempt: job.retryAttempt ?? 0,
       maxRetryAttempts: job.maxRetryAttempts ?? 3,
+      executionToken: job.executionToken ?? null,
       createdAt: job.createdAt,
       updatedAt: job.updatedAt,
     });
@@ -203,7 +212,7 @@ export class SQLiteStore {
     id: string,
     update: Partial<Pick<Job,
       "status" | "progress" | "error" | "stages" | "providerVersion" | "modelVersion" |
-      "inputHash" | "outputHash" | "retryAttempt" | "maxRetryAttempts"
+      "inputHash" | "outputHash" | "retryAttempt" | "maxRetryAttempts" | "executionToken"
     >>,
   ): void {
     const fields: string[] = [];
@@ -250,9 +259,143 @@ export class SQLiteStore {
       fields.push("max_retry_attempts = @maxRetryAttempts");
       values.maxRetryAttempts = update.maxRetryAttempts;
     }
+    if (update.executionToken !== undefined) {
+      fields.push("execution_token = @executionToken");
+      values.executionToken = update.executionToken;
+    }
     fields.push("updated_at = @updatedAt");
     values.updatedAt = new Date().toISOString();
     this.db.prepare(`UPDATE jobs SET ${fields.join(", ")} WHERE id = @id`).run(values);
+  }
+
+  claimJob(id: string, executionToken: string): boolean {
+    const now = new Date().toISOString();
+    const result = this.db.prepare(`
+      UPDATE jobs
+      SET status = 'running', execution_token = @executionToken,
+          progress = 0.05, updated_at = @now
+      WHERE id = @id
+        AND status IN ('queued', 'failed')
+    `).run({ id, executionToken, now });
+    return result.changes === 1;
+  }
+
+  isExecutionCurrent(id: string, executionToken: string): boolean {
+    const row = this.db.prepare(
+      "SELECT status, execution_token FROM jobs WHERE id = ?",
+    ).get(id) as { status: string; execution_token: string | null } | undefined;
+    return Boolean(row && row.status !== "cancelled" && row.execution_token === executionToken);
+  }
+
+  updateJobIfExecution(
+    id: string,
+    executionToken: string,
+    update: Partial<Pick<Job,
+      "status" | "progress" | "error" | "stages" | "providerVersion" | "modelVersion" |
+      "inputHash" | "outputHash" | "retryAttempt" | "maxRetryAttempts"
+    >>,
+  ): boolean {
+    const fields: string[] = [];
+    const values: Record<string, unknown> = { id, executionToken };
+    if (update.status !== undefined) {
+      fields.push("status = @status");
+      values.status = update.status;
+    }
+    if (update.progress !== undefined) {
+      fields.push("progress = @progress");
+      values.progress = update.progress;
+    }
+    if (update.error !== undefined) {
+      fields.push("error = @error");
+      values.error = typeof update.error === "string" ? update.error : JSON.stringify(update.error);
+    }
+    if (update.stages !== undefined) {
+      fields.push("stages = @stages");
+      values.stages = JSON.stringify(update.stages);
+    }
+    if (update.providerVersion !== undefined) {
+      fields.push("provider_version = @providerVersion");
+      values.providerVersion = update.providerVersion;
+    }
+    if (update.modelVersion !== undefined) {
+      fields.push("model_version = @modelVersion");
+      values.modelVersion = update.modelVersion;
+    }
+    if (update.inputHash !== undefined) {
+      fields.push("input_hash = @inputHash");
+      values.inputHash = update.inputHash;
+    }
+    if (update.outputHash !== undefined) {
+      fields.push("output_hash = @outputHash");
+      values.outputHash = update.outputHash;
+    }
+    if (update.retryAttempt !== undefined) {
+      fields.push("retry_attempt = @retryAttempt");
+      values.retryAttempt = update.retryAttempt;
+    }
+    if (update.maxRetryAttempts !== undefined) {
+      fields.push("max_retry_attempts = @maxRetryAttempts");
+      values.maxRetryAttempts = update.maxRetryAttempts;
+    }
+    fields.push("updated_at = @updatedAt");
+    values.updatedAt = new Date().toISOString();
+    const result = this.db.prepare(`
+      UPDATE jobs SET ${fields.join(", ")}
+      WHERE id = @id AND execution_token = @executionToken
+        AND status <> 'cancelled'
+    `).run(values);
+    return result.changes === 1;
+  }
+
+  cancelJob(id: string): void {
+    const now = new Date().toISOString();
+    this.db.prepare(
+      "UPDATE jobs SET status = 'cancelled', updated_at = @now WHERE id = @id",
+    ).run({ id, now });
+  }
+
+  completeJobAtomically(
+    id: string,
+    executionToken: string,
+    output: OutputArtifact,
+    stages: Job["stages"],
+    outputHash: string,
+  ): boolean {
+    const transaction = this.db.transaction(() => {
+      const row = this.db.prepare(
+        "SELECT status, execution_token FROM jobs WHERE id = ?",
+      ).get(id) as { status: string; execution_token: string | null } | undefined;
+      if (!row || row.status === "cancelled" || row.execution_token !== executionToken) {
+        return false;
+      }
+      this.db.prepare(`
+        INSERT OR IGNORE INTO output_artifacts
+        (id, job_id, format, content_json, created_at)
+        VALUES (@id, @jobId, @format, @contentJson, @createdAt)
+      `).run({
+        id: output.id,
+        jobId: output.jobId,
+        format: output.format,
+        contentJson: JSON.stringify(output.contentJson),
+        createdAt: output.createdAt,
+      });
+      const now = new Date().toISOString();
+      this.db.prepare(`
+        UPDATE jobs
+        SET status = 'completed', progress = 1, output_hash = @outputHash,
+            stages = @stages, updated_at = @now
+        WHERE id = @id AND execution_token = @executionToken
+          AND status <> 'cancelled'
+      `).run({
+        id,
+        executionToken,
+        outputHash,
+        stages: JSON.stringify(stages),
+        now,
+      });
+      return true;
+    });
+    return transaction();
   }
 
   getJob(id: string): Job | undefined {
@@ -343,7 +486,7 @@ export class SQLiteStore {
 
   addOutput(output: OutputArtifact): void {
     this.db.prepare(`
-      INSERT INTO output_artifacts (id, job_id, format, content_json, created_at)
+      INSERT OR IGNORE INTO output_artifacts (id, job_id, format, content_json, created_at)
       VALUES (@id, @jobId, @format, @contentJson, @createdAt)
     `).run({
       id: output.id,
@@ -393,6 +536,7 @@ export class SQLiteStore {
       stages: JSON.parse(row.stages),
       retryAttempt: row.retry_attempt ?? 0,
       maxRetryAttempts: row.max_retry_attempts ?? 3,
+      executionToken: row.execution_token ?? undefined,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };

@@ -28,4 +28,12 @@ export const CORE_MIGRATIONS: Migration[] = [
       ALTER TABLE jobs ADD COLUMN max_retry_attempts INTEGER NOT NULL DEFAULT 3;
     `,
   },
+  {
+    version: 3,
+    name: "atomic_execution_and_unique_output",
+    sql: `
+      ALTER TABLE jobs ADD COLUMN execution_token TEXT;
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_output_job_unique ON output_artifacts(job_id);
+    `,
+  },
 ];

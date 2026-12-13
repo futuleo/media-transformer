@@ -76,6 +76,7 @@ export interface Job {
   modelVersion?: string;
   inputHash?: string;
   outputHash?: string;
+  executionToken?: string;
   progress: number;
   error?: StructuredError | string;
   stages: Record<string, StageState>;
@@ -95,6 +96,7 @@ export interface OutputArtifact {
 
 export interface Transcriber {
   transcribe(mediaPath: string, mediaId: string): Promise<TranscriptSegment[]>;
+  name?: string;
   providerVersion?: string;
   modelVersion?: string;
 }

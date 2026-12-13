@@ -193,14 +193,13 @@ export function validateOutputContract(
     if (typeof record.title !== "string" || typeof record.content !== "string") {
       throw new PipelineError("INVALID_OUTPUT", "Each section requires title and content strings.", false);
     }
-    if (record.evidence_ids !== undefined) {
-      if (!Array.isArray(record.evidence_ids) || !record.evidence_ids.every((id) => typeof id === "string")) {
-        throw new PipelineError("INVALID_OUTPUT", "evidence_ids must be an array of strings.", false);
-      }
-      for (const id of record.evidence_ids as string[]) {
-        if (!evidenceIds.has(id)) {
-          throw new PipelineError("UNKNOWN_EVIDENCE", `Output references unknown evidence: ${id}`, false);
-        }
+    if (!Array.isArray(record.evidence_ids) || record.evidence_ids.length === 0 ||
+        !record.evidence_ids.every((id) => typeof id === "string")) {
+      throw new PipelineError("INVALID_OUTPUT", "evidence_ids must be a non-empty array of strings.", false);
+    }
+    for (const id of record.evidence_ids as string[]) {
+      if (!evidenceIds.has(id)) {
+        throw new PipelineError("UNKNOWN_EVIDENCE", `Output references unknown evidence: ${id}`, false);
       }
     }
   }
@@ -220,10 +219,24 @@ export async function runMediaJob(
 
   const existingOutput = store.getOutput(jobId);
   if (job.status === "completed" && existingOutput) return existingOutput;
+  if (job.status === "cancelled") {
+    throw new PipelineError("JOB_CANCELLED", "Job has been cancelled.", false);
+  }
+
+  const executionToken = randomUUID();
+  if (!store.claimJob(jobId, executionToken)) {
+    if (!store.isExecutionCurrent(jobId, executionToken) && store.getJob(jobId)?.status === "cancelled") {
+      throw new PipelineError("JOB_CANCELLED", "Job has been cancelled.", false);
+    }
+    throw new PipelineError("EXECUTION_ALREADY_RUNNING", "A different execution is already running.", true);
+  }
 
   let stages = job.stages && Object.keys(job.stages).length > 0
     ? job.stages
     : createInitialStages(job.provider, job.modelVersion);
+  let activeStage = "generate";
+  const maxAttempts = job.maxRetryAttempts ?? 3;
+  const currentAttempt = job.retryAttempt ?? 0;
   const mediaInputHash = media.sha256;
   const jobInputHash = sha256Text(JSON.stringify({
     mediaId: media.id,
@@ -232,25 +245,30 @@ export async function runMediaJob(
     outputFormat: job.outputFormat,
   }));
 
-  store.updateJob(jobId, {
+  store.updateJobIfExecution(jobId, executionToken, {
     status: "running",
     progress: 0.05,
     inputHash: jobInputHash,
+    providerVersion: provider.providerVersion,
+    modelVersion: provider.modelVersion,
     stages,
   });
 
   try {
     let segments = store.listSegments(media.id);
     if (stages.transcribe?.status !== "completed" || segments.length === 0) {
+      activeStage = "transcribe";
       stages = transitionStage(stages, "transcribe", {
         status: "running",
         progress: 0,
-        provider: transcriber.providerVersion ?? "whisper.cpp",
+        provider: transcriber.name ?? "whisper.cpp",
         modelVersion: transcriber.modelVersion,
         inputHash: mediaInputHash,
       });
-      store.updateJob(jobId, { progress: 0.1, stages });
+      store.updateJobIfExecution(jobId, executionToken, { progress: 0.1, stages });
+      if (!store.isExecutionCurrent(jobId, executionToken)) throw new PipelineError("JOB_CANCELLED", "Job has been cancelled.", false);
       segments = await transcriber.transcribe(media.path, media.id);
+      if (!store.isExecutionCurrent(jobId, executionToken)) throw new PipelineError("JOB_CANCELLED", "Job has been cancelled.", false);
       if (segments.length === 0) {
         throw new PipelineError("EMPTY_TRANSCRIPT", "Transcriber returned no transcript segments.", true);
       }
@@ -266,7 +284,7 @@ export async function runMediaJob(
         progress: 1,
         outputHash: sha256Text(JSON.stringify(segments)),
       });
-      store.updateJob(jobId, { progress: 0.45, stages });
+      store.updateJobIfExecution(jobId, executionToken, { progress: 0.45, stages });
     }
 
     let evidence = store.listEvidence(media.id);
@@ -289,39 +307,52 @@ export async function runMediaJob(
     if (stages.analyze?.status === "completed" && resumedOutput) {
       contentJson = resumedOutput.contentJson;
     } else {
+      activeStage = "analyze";
       stages = transitionStage(stages, "analyze", {
         status: "running",
         progress: 0,
-        provider: provider.providerVersion ?? provider.name,
+        provider: provider.name,
         modelVersion: provider.modelVersion,
         inputHash: sha256Text(JSON.stringify(segments)),
       });
-      store.updateJob(jobId, { progress: 0.55, stages });
+      store.updateJobIfExecution(jobId, executionToken, { progress: 0.55, stages });
       const chunks = evidence.map((item) =>
         `[${item.id}] ${item.startSeconds.toFixed(1)}-${item.endSeconds.toFixed(1)}s: ${item.excerpt}`,
       );
       const response = await provider.complete(formatPrompt(job.goal, job.outputFormat, chunks));
+      if (!store.isExecutionCurrent(jobId, executionToken)) throw new PipelineError("JOB_CANCELLED", "Job has been cancelled.", false);
+      let parsedResponse: unknown;
       try {
-        contentJson = JSON.parse(response) as Record<string, unknown>;
+        parsedResponse = JSON.parse(response);
       } catch {
-        contentJson = {
-          sections: [{ title: "Generated output", content: response, evidence_ids: [] }],
-        };
+        throw new PipelineError(
+          "INVALID_PROVIDER_OUTPUT",
+          "Provider returned invalid JSON.",
+          true,
+          { provider: provider.name, modelVersion: provider.modelVersion },
+        );
       }
+      if (!parsedResponse || typeof parsedResponse !== "object" || Array.isArray(parsedResponse)) {
+        throw new PipelineError("INVALID_OUTPUT_SCHEMA", "Provider output must be a JSON object.", true);
+      }
+      contentJson = parsedResponse as Record<string, unknown>;
       validateOutputContract(contentJson, job.outputFormat, evidence);
       stages = transitionStage(stages, "analyze", {
         status: "completed",
         progress: 1,
         outputHash: sha256Text(JSON.stringify(contentJson)),
       });
-      store.updateJob(jobId, { progress: 0.75, stages });
+      store.updateJobIfExecution(jobId, executionToken, { progress: 0.75, stages });
     }
 
+    activeStage = "generate";
     stages = transitionStage(stages, "generate", { status: "running", progress: 0 });
-    store.updateJob(jobId, { progress: 0.82, stages });
+    store.updateJobIfExecution(jobId, executionToken, { progress: 0.82, stages });
     stages = transitionStage(stages, "generate", { status: "completed", progress: 1 });
+    activeStage = "render";
     stages = transitionStage(stages, "render", { status: "running", progress: 0 });
-    store.updateJob(jobId, { progress: 0.95, stages });
+    store.updateJobIfExecution(jobId, executionToken, { progress: 0.95, stages });
+    if (!store.isExecutionCurrent(jobId, executionToken)) throw new PipelineError("JOB_CANCELLED", "Job has been cancelled.", false);
 
     let output = resumedOutput;
     if (!output && contentJson) {
@@ -332,41 +363,50 @@ export async function runMediaJob(
         contentJson,
         createdAt: new Date().toISOString(),
       };
-      store.addOutput(output);
     }
     if (!output) throw new PipelineError("MISSING_OUTPUT", "No generated output is available.", false);
 
     stages = transitionStage(stages, "render", { status: "completed", progress: 1 });
-    store.updateJob(jobId, {
-      status: "completed",
-      progress: 1,
-      outputHash: sha256Text(JSON.stringify(output.contentJson)),
-      stages,
-    });
+    const outputHash = sha256Text(JSON.stringify(output.contentJson));
+    if (!store.completeJobAtomically(jobId, executionToken, output, stages, outputHash)) {
+      throw new PipelineError("JOB_CANCELLED", "Job was cancelled or superseded before completion.", false);
+    }
     return output;
   } catch (error) {
+    if (!store.isExecutionCurrent(jobId, executionToken)) {
+      throw new PipelineError("JOB_CANCELLED", "Job has been cancelled.", false);
+    }
     const pipelineError = error instanceof PipelineError
       ? error
       : new PipelineError("PROVIDER_FAILURE", error instanceof Error ? error.message : String(error), true);
-    const activeStage = stages.transcribe?.status === "running"
-      ? "transcribe"
-      : stages.analyze?.status === "running"
-        ? "analyze"
-        : "generate";
-    stages = transitionStage(stages, activeStage, {
-      status: "failed",
-      progress: stages[activeStage]?.progress ?? 0,
-      error: pipelineError.toStructured(activeStage),
-      retry: {
-        status: pipelineError.retryable ? "pending" : "exhausted",
-        attempt: 1,
-        maxAttempts: 3,
+    if (stages[activeStage]?.status === "running") {
+      stages = transitionStage(stages, activeStage, {
+        status: "failed",
+        progress: stages[activeStage]?.progress ?? 0,
+        error: pipelineError.toStructured(activeStage),
+      });
+    }
+    const nextAttempt = pipelineError.retryable
+      ? Math.min(currentAttempt + 1, maxAttempts)
+      : currentAttempt;
+    const retryStatus = pipelineError.retryable && nextAttempt < maxAttempts
+      ? "pending"
+      : pipelineError.retryable
+        ? "exhausted"
+        : "exhausted";
+    stages = {
+      ...stages,
+      [activeStage]: {
+        ...stages[activeStage],
+        retry: { status: retryStatus, attempt: nextAttempt, maxAttempts },
       },
-    });
-    store.updateJob(jobId, {
+    };
+    store.updateJobIfExecution(jobId, executionToken, {
       status: "failed",
       error: pipelineError.toStructured(activeStage),
       stages,
+      retryAttempt: nextAttempt,
+      maxRetryAttempts: maxAttempts,
     });
     throw pipelineError;
   }
