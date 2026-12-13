@@ -1,13 +1,29 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { once } from "node:events";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
+import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import models from "./config/models.json" with { type: "json" };
 import policy from "./config/thresholds.json" with { type: "json" };
 import { exportGateToMlflow, localTrackingPort, logGateRun } from "./mlflow.mjs";
 
 const runId = "a".repeat(32);
 const secret = "synthetic-do-not-export-marker";
+const exec = promisify(execFile);
+const evalDir = fileURLToPath(new URL(".", import.meta.url));
+const reportPath = "evals/results/promptfoo-ci.json";
 const result = {
   models,
   rates: Object.fromEntries(
@@ -40,6 +56,46 @@ async function fakeMlflow(t, reply = () => ({})) {
   await once(server, "listening");
   t.after(() => new Promise((resolve) => server.close(resolve)));
   return { uri: `http://127.0.0.1:${server.address().port}`, calls };
+}
+
+function isolatedGate(t) {
+  const data = fileURLToPath(new URL("../data/", import.meta.url));
+  mkdirSync(data, { recursive: true });
+  const cwd = mkdtempSync(join(data, "mlflow-gate-test-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  cpSync(new URL("../package.json", import.meta.url), join(cwd, "package.json"));
+  cpSync(evalDir, join(cwd, "evals"), {
+    recursive: true,
+    filter: (source) => source !== join(evalDir, "results"),
+  });
+  return cwd;
+}
+
+async function runScript(script, cwd, tracker) {
+  try {
+    const output = await exec("npm", ["run", script], {
+      cwd,
+      env: { ...process.env, MLFLOW_TRACKING_URI: tracker.uri },
+      timeout: 30_000,
+    });
+    return { ...output, code: 0 };
+  } catch (error) {
+    if (typeof error.code !== "number") throw error;
+    return error;
+  }
+}
+
+function regressChecklistOutput(cwd) {
+  const provider = join(cwd, "evals/providers/deterministic.mjs");
+  const output = JSON.stringify({ sections: [{ content: secret }] });
+  writeFileSync(
+    provider,
+    readFileSync(provider, "utf8").replace(
+      "    const entries = parseCatalog(catalog, duration);",
+      `    if (title === "Checklist") return { output: ${JSON.stringify(output)} };
+    const entries = parseCatalog(catalog, duration);`,
+    ),
+  );
 }
 
 test("only a canonical HTTP IPv4 loopback URI with an explicit valid port is accepted", () => {
@@ -209,4 +265,97 @@ test("rejects a noncanonical run ID before transmitting the batch", async (t) =>
   }));
   await assert.rejects(logGateRun(result, tracker.uri), /Invalid MLflow run ID/);
   assert.equal(tracker.calls.length, 1);
+});
+
+test("npm scripts preserve Promptfoo's assertion failure exit and only eval:mlflow tracks it", async (t) => {
+  const tracker = await fakeMlflow(t);
+  const cwd = isolatedGate(t);
+  regressChecklistOutput(cwd);
+
+  const tracked = await runScript("eval:mlflow", cwd, tracker);
+  assert.equal(tracked.code, 100, tracked.stderr);
+  const latestReport = join(cwd, reportPath);
+  const { stats, results: rows } = JSON.parse(readFileSync(latestReport, "utf8")).results;
+  assert.equal(stats.errors, 0);
+  assert.equal(stats.failures, 1);
+  const { componentResults } = rows.find(({ success }) => !success).gradingResult;
+  const passedByType = new Map(
+    componentResults.map(({ assertion, pass }) => [assertion.type, pass]),
+  );
+  assert.equal(passedByType.get("is-json"), true);
+  assert.equal(passedByType.get("javascript"), false);
+  assert.equal(tracker.calls.length, 3);
+  const [, batch, update] = tracker.calls;
+  const metrics = Object.fromEntries(batch.body.metrics.map(({ key, value }) => [key, value]));
+  assert.equal(metrics.promptfooPassRate, (rows.length - 1) / rows.length);
+  assert.equal(metrics.validJsonRate, 1);
+  assert.equal(metrics.gate_passed, 0);
+  assert.equal(update.body.status, "FAILED");
+  assert.ok(!JSON.stringify(tracker.calls).includes(secret));
+
+  const plain = await runScript("eval:gate", cwd, tracker);
+  assert.equal(plain.code, 100, plain.stderr);
+  assert.equal(tracker.calls.length, 3);
+
+  // Leave a complete assertion-failure report at the public path, then simulate
+  // a fresh invocation that exits 100 without writing a usable report.
+  const previous = readFileSync(latestReport, "utf8");
+  const bin = join(cwd, "node_modules/.bin");
+  mkdirSync(bin, { recursive: true });
+  const stub = join(bin, "promptfoo");
+  writeFileSync(stub, "#!/bin/sh\nexit 100\n", { mode: 0o700 });
+  const missing = await runScript("eval:mlflow", cwd, tracker);
+  assert.notEqual(missing.code, 0);
+  assert.match(missing.stderr, /did not write a fresh, readable JSON report/);
+  assert.equal(tracker.calls.length, 3);
+
+  writeFileSync(
+    stub,
+    '#!/usr/bin/env node\nimport("node:fs").then(({ writeFileSync }) => {\n' +
+      '  writeFileSync(process.argv.at(-1), "{");\n  process.exitCode = 100;\n});\n',
+  );
+  const malformed = await runScript("eval:mlflow", cwd, tracker);
+  assert.notEqual(malformed.code, 0);
+  assert.match(malformed.stderr, /did not write a fresh, readable JSON report/);
+  assert.equal(tracker.calls.length, 3);
+  assert.equal(readFileSync(latestReport, "utf8"), previous);
+});
+
+test("npm run eval:mlflow does not track completed reports with provider errors", async (t) => {
+  const tracker = await fakeMlflow(t);
+  const cwd = isolatedGate(t);
+  writeFileSync(
+    join(cwd, "evals/providers/deterministic.mjs"),
+    `export default class {
+      id() { return "deterministic-evidence"; }
+      async callApi() { return { error: "Synthetic provider error" }; }
+    }\n`,
+  );
+  const errored = await runScript("eval:mlflow", cwd, tracker);
+  assert.notEqual(errored.code, 0);
+  assert.match(errored.stderr, /report has infrastructure errors/);
+  assert.deepEqual(tracker.calls, []);
+});
+
+test("npm run eval:mlflow does not publish or track a thrown JavaScript grader", async (t) => {
+  const tracker = await fakeMlflow(t);
+  const cwd = isolatedGate(t);
+  // The honest grader would also fail this output. Pass and score alone cannot
+  // distinguish that quality failure from Promptfoo's catch result.
+  regressChecklistOutput(cwd);
+  const assertions = join(cwd, "evals/assertions.mjs");
+  writeFileSync(
+    assertions,
+    readFileSync(assertions, "utf8").replace(
+      "export default function assertGroundedOutput(output, context) {",
+      `export default function assertGroundedOutput(output, context) {
+  if (context.vars.fixtureId === "checklist-long-exact") throw new Error("Synthetic grader error");`,
+    ),
+  );
+
+  const errored = await runScript("eval:mlflow", cwd, tracker);
+  assert.notEqual(errored.code, 0);
+  assert.equal(existsSync(join(cwd, reportPath)), false, "must not publish a grader error");
+  assert.deepEqual(tracker.calls, []);
+  assert.match(errored.stderr, /invalid JavaScript grounding assertion result/);
 });

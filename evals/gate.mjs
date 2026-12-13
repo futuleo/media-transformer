@@ -1,12 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
 import { promptVars } from "./cases.mjs";
-import { evaluateOutput } from "./assertions.mjs";
+import { evaluateOutput, groundingAssertionResult } from "./assertions.mjs";
 import { parseCatalog } from "./catalog.mjs";
 
 const formats = ["summary", "presentation", "checklist", "training", "research"];
-const readJson = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
 
 function assertRenderedPrompt(prompt, fixture) {
   assert.equal(typeof prompt, "string", `${fixture.id}: missing rendered prompt`);
@@ -31,6 +28,25 @@ function assertRenderedPrompt(prompt, fixture) {
   ]) {
     assert(instructions?.includes(rule), `${fixture.id}: missing rendered prompt rule: ${rule}`);
   }
+}
+
+function assertGroundingGrade(grading, outputMetrics, id) {
+  const components = grading?.componentResults;
+  const matches = Array.isArray(components)
+    ? components.filter((component) => component?.assertion?.type === "javascript")
+    : [];
+  const [actual] = matches;
+  const expected = groundingAssertionResult(outputMetrics);
+  // Promptfoo can serialize a thrown grader as an ordinary failure. Match the
+  // known grader's exact result, not a list of Promptfoo exception messages.
+  assert(
+    matches.length === 1 &&
+      actual.assertion.value === "file://assertions.mjs" &&
+      actual.pass === expected.pass &&
+      actual.score === expected.score &&
+      actual.reason === expected.reason,
+    `${id}: invalid JavaScript grounding assertion result`,
+  );
 }
 
 export function checkGate(dataset, policy, rows) {
@@ -90,9 +106,11 @@ export function checkGate(dataset, policy, rows) {
     );
     assert.equal(row.provider?.id, "deterministic-evidence", `${id}: unexpected provider`);
     assertRenderedPrompt(row.prompt?.raw, fixture);
+    const outputMetrics = evaluateOutput(row.response?.output, fixture);
+    assertGroundingGrade(row.gradingResult, outputMetrics, id);
     const metrics = {
       promptfooPassRate: row.success === true,
-      ...evaluateOutput(row.response?.output, fixture),
+      ...outputMetrics,
     };
     for (const [name, passed] of Object.entries(metrics)) {
       const values = samples.get(name) ?? [];
@@ -129,37 +147,4 @@ export function checkGate(dataset, policy, rows) {
     }
   }
   return { rates, violations };
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const args = process.argv.slice(2);
-  const trackLocally = args.length === 1 && args[0] === "--mlflow";
-  assert(args.length === 0 || trackLocally, "Usage: node evals/gate.mjs [--mlflow]");
-  const dataset = readJson("./fixtures/dataset-v3.json");
-  const models = readJson("./config/models.json");
-  const policy = readJson("./config/thresholds.json");
-  assert.equal(models.dataset.version, dataset.version);
-  assert.equal(models.dataset.path, "evals/fixtures/dataset-v3.json");
-  assert.equal(models.prompt.path, "evals/prompts/grounded-output-v2.txt");
-  const report = readJson("./results/promptfoo-ci.json");
-  const { rates, violations } = checkGate(dataset, policy, report.results?.results);
-  console.log("Promptfoo metrics:", JSON.stringify(rates));
-  if (violations.length) {
-    console.error(`Eval quality gate failed:\n${violations.join("\n")}`);
-    process.exitCode = 1;
-  } else {
-    console.log(
-      `Eval quality gate passed: ${dataset.fixtures.length} fixtures; policy v${policy.version}.`,
-    );
-  }
-  if (trackLocally) {
-    const { exportGateToMlflow } = await import("./mlflow.mjs");
-    try {
-      await exportGateToMlflow(models, rates, violations.length === 0);
-      console.log("Recorded aggregate gate results in local MLflow.");
-    } catch (error) {
-      console.error(`Local MLflow export failed: ${error.message}`);
-      process.exitCode = 1;
-    }
-  }
 }

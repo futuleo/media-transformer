@@ -32,8 +32,9 @@ citations, or out-of-range timestamp mentions. Semantic and contradiction checks
 use fixture-labeled phrases and rebuttals, not a model judge. Seconds ranges,
 clock timestamps, and explicit seconds offsets are checked against the cited
 range; production tests separately validate typed timestamps and offsets.
-The local report is written to `results/promptfoo-ci.json`
-with Promptfoo sharing, telemetry, and update checks disabled.
+Each invocation evaluates a fresh report with Promptfoo sharing, telemetry, and
+update checks disabled. `results/promptfoo-ci.json` is replaced only after the
+new report is validated, including reports with ordinary assertion failures.
 
 `config/models.json` records the current dataset, `prompts/grounded-output-v2.txt`,
 and provider configuration. `npm run eval` evaluates the same synthetic dataset
@@ -65,7 +66,10 @@ versions, the offline provider and stub model IDs, the Git HEAD commit, and
 aggregate gate rates and status. It does not send configuration URLs, credentials,
 prompts, transcripts, media, report rows, or artifacts. The separate Promptfoo
 report stays in `evals/results/`. A validated threshold regression is logged
-as a failed run and still exits nonzero; an invalid gate report is not exported.
+as a failed run and still exits nonzero, including when Promptfoo exits `100`
+for failed assertions. Missing, invalid, or infrastructure-error reports are
+not exported, even if Promptfoo reports a thrown JavaScript grader as an
+assertion failure. An earlier report is never reused for tracking.
 If tracking fails, `eval:mlflow` exits nonzero and MLflow may retain an incomplete
 run. `eval:gate` does not require or contact MLflow.
 
