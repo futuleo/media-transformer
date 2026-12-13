@@ -233,7 +233,7 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       }),
     });
     assert.equal(textResponse.status, 201);
-    const textSource = await textResponse.json() as {
+    const textSource = (await textResponse.json()) as {
       id: string;
       workspaceId: string;
       sourceType: string;
@@ -245,7 +245,7 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       `${baseUrl}/workspaces/${workspace.id}/rag/preview?q=${encodeURIComponent("research")}&sourceIds=${textSource.id}`,
     );
     assert.equal(ragPreview.status, 200);
-    const ragResults = await ragPreview.json() as Array<{
+    const ragResults = (await ragPreview.json()) as Array<{
       entityType: string;
       sourceId: string;
       charStart?: number;
@@ -256,11 +256,9 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
     assert.equal(typeof ragResults[0]?.charStart, "number");
     assert.equal(typeof ragResults[0]?.charEnd, "number");
 
-    const indexingStatus = await fetch(
-      `${baseUrl}/workspaces/${workspace.id}/indexing-status`,
-    );
+    const indexingStatus = await fetch(`${baseUrl}/workspaces/${workspace.id}/indexing-status`);
     assert.equal(indexingStatus.status, 200);
-    const status = await indexingStatus.json() as {
+    const status = (await indexingStatus.json()) as {
       workspaceId: string;
       documentChunkCount: number;
     };
@@ -268,12 +266,16 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
     assert.ok(status.documentChunkCount >= 1);
 
     const pdfDenied = new FormData();
-    pdfDenied.set("file", new Blob(["%PDF-1.4 synthetic"], { type: "application/pdf" }), "notes.pdf");
-    pdfDenied.set("rightsConfirmed", "false");
-    const pdfDeniedResponse = await fetch(
-      `${baseUrl}/workspaces/${workspace.id}/sources/pdf`,
-      { method: "POST", body: pdfDenied },
+    pdfDenied.set(
+      "file",
+      new Blob(["%PDF-1.4 synthetic"], { type: "application/pdf" }),
+      "notes.pdf",
     );
+    pdfDenied.set("rightsConfirmed", "false");
+    const pdfDeniedResponse = await fetch(`${baseUrl}/workspaces/${workspace.id}/sources/pdf`, {
+      method: "POST",
+      body: pdfDenied,
+    });
     assert.equal(pdfDeniedResponse.status, 400);
 
     const sources = await fetch(`${baseUrl}/workspaces/${workspace.id}/sources`);

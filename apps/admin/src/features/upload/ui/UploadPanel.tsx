@@ -3,7 +3,13 @@ import type { Media, Source } from "../../../shared/types/contracts";
 import { mediaApi } from "../../../shared/api/mediaApi";
 import { MediaCard } from "../../../entities/media/ui/MediaCard";
 
-export function UploadPanel({ media, selectedId, workspaceId, onMedia, onSource }: {
+export function UploadPanel({
+  media,
+  selectedId,
+  workspaceId,
+  onMedia,
+  onSource,
+}: {
   media: Media[];
   selectedId: string | null;
   workspaceId: string | null;
@@ -36,11 +42,13 @@ export function UploadPanel({ media, selectedId, workspaceId, onMedia, onSource 
     setUploading(true);
     setError(null);
     try {
-      onMedia(await mediaApi.importUrl({
-        url,
-        workspaceId: workspaceId ?? undefined,
-        rightsConfirmed,
-      }));
+      onMedia(
+        await mediaApi.importUrl({
+          url,
+          workspaceId: workspaceId ?? undefined,
+          rightsConfirmed,
+        }),
+      );
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "YouTube import failed");
     } finally {
@@ -86,7 +94,10 @@ export function UploadPanel({ media, selectedId, workspaceId, onMedia, onSource 
 
   return (
     <section className="panel">
-      <div className="panel__heading"><span>01</span><h2>Source media</h2></div>
+      <div className="panel__heading">
+        <span>01</span>
+        <h2>Source media</h2>
+      </div>
       <fieldset className="upload-choice">
         <legend>Source type</legend>
         <label className={choice === "file" ? "is-active" : ""}>
@@ -97,7 +108,10 @@ export function UploadPanel({ media, selectedId, workspaceId, onMedia, onSource 
             checked={choice === "file"}
             onChange={() => setChoice("file")}
           />
-          <span><strong>Local file</strong><small>Upload private audio or video</small></span>
+          <span>
+            <strong>Local file</strong>
+            <small>Upload private audio or video</small>
+          </span>
         </label>
         <label className={choice === "url" ? "is-active" : ""}>
           <input
@@ -107,7 +121,10 @@ export function UploadPanel({ media, selectedId, workspaceId, onMedia, onSource 
             checked={choice === "url"}
             onChange={() => setChoice("url")}
           />
-          <span><strong>YouTube URL</strong><small>Import accessible captions</small></span>
+          <span>
+            <strong>YouTube URL</strong>
+            <small>Import accessible captions</small>
+          </span>
         </label>
         <label className={choice === "text" ? "is-active" : ""}>
           <input
@@ -117,7 +134,10 @@ export function UploadPanel({ media, selectedId, workspaceId, onMedia, onSource 
             checked={choice === "text"}
             onChange={() => setChoice("text")}
           />
-          <span><strong>Text</strong><small>Paste authorized text</small></span>
+          <span>
+            <strong>Text</strong>
+            <small>Paste authorized text</small>
+          </span>
         </label>
         <label className={choice === "pdf" ? "is-active" : ""}>
           <input
@@ -127,7 +147,10 @@ export function UploadPanel({ media, selectedId, workspaceId, onMedia, onSource 
             checked={choice === "pdf"}
             onChange={() => setChoice("pdf")}
           />
-          <span><strong>PDF</strong><small>Extract and index pages</small></span>
+          <span>
+            <strong>PDF</strong>
+            <small>Extract and index pages</small>
+          </span>
         </label>
       </fieldset>
       {choice === "url" ? (
@@ -213,7 +236,9 @@ export function UploadPanel({ media, selectedId, workspaceId, onMedia, onSource 
             onClick={() => textInputRef.current?.click()}
             disabled={uploading || !rightsConfirmed}
           >
-            <span className="dropzone__icon" aria-hidden="true">＋</span>
+            <span className="dropzone__icon" aria-hidden="true">
+              ＋
+            </span>
             <strong>{uploading ? "Indexing…" : "Choose a PDF"}</strong>
             <small>PDF documents, page evidence included</small>
           </button>
@@ -230,44 +255,53 @@ export function UploadPanel({ media, selectedId, workspaceId, onMedia, onSource 
           />
         </>
       ) : (
-      <>
-      <button
-        className="dropzone"
-        type="button"
-        onClick={() => inputRef.current?.click()}
-        disabled={uploading}
-        onDragOver={(event) => event.preventDefault()}
-        onDrop={(event) => {
-          event.preventDefault();
-          const file = event.dataTransfer.files?.[0];
-          if (file) void upload(file);
-        }}
-      >
-        <span className="dropzone__icon" aria-hidden="true">＋</span>
-        <strong>{uploading ? "Uploading…" : "Choose or drop a file"}</strong>
-        <small>MP3, MP4, WAV, MOV, M4A</small>
-      </button>
-      <input
-        ref={inputRef}
-        hidden
-        type="file"
-        accept="audio/*,video/*"
-        onChange={(event) => {
-          const file = event.target.files?.[0];
-          if (file) void upload(file);
-          event.target.value = "";
-        }}
-      />
-      </>
+        <>
+          <button
+            className="dropzone"
+            type="button"
+            onClick={() => inputRef.current?.click()}
+            disabled={uploading}
+            onDragOver={(event) => event.preventDefault()}
+            onDrop={(event) => {
+              event.preventDefault();
+              const file = event.dataTransfer.files?.[0];
+              if (file) void upload(file);
+            }}
+          >
+            <span className="dropzone__icon" aria-hidden="true">
+              ＋
+            </span>
+            <strong>{uploading ? "Uploading…" : "Choose or drop a file"}</strong>
+            <small>MP3, MP4, WAV, MOV, M4A</small>
+          </button>
+          <input
+            ref={inputRef}
+            hidden
+            type="file"
+            accept="audio/*,video/*"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) void upload(file);
+              event.target.value = "";
+            }}
+          />
+        </>
       )}
       {error ? <p className="inline-error">{error}</p> : null}
       {media.length ? (
         <div className="media-list">
           {media.slice(0, 4).map((item) => (
-            <MediaCard key={item.id} media={item} selected={item.id === selectedId} onSelect={onMedia} />
+            <MediaCard
+              key={item.id}
+              media={item}
+              selected={item.id === selectedId}
+              onSelect={onMedia}
+            />
           ))}
         </div>
-      ) : <p className="empty-text">No media uploaded yet.</p>}
+      ) : (
+        <p className="empty-text">No media uploaded yet.</p>
+      )}
     </section>
   );
 }

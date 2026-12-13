@@ -10,7 +10,16 @@ import type {
   Workspace,
   TranscriptSegment,
 } from "@media-transformer/core";
-import { IsBoolean, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Max, Min } from "class-validator";
+import {
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+} from "class-validator";
 
 export class CreateJobDto {
   @IsOptional()

@@ -33,10 +33,7 @@ export class SourceController {
   }
 
   @Get(":id")
-  get(
-    @Param("id") id: string,
-    @Query("workspaceId") workspaceId?: string,
-  ): SourceDto {
+  get(@Param("id") id: string, @Query("workspaceId") workspaceId?: string): SourceDto {
     if (!workspaceId) throw new BadRequestException("workspaceId is required");
     const source = this.storage.store.getSource(id);
     if (!source) throw new NotFoundException("Source not found");

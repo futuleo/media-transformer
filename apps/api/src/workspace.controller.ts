@@ -47,25 +47,22 @@ export class WorkspaceController {
   }
 
   @Post(":id/sources/text")
-  createTextSource(
-    @Param("id") id: string,
-    @Body() dto: CreateTextSourceDto,
-  ): SourceDto {
+  createTextSource(@Param("id") id: string, @Body() dto: CreateTextSourceDto): SourceDto {
     return this.workspaces.createTextSource(id, dto);
   }
 
   @Post(":id/sources/pdf")
-  @UseInterceptors(FileInterceptor("file", {
-    limits: { fileSize: 50 * 1024 * 1024 },
-  }))
+  @UseInterceptors(
+    FileInterceptor("file", {
+      limits: { fileSize: 50 * 1024 * 1024 },
+    }),
+  )
   async createPdfSource(
     @Param("id") id: string,
     @UploadedFile() file: Express.Multer.File | undefined,
     @Body() body: { rightsConfirmed?: string | boolean },
   ): Promise<SourceDto> {
-    const confirmed =
-      body.rightsConfirmed === true ||
-      body.rightsConfirmed === "true";
+    const confirmed = body.rightsConfirmed === true || body.rightsConfirmed === "true";
     return this.workspaces.createPdfSource(id, file, confirmed);
   }
 
@@ -75,10 +72,7 @@ export class WorkspaceController {
   }
 
   @Get(":id/sources/:sourceId/status")
-  sourceStatus(
-    @Param("id") id: string,
-    @Param("sourceId") sourceId: string,
-  ): SourceDto {
+  sourceStatus(@Param("id") id: string, @Param("sourceId") sourceId: string): SourceDto {
     return this.workspaces.getSourceStatus(id, sourceId);
   }
 
@@ -97,10 +91,7 @@ export class WorkspaceController {
   }
 
   @Post(":id/sources")
-  createSource(
-    @Param("id") id: string,
-    @Body() dto: CreateSourceDto,
-  ): SourceDto {
+  createSource(@Param("id") id: string, @Body() dto: CreateSourceDto): SourceDto {
     return this.workspaces.createSource(id, dto);
   }
 
