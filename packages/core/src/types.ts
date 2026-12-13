@@ -223,6 +223,47 @@ export interface ChunkSearchResult {
   excerpt: string;
 }
 
+export interface ChunkSummary {
+  id: string;
+  workspaceId: WorkspaceId;
+  sourceId: SourceId;
+  documentId: string;
+  chunkId: string;
+  summary: string;
+  contentHash: string;
+  inputHash: string;
+  startSeconds?: number;
+  endSeconds?: number;
+  createdAt: string;
+}
+
+export interface SectionSummary {
+  id: string;
+  workspaceId: WorkspaceId;
+  sourceId: SourceId;
+  documentId: string;
+  sectionIndex: number;
+  summary: string;
+  contentHash: string;
+  chunkStartIndex: number;
+  chunkEndIndex: number;
+  startSeconds?: number;
+  endSeconds?: number;
+  createdAt: string;
+}
+
+export interface DocumentOverview {
+  documentId: string;
+  workspaceId: WorkspaceId;
+  sourceId: SourceId;
+  overview: string;
+  contentHash: string;
+  provider: string;
+  modelVersion: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface WorkspaceRetrievalQuery {
   workspaceId: WorkspaceId;
   sourceId?: SourceId;

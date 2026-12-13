@@ -1,11 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
 import type {
   ChatProvider,
+  ChunkSummary,
+  DocumentOverview,
   Evidence,
   Job,
   NormalizedChunk,
   OutputArtifact,
   OutputFormat,
+  SectionSummary,
   Transcriber,
 } from "./types.js";
 import { SQLiteStore } from "./storage.js";
@@ -209,6 +212,109 @@ export function normalizePdfPages(
   });
 }
 
+export function deduplicateTranscriptSegments(
+  segments: Array<{ id: string; mediaId: string; startSeconds: number; endSeconds: number; text: string }>,
+): typeof segments {
+  const kept: typeof segments = [];
+  for (const segment of [...segments].sort((a, b) =>
+    a.startSeconds - b.startSeconds || a.endSeconds - b.endSeconds || a.id.localeCompare(b.id),
+  )) {
+    const duplicate = kept.some((existing) => {
+      if (existing.mediaId !== segment.mediaId) return false;
+      if (existing.text.trim() === segment.text.trim()) return true;
+      const overlapSeconds = Math.max(0,
+        Math.min(existing.endSeconds, segment.endSeconds)
+        - Math.max(existing.startSeconds, segment.startSeconds));
+      return overlapSeconds > 0
+        && existing.text.trim().toLowerCase() === segment.text.trim().toLowerCase();
+    });
+    if (!duplicate) kept.push(segment);
+  }
+  return kept;
+}
+
+export function createChunkSummaries(
+  chunks: NormalizedChunk[],
+  maxSummaryChars = 500,
+): ChunkSummary[] {
+  const now = new Date().toISOString();
+  return chunks.map((chunk) => {
+    const text = chunk.content.replace(/\s+/g, " ").trim();
+    let summary = text;
+    if (text.length > maxSummaryChars) {
+      const suffixLength = Math.min(80, Math.max(1, maxSummaryChars - 81));
+      const prefixLength = maxSummaryChars - suffixLength - 1;
+      summary = `${text.slice(0, prefixLength).trimEnd()}…${text.slice(-suffixLength).trimStart()}`;
+    }
+    return {
+      id: `chunk-summary:${chunk.id}`,
+      workspaceId: chunk.workspaceId,
+      sourceId: chunk.sourceId,
+      documentId: chunk.documentId,
+      chunkId: chunk.id,
+      summary,
+      contentHash: sha256Text(summary),
+      inputHash: chunk.contentHash,
+      startSeconds: chunk.startSeconds,
+      endSeconds: chunk.endSeconds,
+      createdAt: now,
+    };
+  });
+}
+
+export function createSectionSummaries(
+  chunks: NormalizedChunk[],
+  chunkSummaries: ChunkSummary[],
+  unitsPerSection = 12,
+  maxSectionChars = 4000,
+): SectionSummary[] {
+  const now = new Date().toISOString();
+  const summariesByChunk = new Map(chunkSummaries.map((item) => [item.chunkId, item]));
+  const sections: SectionSummary[] = [];
+  for (let start = 0; start < chunks.length; start += unitsPerSection) {
+    const sectionChunks = chunks.slice(start, start + unitsPerSection);
+    const startIndex = sectionChunks[0].chunkIndex;
+    const endIndex = sectionChunks[sectionChunks.length - 1].chunkIndex;
+    const summaryText = sectionChunks
+      .map((chunk) => {
+        const summary = summariesByChunk.get(chunk.id)?.summary ?? chunk.content;
+        return summary.replace(/\s+/g, " ").trim();
+      })
+      .join(" ")
+      .slice(0, maxSectionChars)
+      .trim();
+    const boundedText = summaryText.length === maxSectionChars
+      ? `${summaryText.slice(0, Math.max(1, maxSectionChars - 1)).trimEnd()}…`
+      : summaryText;
+    sections.push({
+      id: `section-summary:${chunks[0].documentId}:${String(sections.length + 1).padStart(6, "0")}`,
+      workspaceId: chunks[0].workspaceId,
+      sourceId: chunks[0].sourceId,
+      documentId: chunks[0].documentId,
+      sectionIndex: sections.length,
+      summary: boundedText,
+      contentHash: sha256Text(boundedText),
+      chunkStartIndex: startIndex,
+      chunkEndIndex: endIndex,
+      startSeconds: sectionChunks[0].startSeconds,
+      endSeconds: sectionChunks[sectionChunks.length - 1].endSeconds,
+      createdAt: now,
+    });
+  }
+  return sections;
+}
+
+export function createOverviewContext(
+  sectionSummaries: SectionSummary[],
+  maxChars = 8000,
+): string {
+  return sectionSummaries
+    .map((section) => section.summary)
+    .join("\n")
+    .slice(0, maxChars)
+    .trim();
+}
+
 export function parseTypedOutput(
   response: string,
   validEvidenceIds?: ReadonlySet<string>,
@@ -300,12 +406,13 @@ export async function runMediaJob(
     transcribe: { status: "running" },
   };
   store.updateJob(jobId, { progress: 0.1, stages });
-  const segments = await transcriber.transcribe(media.path, media.id, {
+  const transcribedSegments = await transcriber.transcribe(media.path, media.id, {
     chunkSeconds: 300,
     overlapSeconds: 2,
     chunkStore: store,
     signal: options?.signal,
   });
+  const segments = deduplicateTranscriptSegments(transcribedSegments);
   throwIfCancelled();
   for (const segment of segments) {
     if (
@@ -387,14 +494,17 @@ export async function runMediaJob(
           overlapChars: 200,
         });
         for (const piece of pieces) {
+          const segmentDuration = Math.max(0, segment.endSeconds - segment.startSeconds);
+          const pieceStartRatio = piece.offsetStart / Math.max(1, segment.text.length);
+          const pieceEndRatio = piece.offsetEnd / Math.max(1, segment.text.length);
           normalizedChunks.push({
             ...piece,
             id: `chunk:${documentId}:${String(normalizedChunks.length + 1).padStart(6, "0")}`,
             chunkIndex: normalizedChunks.length,
             offsetStart: globalOffset + piece.offsetStart,
             offsetEnd: globalOffset + piece.offsetEnd,
-            startSeconds: segment.startSeconds,
-            endSeconds: segment.endSeconds,
+            startSeconds: segment.startSeconds + (segmentDuration * pieceStartRatio),
+            endSeconds: segment.startSeconds + (segmentDuration * pieceEndRatio),
           });
         }
         globalOffset += segment.text.length + 1;
@@ -408,6 +518,22 @@ export async function runMediaJob(
       }
       if (normalizedChunks.length > 0) {
         store.replaceNormalizedChunks(normalizedChunks);
+        const chunkSummaries = createChunkSummaries(normalizedChunks);
+        const sectionSummaries = createSectionSummaries(normalizedChunks, chunkSummaries);
+        const overview = createOverviewContext(sectionSummaries);
+        store.replaceChunkSummaries(chunkSummaries);
+        store.replaceSectionSummaries(sectionSummaries);
+        store.saveDocumentOverview({
+          documentId,
+          workspaceId: job.workspaceId,
+          sourceId,
+          overview,
+          contentHash: sha256Text(overview),
+          provider: "local",
+          modelVersion: "extractive-v1",
+          createdAt: now,
+          updatedAt: now,
+        });
         store.saveIngestStage({
           id: `stage:${documentId}:normalize`,
           documentId,
@@ -418,6 +544,22 @@ export async function runMediaJob(
           outputHash: sha256Text(normalizedChunks.map((chunk) => chunk.contentHash).join(":")),
           provider: "local",
           modelVersion: "1",
+          progress: 1,
+          retryable: false,
+          createdAt: now,
+          updatedAt: now,
+        });
+        const overviewHash = sha256Text(overview);
+        store.saveIngestStage({
+          id: `stage:${documentId}:summarize`,
+          documentId,
+          workspaceId: job.workspaceId,
+          stageName: "summarize",
+          status: "completed",
+          inputHash: sha256Text(normalizedChunks.map((chunk) => chunk.contentHash).join(":")),
+          outputHash: overviewHash,
+          provider: "local",
+          modelVersion: "extractive-v1",
           progress: 1,
           retryable: false,
           createdAt: now,
@@ -501,10 +643,17 @@ export async function runMediaJob(
       };
     }
     const plan = createPromptPlan(job.goal, job.outputFormat);
-    const prompt = createPromptTemplate(job.outputFormat).render(
+    let prompt = createPromptTemplate(job.outputFormat).render(
       plan,
       evidenceCatalogFor(evidence),
     );
+    if (job.ragMode && job.workspaceId) {
+      const documentId = `document:${media.id}`;
+      const overview = store.getDocumentOverview(documentId);
+      if (overview?.overview) {
+        prompt += `\n\nLong-media overview context (bounded; use RAG evidence for claims):\n${overview.overview}`;
+      }
+    }
     const response = await provider.complete(prompt, options?.signal);
     throwIfCancelled();
     contentJson = parseAndValidatePromptOutput(

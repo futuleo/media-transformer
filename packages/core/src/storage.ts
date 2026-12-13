@@ -5,6 +5,8 @@ import { dirname } from "node:path";
 import type {
   Evidence,
   ChunkSearchResult,
+  ChunkSummary,
+  DocumentOverview,
   IngestStage,
   Job,
   Media,
@@ -13,6 +15,7 @@ import type {
   OutputArtifact,
   OutputFormat,
   SearchResult,
+  SectionSummary,
   Source,
   SourceCollection,
   ChunkDocument,
@@ -1083,6 +1086,175 @@ export class SQLiteStore {
       ORDER BY chunk_index
     `).all(documentId) as Array<any>;
     return rows.map((row) => this.mapNormalizedChunk(row));
+  }
+
+  replaceChunkSummaries(summaries: ChunkSummary[]): void {
+    if (summaries.length === 0) return;
+    const documentId = summaries[0].documentId;
+    const transaction = this.db.transaction(() => {
+      this.db.prepare("DELETE FROM chunk_summaries WHERE document_id = ?").run(documentId);
+      const insert = this.db.prepare(`
+        INSERT INTO chunk_summaries (
+          id, workspace_id, source_id, document_id, chunk_id, summary,
+          content_hash, input_hash, start_seconds, end_seconds, created_at
+        ) VALUES (
+          @id, @workspaceId, @sourceId, @documentId, @chunkId, @summary,
+          @contentHash, @inputHash, @startSeconds, @endSeconds, @createdAt
+        )
+      `);
+      for (const summary of summaries) {
+        if (
+          summary.documentId !== documentId
+          || summary.summary.length > 500
+          || !summary.summary.trim()
+        ) {
+          throw new Error("Invalid chunk summary");
+        }
+        insert.run({
+          id: summary.id,
+          workspaceId: summary.workspaceId,
+          sourceId: summary.sourceId,
+          documentId: summary.documentId,
+          chunkId: summary.chunkId,
+          summary: summary.summary,
+          contentHash: summary.contentHash,
+          inputHash: summary.inputHash,
+          startSeconds: summary.startSeconds ?? null,
+          endSeconds: summary.endSeconds ?? null,
+          createdAt: summary.createdAt,
+        });
+      }
+    });
+    transaction();
+  }
+
+  listChunkSummaries(documentId: string): ChunkSummary[] {
+    const rows = this.db.prepare(`
+      SELECT * FROM chunk_summaries
+      WHERE document_id = ?
+      ORDER BY created_at, id
+    `).all(documentId) as Array<any>;
+    return rows.map((row) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      sourceId: row.source_id,
+      documentId: row.document_id,
+      chunkId: row.chunk_id,
+      summary: row.summary,
+      contentHash: row.content_hash,
+      inputHash: row.input_hash,
+      startSeconds: row.start_seconds ?? undefined,
+      endSeconds: row.end_seconds ?? undefined,
+      createdAt: row.created_at,
+    }));
+  }
+
+  replaceSectionSummaries(summaries: SectionSummary[]): void {
+    if (summaries.length === 0) return;
+    const documentId = summaries[0].documentId;
+    const transaction = this.db.transaction(() => {
+      this.db.prepare("DELETE FROM section_summaries WHERE document_id = ?").run(documentId);
+      const insert = this.db.prepare(`
+        INSERT INTO section_summaries (
+          id, workspace_id, source_id, document_id, section_index, summary,
+          content_hash, chunk_start_index, chunk_end_index, start_seconds,
+          end_seconds, created_at
+        ) VALUES (
+          @id, @workspaceId, @sourceId, @documentId, @sectionIndex, @summary,
+          @contentHash, @chunkStartIndex, @chunkEndIndex, @startSeconds,
+          @endSeconds, @createdAt
+        )
+      `);
+      for (const summary of summaries) {
+        if (summary.documentId !== documentId || summary.summary.length > 4000) {
+          throw new Error("Invalid section summary");
+        }
+        insert.run({
+          id: summary.id,
+          workspaceId: summary.workspaceId,
+          sourceId: summary.sourceId,
+          documentId: summary.documentId,
+          sectionIndex: summary.sectionIndex,
+          summary: summary.summary,
+          contentHash: summary.contentHash,
+          chunkStartIndex: summary.chunkStartIndex,
+          chunkEndIndex: summary.chunkEndIndex,
+          startSeconds: summary.startSeconds ?? null,
+          endSeconds: summary.endSeconds ?? null,
+          createdAt: summary.createdAt,
+        });
+      }
+    });
+    transaction();
+  }
+
+  listSectionSummaries(documentId: string): SectionSummary[] {
+    const rows = this.db.prepare(`
+      SELECT * FROM section_summaries
+      WHERE document_id = ?
+      ORDER BY section_index
+    `).all(documentId) as Array<any>;
+    return rows.map((row) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      sourceId: row.source_id,
+      documentId: row.document_id,
+      sectionIndex: row.section_index,
+      summary: row.summary,
+      contentHash: row.content_hash,
+      chunkStartIndex: row.chunk_start_index,
+      chunkEndIndex: row.chunk_end_index,
+      startSeconds: row.start_seconds ?? undefined,
+      endSeconds: row.end_seconds ?? undefined,
+      createdAt: row.created_at,
+    }));
+  }
+
+  saveDocumentOverview(overview: DocumentOverview): void {
+    this.db.prepare(`
+      INSERT INTO document_overviews (
+        document_id, workspace_id, source_id, overview, content_hash,
+        provider, model_version, created_at, updated_at
+      ) VALUES (
+        @documentId, @workspaceId, @sourceId, @overview, @contentHash,
+        @provider, @modelVersion, @createdAt, @updatedAt
+      )
+      ON CONFLICT(document_id) DO UPDATE SET
+        workspace_id = excluded.workspace_id,
+        source_id = excluded.source_id,
+        overview = excluded.overview,
+        content_hash = excluded.content_hash,
+        provider = excluded.provider,
+        model_version = excluded.model_version,
+        updated_at = excluded.updated_at
+    `).run({
+      documentId: overview.documentId,
+      workspaceId: overview.workspaceId,
+      sourceId: overview.sourceId,
+      overview: overview.overview,
+      contentHash: overview.contentHash,
+      provider: overview.provider,
+      modelVersion: overview.modelVersion,
+      createdAt: overview.createdAt,
+      updatedAt: overview.updatedAt,
+    });
+  }
+
+  getDocumentOverview(documentId: string): DocumentOverview | undefined {
+    const row = this.db.prepare(
+      "SELECT * FROM document_overviews WHERE document_id = ?",
+    ).get(documentId) as any;
+    return row ? {
+      documentId: row.document_id,
+      workspaceId: row.workspace_id,
+      sourceId: row.source_id,
+      overview: row.overview,
+      contentHash: row.content_hash,
+      provider: row.provider,
+      modelVersion: row.model_version,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    } : undefined;
   }
 
   searchChunks(

@@ -227,4 +227,63 @@ export const CORE_MIGRATIONS: Migration[] = [
       );
     `,
   },
+  {
+    version: 6,
+    name: "bounded_hierarchical_summaries",
+    sql: `
+      CREATE TABLE IF NOT EXISTS chunk_summaries (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL,
+        source_id TEXT NOT NULL,
+        document_id TEXT NOT NULL,
+        chunk_id TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        input_hash TEXT NOT NULL,
+        start_seconds REAL,
+        end_seconds REAL,
+        created_at TEXT NOT NULL,
+        UNIQUE(document_id, chunk_id),
+        FOREIGN KEY(workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
+        FOREIGN KEY(source_id) REFERENCES sources(id) ON DELETE CASCADE,
+        FOREIGN KEY(document_id) REFERENCES normalized_documents(id) ON DELETE CASCADE,
+        FOREIGN KEY(chunk_id) REFERENCES normalized_chunks(id) ON DELETE CASCADE
+      );
+      CREATE TABLE IF NOT EXISTS section_summaries (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL,
+        source_id TEXT NOT NULL,
+        document_id TEXT NOT NULL,
+        section_index INTEGER NOT NULL,
+        summary TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        chunk_start_index INTEGER NOT NULL,
+        chunk_end_index INTEGER NOT NULL,
+        start_seconds REAL,
+        end_seconds REAL,
+        created_at TEXT NOT NULL,
+        UNIQUE(document_id, section_index),
+        FOREIGN KEY(workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
+        FOREIGN KEY(source_id) REFERENCES sources(id) ON DELETE CASCADE,
+        FOREIGN KEY(document_id) REFERENCES normalized_documents(id) ON DELETE CASCADE
+      );
+      CREATE TABLE IF NOT EXISTS document_overviews (
+        document_id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL,
+        source_id TEXT NOT NULL,
+        overview TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        model_version TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY(workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
+        FOREIGN KEY(source_id) REFERENCES sources(id) ON DELETE CASCADE,
+        FOREIGN KEY(document_id) REFERENCES normalized_documents(id) ON DELETE CASCADE
+      );
+      CREATE INDEX IF NOT EXISTS idx_chunk_summaries_document ON chunk_summaries(document_id);
+      CREATE INDEX IF NOT EXISTS idx_section_summaries_document ON section_summaries(document_id, section_index);
+      CREATE INDEX IF NOT EXISTS idx_document_overviews_workspace ON document_overviews(workspace_id);
+    `,
+  },
 ];

@@ -12,6 +12,10 @@ import {
   createPromptTemplate,
   normalizePdfPages,
   normalizeTextChunks,
+  createChunkSummaries,
+  createOverviewContext,
+  createSectionSummaries,
+  deduplicateTranscriptSegments,
   sha256Text,
   parseAndValidatePromptOutput,
   runMediaJob,
@@ -815,6 +819,8 @@ test("RAG mode sends only selected-workspace evidence to the provider", async ()
   assert.equal(store.getIngestStage("document:media-rag", "normalize")?.status, "completed");
   store.close();
   rmSync(directory, { recursive: true, force: true });
+});
+
 test("document imports persist chunks and support workspace-scoped FTS search", () => {
   const { store } = temporaryStore("document-search");
   const now = new Date().toISOString();
@@ -867,4 +873,119 @@ test("document imports persist chunks and support workspace-scoped FTS search", 
   assert.equal(results[0].entityType, "document");
   assert.equal(results[0].sourceId, "source-doc");
   store.close();
+});
+
+test("chunk overlap preserves exact bounds and transcript deduplication removes duplicates", () => {
+  const text = "0123456789ABCDEFGHIJ";
+  const chunks = normalizeTextChunks(text, {
+    workspaceId: "workspace-overlap",
+    sourceId: "source-overlap",
+    documentId: "document-overlap",
+    maxChars: 12,
+    overlapChars: 4,
+  });
+  assert.ok(chunks.length >= 2);
+  assert.equal(chunks[0].offsetEnd - chunks[0].offsetStart, 12);
+  assert.ok(chunks[1].offsetStart < chunks[1].offsetEnd);
+  assert.equal(chunks[0].content.slice(-4), text.slice(chunks[1].offsetStart, chunks[1].offsetStart + 4));
+
+  const segments = deduplicateTranscriptSegments([
+    { id: "a", mediaId: "media-overlap", startSeconds: 10, endSeconds: 12, text: "same words" },
+    { id: "b", mediaId: "media-overlap", startSeconds: 11, endSeconds: 13, text: "same words" },
+  ]);
+  assert.equal(segments.length, 1);
+});
+
+test("summary hierarchy is bounded and stores hashes and resumable stage metadata", () => {
+  const now = new Date().toISOString();
+  const chunks = Array.from({ length: 25 }, (_, index) => ({
+    id: `chunk-summary-test:${index}`,
+    workspaceId: "workspace-summary",
+    sourceId: "source-summary",
+    documentId: "document-summary",
+    chunkIndex: index,
+    content: `${"word ".repeat(100)}${index}`,
+    contentHash: sha256Text(`chunk-${index}`),
+    offsetStart: index * 500,
+    offsetEnd: index * 500 + 500,
+    startSeconds: index * 60,
+    endSeconds: (index + 1) * 60,
+    createdAt: now,
+  }));
+  const chunkSummaries = createChunkSummaries(chunks);
+  const sectionSummaries = createSectionSummaries(chunks, chunkSummaries, 12, 4000);
+  const overview = createOverviewContext(sectionSummaries, 8000);
+
+  assert.equal(chunkSummaries.length, 25);
+  assert.ok(chunkSummaries.every((summary) => summary.summary.length <= 500));
+  assert.equal(sectionSummaries.length, 3);
+  assert.ok(sectionSummaries.every((summary) => summary.summary.length <= 4000));
+  assert.ok(overview.length <= 8000);
+  assert.notEqual(chunkSummaries[0].contentHash, chunkSummaries[1].contentHash);
+
+  const { store, directory } = temporaryStore("summary-storage");
+  const workspace = store.createWorkspace({
+    id: "workspace-summary",
+    name: "Summary",
+    createdAt: now,
+    updatedAt: now,
+  });
+  const source = store.createSource({
+    id: "source-summary",
+    workspaceId: workspace.id,
+    name: "Summary source",
+    sourceType: "media",
+    status: "ready",
+    createdAt: now,
+    updatedAt: now,
+  });
+  store.createNormalizedDocument({
+    id: "document-summary",
+    workspaceId: workspace.id,
+    sourceId: source.id,
+    name: "Long media",
+    sourceType: "media",
+    sha256: "summary-media",
+    durationSeconds: 1500,
+    status: "completed",
+    charLength: 12500,
+    createdAt: now,
+    updatedAt: now,
+  });
+  store.replaceNormalizedChunks(chunks);
+  store.replaceChunkSummaries(chunkSummaries);
+  store.replaceSectionSummaries(sectionSummaries);
+  store.saveDocumentOverview({
+    documentId: "document-summary",
+    workspaceId: workspace.id,
+    sourceId: source.id,
+    overview,
+    contentHash: sha256Text(overview),
+    provider: "local",
+    modelVersion: "extractive-v1",
+    createdAt: now,
+    updatedAt: now,
+  });
+  store.saveIngestStage({
+    id: "stage:document-summary:summarize",
+    documentId: "document-summary",
+    workspaceId: workspace.id,
+    stageName: "summarize",
+    status: "completed",
+    inputHash: sha256Text(chunks.map((chunk) => chunk.contentHash).join(":")),
+    outputHash: sha256Text(overview),
+    provider: "local",
+    modelVersion: "extractive-v1",
+    progress: 1,
+    retryable: false,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  assert.equal(store.listChunkSummaries("document-summary").length, 25);
+  assert.equal(store.listSectionSummaries("document-summary").length, 3);
+  assert.equal(store.getDocumentOverview("document-summary")?.contentHash, sha256Text(overview));
+  assert.equal(store.getIngestStage("document-summary", "summarize")?.status, "completed");
+  store.close();
+  rmSync(directory, { recursive: true, force: true });
 });
