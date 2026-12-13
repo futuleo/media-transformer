@@ -96,7 +96,7 @@ export function useJobs(workspaceId: string) {
   const resource = useResource(
     () => mediaApi.listJobs(workspaceId),
     workspaceId,
-    "Jobs could not be loaded.",
+    "Outcomes could not be loaded.",
   );
   const jobs = resource.data ?? EMPTY_JOBS;
   const delay = resource.status === "loading" ? null : hasActiveJobs(jobs) ? 3000 : 15000;
@@ -108,7 +108,7 @@ export function useJobDetail(workspaceId: string, jobId: string | null) {
   const resource = useResource<JobDetail | null>(
     () => (jobId ? mediaApi.getJob(jobId, workspaceId) : Promise.resolve(null)),
     `${workspaceId}:${jobId ?? ""}`,
-    "Job details could not be loaded.",
+    "Outcome details could not be loaded.",
   );
   const detail = useMemo(
     () => (resource.data && resource.data.id === jobId ? resource.data : null),

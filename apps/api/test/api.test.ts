@@ -221,6 +221,37 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
     const source = (await sourceResponse.json()) as { id: string; workspaceId: string };
     assert.equal(source.workspaceId, workspace.id);
 
+    const blankRename = await fetch(`${baseUrl}/workspaces/${workspace.id}/sources/${source.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "   " }),
+    });
+    assert.equal(blankRename.status, 400);
+    const nullRename = await fetch(`${baseUrl}/workspaces/${workspace.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: null }),
+    });
+    assert.equal(nullRename.status, 400);
+
+    const scratch = (await (
+      await fetch(`${baseUrl}/workspaces`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Scratch" }),
+      })
+    ).json()) as { id: string };
+    const renamed = await fetch(`${baseUrl}/workspaces/${scratch.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Scratch 2" }),
+    });
+    assert.equal(renamed.status, 200);
+    assert.equal(((await renamed.json()) as { name: string }).name, "Scratch 2");
+    const removed = await fetch(`${baseUrl}/workspaces/${scratch.id}`, { method: "DELETE" });
+    assert.equal(removed.status, 200);
+    assert.equal((await fetch(`${baseUrl}/workspaces/${scratch.id}`)).status, 404);
+
     const textDenied = await fetch(`${baseUrl}/workspaces/${workspace.id}/sources/text`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

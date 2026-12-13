@@ -48,12 +48,14 @@ test("FSD layers only import downward and slices never import sibling slices", (
   }
 });
 
-test("Creation flows live in dialogs instead of inline page fields", () => {
+test("Pages compose dialogs and the wizard instead of owning input fields", () => {
   const page = readFileSync(join(sourceRoot, "pages/admin/ui/AdminPage.tsx"), "utf8");
   const view = readFileSync(join(sourceRoot, "pages/admin/ui/WorkspaceView.tsx"), "utf8");
   assert.match(page, /CreateWorkspaceDialog/);
+  assert.match(page, /ManageWorkspaceDialog/);
   assert.match(view, /AddSourceDialog/);
-  assert.match(view, /CreateJobDialog/);
+  assert.match(view, /CreateOutcomeWizard/);
+  assert.match(view, /DeleteJobDialog/);
   assert.match(view, /CancelJobDialog/);
   assert.match(view, /RetryJobDialog/);
   assert.doesNotMatch(page + view, /<input|<textarea/);

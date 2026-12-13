@@ -1,6 +1,6 @@
 import Database from "better-sqlite3";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, statSync } from "node:fs";
+import { mkdirSync, statSync, unlinkSync } from "node:fs";
 import { dirname } from "node:path";
 import type {
   Evidence,
@@ -35,6 +35,14 @@ export class MediaCleanupError extends Error {
   ) {
     super("Original media file could not be removed");
     this.name = "MediaCleanupError";
+  }
+}
+
+export class ResourceInUseError extends Error {
+  readonly code = "RESOURCE_IN_USE";
+  constructor(message = "A queued or running job is still using this resource") {
+    super(message);
+    this.name = "ResourceInUseError";
   }
 }
 
@@ -1783,6 +1791,104 @@ export class SQLiteStore {
       : undefined;
   }
 
+  updateWorkspace(
+    id: string,
+    changes: { name?: string; description?: string },
+  ): Workspace | undefined {
+    const current = this.getWorkspace(id);
+    if (!current) return undefined;
+    const name = changes.name?.trim() || current.name;
+    const description =
+      changes.description === undefined
+        ? current.description
+        : changes.description.trim() || undefined;
+    const updatedAt = new Date().toISOString();
+    this.db
+      .prepare(
+        "UPDATE workspaces SET name = @name, description = @description, updated_at = @updatedAt WHERE id = @id",
+      )
+      .run({ id, name, description: description ?? null, updatedAt });
+    return this.getWorkspace(id);
+  }
+
+  deleteWorkspace(id: string): boolean {
+    const media = this.db
+      .prepare("SELECT id, path FROM media WHERE workspace_id = ?")
+      .all(id) as Array<{ id: string; path: string }>;
+    const jobs = this.db.prepare("SELECT id FROM jobs WHERE workspace_id = ?").all(id) as Array<{
+      id: string;
+    }>;
+    const mediaIds = media.map((item) => item.id);
+    const jobIds = jobs.map((item) => item.id);
+    const result = this.db.transaction(() => {
+      if (this.hasActiveJobs("workspace_id", id) || this.hasActiveJobsForMedia(mediaIds)) {
+        throw new ResourceInUseError();
+      }
+      if (jobIds.length) {
+        const placeholders = jobIds.map(() => "?").join(",");
+        this.db
+          .prepare(`DELETE FROM output_artifacts WHERE job_id IN (${placeholders})`)
+          .run(...jobIds);
+        this.db.prepare(`DELETE FROM jobs WHERE id IN (${placeholders})`).run(...jobIds);
+      }
+      this.purgeMedia(mediaIds);
+      this.db.prepare("DELETE FROM content_search WHERE workspace_id = ?").run(id);
+      this.db.prepare("DELETE FROM source_chunks WHERE workspace_id = ?").run(id);
+      this.db.prepare("DELETE FROM sources WHERE workspace_id = ?").run(id);
+      return this.db.prepare("DELETE FROM workspaces WHERE id = ?").run(id);
+    })();
+    if (result.changes > 0) this.removeFiles(media);
+    return result.changes > 0;
+  }
+
+  private hasActiveJobs(column: "workspace_id" | "source_id" | "id", value: string): boolean {
+    return !!this.db
+      .prepare(`SELECT 1 FROM jobs WHERE ${column} = ? AND status IN ('queued', 'running') LIMIT 1`)
+      .get(value);
+  }
+
+  private hasActiveJobsForMedia(mediaIds: string[]): boolean {
+    if (!mediaIds.length) return false;
+    const placeholders = mediaIds.map(() => "?").join(",");
+    return !!this.db
+      .prepare(
+        `SELECT 1 FROM jobs WHERE media_id IN (${placeholders})
+         AND status IN ('queued', 'running') LIMIT 1`,
+      )
+      .get(...mediaIds);
+  }
+
+  /** Deletes media rows and their derived transcript data; files are removed separately. */
+  private purgeMedia(mediaIds: string[]): void {
+    if (!mediaIds.length) return;
+    const placeholders = mediaIds.map(() => "?").join(",");
+    this.db.prepare(`DELETE FROM evidence WHERE media_id IN (${placeholders})`).run(...mediaIds);
+    this.db
+      .prepare(`DELETE FROM transcript_segments WHERE media_id IN (${placeholders})`)
+      .run(...mediaIds);
+    this.db
+      .prepare(`DELETE FROM transcription_chunks WHERE media_id IN (${placeholders})`)
+      .run(...mediaIds);
+    this.db
+      .prepare(`DELETE FROM content_search WHERE media_id IN (${placeholders})`)
+      .run(...mediaIds);
+    this.db.prepare(`DELETE FROM media WHERE id IN (${placeholders})`).run(...mediaIds);
+  }
+
+  /** Removes files after the rows are committed; only a missing file is ignored. */
+  private removeFiles(media: Array<{ id: string; path: string }>): void {
+    let failure: MediaCleanupError | undefined;
+    for (const item of media) {
+      try {
+        unlinkSync(item.path);
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code !== "ENOENT") failure ??= new MediaCleanupError(item.id, code);
+      }
+    }
+    if (failure) throw failure;
+  }
+
   listWorkspaces(): Workspace[] {
     const rows = this.db
       .prepare("SELECT * FROM workspaces ORDER BY created_at DESC")
@@ -1847,6 +1953,84 @@ export class SQLiteStore {
     });
     create();
     return this.getSource(source.id) ?? source;
+  }
+
+  updateSource(id: string, changes: { name?: string }): Source | undefined {
+    const current = this.getSource(id);
+    if (!current) return undefined;
+    const name = changes.name?.trim() || current.name;
+    const updatedAt = new Date().toISOString();
+    this.db
+      .prepare("UPDATE sources SET name = @name, updated_at = @updatedAt WHERE id = @id")
+      .run({ id, name, updatedAt });
+    return this.getSource(id);
+  }
+
+  deleteJob(id: string): boolean {
+    const orphaned: Array<{ id: string; path: string }> = [];
+    const result = this.db.transaction(() => {
+      if (this.hasActiveJobs("id", id)) throw new ResourceInUseError();
+      const job = this.getJob(id);
+      this.db.prepare("DELETE FROM output_artifacts WHERE job_id = ?").run(id);
+      this.db.prepare("DELETE FROM evidence WHERE job_id = ?").run(id);
+      this.db.prepare("DELETE FROM transcript_segments WHERE job_id = ?").run(id);
+      this.db.prepare("DELETE FROM content_search WHERE job_id = ?").run(id);
+      const deleted = this.db.prepare("DELETE FROM jobs WHERE id = ?").run(id);
+      // Media whose source was removed is only kept for outcomes; reclaim it with the last one.
+      const media = job ? this.getMedia(job.mediaId) : undefined;
+      if (
+        media &&
+        !media.sourceId &&
+        !this.db.prepare("SELECT 1 FROM jobs WHERE media_id = ? LIMIT 1").get(media.id)
+      ) {
+        this.purgeMedia([media.id]);
+        orphaned.push({ id: media.id, path: media.path });
+      }
+      return deleted;
+    })();
+    if (result.changes > 0) this.removeFiles(orphaned);
+    return result.changes > 0;
+  }
+
+  /**
+   * Removes a source. Outcomes made from it survive but lose the link. Media that no
+   * outcome references is deleted together with its file; media still used by an
+   * outcome is kept so that outcome's transcript and player keep working.
+   */
+  deleteSource(id: string): boolean {
+    const removedMedia: Array<{ id: string; path: string }> = [];
+    const result = this.db.transaction(() => {
+      const affected = this.db
+        .prepare(
+          `
+        SELECT id, path FROM media WHERE source_id = ?
+        UNION
+        SELECT media.id, media.path FROM media JOIN jobs ON jobs.media_id = media.id
+        WHERE jobs.source_id = ?
+      `,
+        )
+        .all(id, id) as Array<{ id: string; path: string }>;
+      const mediaIds = affected.map((item) => item.id);
+      if (this.hasActiveJobs("source_id", id) || this.hasActiveJobsForMedia(mediaIds)) {
+        throw new ResourceInUseError();
+      }
+      this.db.prepare("UPDATE media SET source_id = NULL WHERE source_id = ?").run(id);
+      this.db.prepare("UPDATE jobs SET source_id = NULL WHERE source_id = ?").run(id);
+      this.db.prepare("DELETE FROM source_chunks WHERE source_id = ?").run(id);
+      this.db.prepare("DELETE FROM content_search WHERE source_id = ?").run(id);
+      const deleted = this.db.prepare("DELETE FROM sources WHERE id = ?").run(id);
+      const unused = affected.filter(
+        (item) => !this.db.prepare("SELECT 1 FROM jobs WHERE media_id = ? LIMIT 1").get(item.id),
+      );
+      this.purgeMedia(unused.map((item) => item.id));
+      removedMedia.push(...unused);
+      for (const item of affected) {
+        if (!unused.includes(item)) this.reindexMedia(item.id);
+      }
+      return deleted;
+    })();
+    if (result.changes > 0) this.removeFiles(removedMedia);
+    return result.changes > 0;
   }
 
   addSource(source: Source & { kind?: "media" | "document"; tags?: string[] }): Source {

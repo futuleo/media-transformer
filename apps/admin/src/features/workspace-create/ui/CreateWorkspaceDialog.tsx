@@ -38,7 +38,7 @@ export function CreateWorkspaceDialog({
   return (
     <Dialog
       title="New workspace"
-      description="A workspace groups sources, jobs, transcripts, and search for one project."
+      description="A workspace groups sources, outcomes, transcripts, and search for one project."
       onClose={onClose}
       onSubmit={() => void submit()}
       busy={busy}

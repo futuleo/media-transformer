@@ -19,6 +19,7 @@ import {
   IsString,
   Max,
   Min,
+  ValidateIf,
 } from "class-validator";
 
 export class CreateJobDto {
@@ -81,6 +82,24 @@ export class CreateWorkspaceDto {
   @IsOptional()
   @IsString()
   description?: string;
+}
+
+export class UpdateWorkspaceDto {
+  @ValidateIf((_, value) => value !== undefined)
+  @IsString()
+  @IsNotEmpty()
+  name?: string;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsString()
+  description?: string;
+}
+
+export class UpdateSourceDto {
+  @ValidateIf((_, value) => value !== undefined)
+  @IsString()
+  @IsNotEmpty()
+  name?: string;
 }
 
 export class CreateSourceDto {

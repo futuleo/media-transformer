@@ -36,7 +36,7 @@ export function sourceState(
 export const CLEANED_UP_NOTICE =
   "The original media was removed by automatic cleanup after processing. Playback and re-download are unavailable, but the transcript, evidence, and outputs remain available.";
 
-/** Jobs need stored media and a source that finished importing. */
+/** Outcomes need stored media and a source that finished importing. */
 export function isProcessable(source: Source): boolean {
   return (
     Boolean(source.mediaId) && source.status === "ready" && source.mediaFileStatus !== "deleted"
@@ -47,7 +47,7 @@ export function processableReason(source: Source): string | null {
   if (!source.mediaId) return "This source has no stored media to process.";
   if (source.status === "processing") return "This source is still being prepared.";
   if (source.mediaFileStatus === "deleted")
-    return "Original media was cleaned up. Add the source again to run a new job.";
+    return "Original media was cleaned up. Add the source again to run a new outcome.";
   if (source.status === "failed") return "Import failed. Add the source again.";
   return null;
 }

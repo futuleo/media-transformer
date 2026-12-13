@@ -8,7 +8,13 @@ import {
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { OUTPUT_FORMATS, JobCancelledError, runMediaJob, type Job } from "@media-transformer/core";
+import {
+  MediaCleanupError,
+  OUTPUT_FORMATS,
+  JobCancelledError,
+  runMediaJob,
+  type Job,
+} from "@media-transformer/core";
 import type { ArtifactDto, CreateJobDto, JobDetailDto, JobProgressDto } from "./dto.js";
 import { InMemoryJobQueue } from "./job.queue.js";
 import { MediaService } from "./media.service.js";
@@ -195,6 +201,19 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException(`Job cannot be cancelled from ${job.status}`);
     }
     return cancelled;
+  }
+
+  delete(id: string, workspaceId: string): void {
+    this.requireJob(id, workspaceId);
+    let deleted: boolean;
+    try {
+      deleted = this.storage.store.deleteJob(id);
+    } catch (error) {
+      // The records are gone; an unremovable leftover file must not fail the delete.
+      if (!(error instanceof MediaCleanupError)) throw error;
+      deleted = true;
+    }
+    if (!deleted) throw new NotFoundException("Job not found");
   }
 
   retry(id: string, workspaceId?: string, externalTrafficAcknowledged?: boolean): Job {

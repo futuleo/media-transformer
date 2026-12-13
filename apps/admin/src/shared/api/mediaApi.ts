@@ -62,6 +62,14 @@ export const mediaApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }),
+  updateWorkspace: (id: string, body: { name?: string; description?: string }) =>
+    request<Workspace>(`/workspaces/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  deleteWorkspace: (id: string) =>
+    request<{ deleted: true }>(`/workspaces/${id}`, { method: "DELETE" }),
   listMedia: (workspaceId?: string) =>
     request<Media[]>(
       `/media${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ""}`,
@@ -116,6 +124,10 @@ export const mediaApi = {
         body: JSON.stringify({ externalTrafficAcknowledged }),
       },
     ),
+  deleteJob: (id: string, workspaceId: string) =>
+    request<{ deleted: true }>(`/jobs/${id}?workspaceId=${encodeURIComponent(workspaceId)}`, {
+      method: "DELETE",
+    }),
   listSources: (workspaceId: string) => request<Source[]>(`/workspaces/${workspaceId}/sources`),
   createSource: (
     workspaceId: string,
@@ -130,6 +142,16 @@ export const mediaApi = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
+    }),
+  updateSource: (workspaceId: string, sourceId: string, body: { name?: string }) =>
+    request<Source>(`/workspaces/${workspaceId}/sources/${sourceId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  deleteSource: (workspaceId: string, sourceId: string) =>
+    request<{ deleted: true }>(`/workspaces/${workspaceId}/sources/${sourceId}`, {
+      method: "DELETE",
     }),
   createTextSource: (
     workspaceId: string,

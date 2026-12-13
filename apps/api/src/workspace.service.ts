@@ -1,16 +1,37 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { randomUUID, createHash } from "node:crypto";
 import { mkdirSync, writeFileSync, unlinkSync } from "node:fs";
 import { resolve } from "node:path";
+import { MediaCleanupError } from "@media-transformer/core";
 import type { SearchResult, Source, Workspace } from "@media-transformer/core";
-import type { CreateSourceDto, CreateWorkspaceDto } from "./dto.js";
+import type {
+  CreateSourceDto,
+  CreateWorkspaceDto,
+  UpdateSourceDto,
+  UpdateWorkspaceDto,
+} from "./dto.js";
 import type { CreateTextSourceDto } from "./dto.js";
 import { StorageService } from "./storage.service.js";
 import { extractPdfText } from "@media-transformer/adapters";
 
 @Injectable()
 export class WorkspaceService {
+  private readonly logger = new Logger(WorkspaceService.name);
+
   constructor(private readonly storage: StorageService) {}
+
+  /** The records are already deleted when a leftover file cannot be removed; log, don't fail. */
+  private tolerateCleanup(action: () => boolean): boolean {
+    try {
+      return action();
+    } catch (error) {
+      if (!(error instanceof MediaCleanupError)) throw error;
+      this.logger.warn(
+        `Media ${error.mediaId} file was not removed (${error.fsCode ?? "unknown"})`,
+      );
+      return true;
+    }
+  }
 
   create(dto: CreateWorkspaceDto): Workspace {
     if (!dto.name?.trim()) throw new BadRequestException("Name is required");
@@ -22,6 +43,22 @@ export class WorkspaceService {
       createdAt: now,
       updatedAt: now,
     });
+  }
+
+  update(id: string, dto: UpdateWorkspaceDto): Workspace {
+    if (dto.name !== undefined && !dto.name.trim()) {
+      throw new BadRequestException("Name cannot be blank");
+    }
+    if (dto.name === undefined && dto.description === undefined) return this.get(id);
+    const updated = this.storage.store.updateWorkspace(id, dto);
+    if (!updated) throw new NotFoundException("Workspace not found");
+    return updated;
+  }
+
+  delete(id: string): void {
+    if (!this.tolerateCleanup(() => this.storage.store.deleteWorkspace(id))) {
+      throw new NotFoundException("Workspace not found");
+    }
   }
 
   list(): Workspace[] {
@@ -165,6 +202,30 @@ export class WorkspaceService {
       createdAt: now,
       updatedAt: now,
     });
+  }
+
+  updateSource(workspaceId: string, sourceId: string, dto: UpdateSourceDto): Source {
+    this.get(workspaceId);
+    const source = this.storage.store.getSource(sourceId);
+    if (!source || source.workspaceId !== workspaceId) {
+      throw new NotFoundException("Source not found");
+    }
+    if (dto.name !== undefined && !dto.name.trim()) {
+      throw new BadRequestException("Name cannot be blank");
+    }
+    if (dto.name === undefined) return source;
+    return this.storage.store.updateSource(sourceId, dto) ?? source;
+  }
+
+  deleteSource(workspaceId: string, sourceId: string): void {
+    this.get(workspaceId);
+    const source = this.storage.store.getSource(sourceId);
+    if (!source || source.workspaceId !== workspaceId) {
+      throw new NotFoundException("Source not found");
+    }
+    if (!this.tolerateCleanup(() => this.storage.store.deleteSource(sourceId))) {
+      throw new NotFoundException("Source not found");
+    }
   }
 
   listSources(id: string): Source[] {

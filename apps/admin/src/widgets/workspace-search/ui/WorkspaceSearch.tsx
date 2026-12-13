@@ -90,7 +90,7 @@ export function WorkspaceSearch({
         ) : null}
       </form>
       <p className="hint" id="search-hint">
-        Results open the matching job at the cited timestamp. Press / anywhere to jump here.
+        Results open the matching outcome at the cited timestamp. Press / anywhere to jump here.
       </p>
 
       <div className="search__options">
@@ -162,7 +162,8 @@ export function WorkspaceSearch({
         ) : null}
         {state.status === "ready" && state.results.length === 0 ? (
           <EmptyState title={`No matches for “${state.query}”`}>
-            Try a shorter or different phrase. Content appears here once a job has transcribed it.
+            Try a shorter or different phrase. Content appears here once an outcome has transcribed
+            it.
           </EmptyState>
         ) : null}
         {state.status === "ready" && state.results.length > 0 ? (
@@ -195,7 +196,7 @@ export function WorkspaceSearch({
                     </span>
                     <span className="result__excerpt">{result.excerpt}</span>
                     <span className="result__action">
-                      {target ? `${target.label} →` : "No linked job or source"}
+                      {target ? `${target.label} →` : "No linked outcome or source"}
                     </span>
                   </>
                 );

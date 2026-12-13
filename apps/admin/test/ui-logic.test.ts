@@ -13,8 +13,14 @@ import {
   describeImportError,
   validateYouTubeUrl,
 } from "../src/features/source-add/model/importUrl";
-import { canStartJob, toJobRequest, type JobDraft } from "../src/features/job-create/model/jobForm";
 import {
+  canLeaveStep,
+  canStartJob,
+  toJobRequest,
+  type JobDraft,
+} from "../src/features/outcome-create/model/outcomeForm";
+import {
+  countJobsBySource,
   hasActiveJobs,
   isRetryableStatus,
   jobSourceId,
@@ -89,7 +95,7 @@ test("import errors map API codes to actionable messages", () => {
   assert.equal(describeImportError("boom", "fallback"), "fallback");
 });
 
-test("jobs require a goal, a stored source, and acknowledgement for external providers", () => {
+test("outcomes require a goal, a stored source, and acknowledgement for external providers", () => {
   const draft: JobDraft = {
     sourceId: "source-1",
     goal: "Summarize",
@@ -113,6 +119,27 @@ test("jobs require a goal, a stored source, and acknowledgement for external pro
     false,
   );
   assert.equal(canStartJob({ ...draft, provider: "missing" }, [source()], providers), false);
+});
+
+test("wizard steps gate on the inputs they own", () => {
+  const draft: JobDraft = {
+    sourceId: "source-1",
+    goal: "Summarize",
+    format: "summary",
+    provider: "openai",
+    externalTrafficAcknowledged: false,
+  };
+  const providers = [local, external];
+  assert.equal(canLeaveStep(1, draft, [source()], providers), true);
+  assert.equal(canLeaveStep(1, { ...draft, sourceId: "" }, [source()], providers), false);
+  assert.equal(canLeaveStep(1, draft, [source({ mediaId: undefined })], providers), false);
+  assert.equal(canLeaveStep(2, { ...draft, goal: " " }, [source()], providers), false);
+  assert.equal(canLeaveStep(2, draft, [source()], providers), true);
+  assert.equal(canLeaveStep(3, draft, [source()], providers), false);
+  assert.equal(
+    canLeaveStep(3, { ...draft, externalTrafficAcknowledged: true }, [source()], providers),
+    true,
+  );
 });
 
 test("acknowledgement is only sent for external providers", () => {
@@ -153,6 +180,10 @@ test("jobs resolve to their source, newest first, with legacy media fallback", (
     jobsForSource(jobs, sources, "source-1").map((item) => item.id),
     ["new", "old"],
   );
+  assert.deepEqual([...countJobsBySource(jobs, sources)].sort(), [
+    ["source-1", 2],
+    ["source-2", 1],
+  ]);
 });
 
 test("job status helpers classify active and retryable states", () => {
@@ -211,7 +242,7 @@ test("search results open their job at the timestamp, else the source, else nowh
     kind: "job",
     jobId: "job-1",
     seconds: 65,
-    label: "Open job at 1:05",
+    label: "Open outcome at 1:05",
   });
   assert.equal(resolveSearchTarget({ ...base, jobId: "job-1" }, sources)?.kind, "job");
   assert.deepEqual(
@@ -219,7 +250,7 @@ test("search results open their job at the timestamp, else the source, else nowh
     {
       kind: "source",
       sourceId: "source-1",
-      label: "Show source jobs",
+      label: "Show in Sources",
     },
   );
   assert.equal(resolveSearchTarget(base, sources), null);

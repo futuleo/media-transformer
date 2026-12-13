@@ -14,7 +14,9 @@ import { AddSourceDialog } from "../src/features/source-add/ui/AddSourceDialog";
 import { Tabs } from "../src/shared/ui/Tabs";
 import { JobList } from "../src/widgets/job-list/ui/JobList";
 import { JobDetail } from "../src/widgets/job-detail/ui/JobDetail";
-import { SourcePanel } from "../src/widgets/source-panel/ui/SourcePanel";
+import { SourceLibrary } from "../src/widgets/source-library/ui/SourceLibrary";
+import { AppSidebar } from "../src/widgets/app-sidebar/ui/AppSidebar";
+import { CreateOutcomeWizard } from "../src/features/outcome-create/ui/CreateOutcomeWizard";
 import { WorkspaceSearch } from "../src/widgets/workspace-search/ui/WorkspaceSearch";
 
 const noop = () => undefined;
@@ -54,7 +56,6 @@ function renderJobList(props: Partial<Parameters<typeof JobList>[0]>) {
       error: null,
       selectedJobId: null,
       filterName: null,
-      canCreate: true,
       onRetry: noop,
       onSelect: noop,
       onNew: noop,
@@ -64,55 +65,149 @@ function renderJobList(props: Partial<Parameters<typeof JobList>[0]>) {
   );
 }
 
-test("job list shows loading, empty, error-with-retry, and populated states", () => {
-  assert.match(renderJobList({ state: "loading" }), /Loading jobs/);
-  assert.match(renderJobList({}), /No jobs yet/);
+test("outcome list shows loading, empty, error-with-retry, and populated states", () => {
+  assert.match(renderJobList({ state: "loading" }), /Loading outcomes/);
+  assert.match(renderJobList({}), /No outcomes yet/);
   const error = renderJobList({ state: "error", error: "Network down" });
-  assert.match(error, /Jobs could not be loaded/);
+  assert.match(error, /Outcomes could not be loaded/);
   assert.match(error, />Retry</);
   const populated = renderJobList({ jobs: [runningJob], totalJobs: 1, selectedJobId: "job-1" });
   assert.match(populated, /aria-current="true"/);
   assert.match(populated, /role="progressbar"/);
 });
 
-test("job creation is a header action that explains why it is disabled", () => {
-  const html = renderJobList({ canCreate: false });
-  assert.match(
-    html,
-    /disabled=""[^>]*aria-describedby="new-job-hint"|aria-describedby="new-job-hint"[^>]*disabled=""/,
-  );
-  assert.match(html, /Add a ready source to create a job/);
+test("outcome list offers New outcome and a clearable source filter", () => {
+  const html = renderJobList({ filterName: "Lecture" });
+  assert.match(html, />New outcome</);
+  assert.match(html, /Source: <strong>Lecture<\/strong>/);
+  assert.match(html, /Show all outcomes/);
+  assert.match(html, /No outcomes for this source/);
 });
 
-test("source panel offers Add source and per-source New job with filter state", () => {
-  const html = renderToStaticMarkup(
-    createElement(SourcePanel, {
+function renderLibrary(props: Partial<Parameters<typeof SourceLibrary>[0]>) {
+  return renderToStaticMarkup(
+    createElement(SourceLibrary, {
       sources: [source],
       state: "ready",
       error: null,
-      selectedId: "source-1",
+      outcomeCounts: new Map([["source-1", 2]]),
+      highlightedId: null,
       onRetry: noop,
-      onSelect: noop,
       onAdd: noop,
-      onProcess: noop,
+      onCreateOutcome: noop,
+      onViewOutcomes: noop,
+      onRename: noop,
+      onRemove: noop,
+      ...props,
     }),
   );
-  assert.match(html, /Add source/);
-  assert.match(html, /aria-pressed="true"/);
-  assert.match(html, /aria-label="New job from Lecture"/);
-  const empty = renderToStaticMarkup(
-    createElement(SourcePanel, {
-      sources: [],
+}
+
+test("source library is the single place to add, create from, rename, and remove sources", () => {
+  const html = renderLibrary({ highlightedId: "source-1" });
+  assert.match(html, />Add source</);
+  assert.match(html, /aria-label="Create outcome from Lecture"/);
+  assert.match(html, /aria-label="View 2 outcomes from Lecture"/);
+  assert.match(html, /aria-label="Rename Lecture"/);
+  assert.match(html, /aria-label="Remove Lecture"/);
+  assert.match(html, /aria-current="true"/);
+  assert.match(renderLibrary({ sources: [] }), /No sources yet/);
+  assert.match(renderLibrary({ state: "error", error: "Down" }), /Sources could not be loaded/);
+});
+
+test("unprocessable sources explain why no outcome can be created", () => {
+  const html = renderLibrary({
+    sources: [{ ...source, status: "processing" }],
+    outcomeCounts: new Map(),
+  });
+  assert.doesNotMatch(html, /Create outcome from/);
+  assert.match(html, /still being prepared/);
+  assert.doesNotMatch(html, /View \d+ outcome/);
+});
+
+test("sidebar holds the workspace switcher and marks the current section", () => {
+  const html = renderToStaticMarkup(
+    createElement(AppSidebar, {
+      workspaces: [{ id: "ws", name: "Research", createdAt: "", updatedAt: "" }],
       state: "ready",
-      error: null,
-      selectedId: null,
-      onRetry: noop,
+      selectedId: "ws",
+      items: [
+        { id: "sources", label: "Sources" },
+        { id: "outcomes", label: "Outcomes" },
+        { id: "new", label: "New outcome", primary: true },
+      ],
+      activeItem: "outcomes",
+      footer: createElement("p", null, "footer-slot"),
       onSelect: noop,
-      onAdd: noop,
-      onProcess: noop,
+      onNew: noop,
+      onManage: noop,
+      onNavigate: noop,
     }),
   );
-  assert.match(empty, /No sources yet/);
+  assert.match(html, /id="workspace-select"/);
+  assert.match(html, />New workspace</);
+  assert.match(html, />Manage</);
+  assert.match(html, /footer-slot/);
+  assert.equal(html.match(/aria-current="page"/g)?.length, 1);
+  assert.match(html, /aria-current="page"[^>]*><span>Outcomes</);
+  const none = renderToStaticMarkup(
+    createElement(AppSidebar, {
+      workspaces: [],
+      state: "ready",
+      selectedId: null,
+      items: [{ id: "sources", label: "Sources" }],
+      activeItem: "sources",
+      onSelect: noop,
+      onNew: noop,
+      onManage: noop,
+      onNavigate: noop,
+    }),
+  );
+  assert.match(none, /class="nav__item[^"]*"[^>]*disabled=""|disabled=""[^>]*class="nav__item/);
+});
+
+function renderWizard(props: Partial<Parameters<typeof CreateOutcomeWizard>[0]>) {
+  return renderToStaticMarkup(
+    createElement(CreateOutcomeWizard, {
+      sources: [source, { ...source, id: "source-2", name: "Cleaned", mediaFileStatus: "deleted" }],
+      initialSourceId: null,
+      selection: null,
+      providers: [{ name: "ollama", local: true, external: false }],
+      providerState: "ready",
+      onRetryProviders: noop,
+      onImport: noop,
+      onCancel: noop,
+      onCreated: noop,
+      ...props,
+    }),
+  );
+}
+
+test("wizard starts by choosing a library source and offers import instead of a second input", () => {
+  const html = renderWizard({});
+  assert.match(html, /Step 1 of 3: Source/);
+  assert.match(html, /aria-current="step"/);
+  assert.match(html, /name="outcome-source"/);
+  assert.match(html, />Import a source</);
+  assert.match(html, /Original media was cleaned up/);
+  assert.doesNotMatch(html, /type="file"|type="url"/);
+  assert.match(html, /disabled=""[^>]*>Next</);
+});
+
+test("wizard skips to goal and format when a source is preselected", () => {
+  const html = renderWizard({ initialSourceId: "source-1" });
+  assert.match(html, /Step 2 of 3: Goal and format/);
+  assert.match(html, /<strong>Lecture<\/strong>/);
+  assert.match(html, /id="outcome-goal"/);
+  assert.match(html, />Back</);
+  const cleaned = renderWizard({ initialSourceId: "source-2" });
+  assert.match(cleaned, /Step 1 of 3/);
+});
+
+test("wizard without media sources prompts to import", () => {
+  const html = renderWizard({ sources: [] });
+  assert.match(html, /No media sources yet/);
+  assert.match(html, />Import a source</);
 });
 
 test("job detail covers no-selection, loading, and error states", () => {
@@ -130,12 +225,13 @@ test("job detail covers no-selection, loading, and error states", () => {
     onReload: noop,
     onCancel: noop,
     onRetry: noop,
+    onDelete: noop,
   };
   assert.match(
     renderToStaticMarkup(createElement(JobDetail, { ...base, jobId: null })),
-    /Select a job/,
+    /Select an outcome/,
   );
-  assert.match(renderToStaticMarkup(createElement(JobDetail, base)), /Loading job details/);
+  assert.match(renderToStaticMarkup(createElement(JobDetail, base)), /Loading outcome details/);
   const failed = renderToStaticMarkup(
     createElement(JobDetail, { ...base, status: "error", error: "Boom" }),
   );
@@ -163,13 +259,16 @@ test("job detail exposes Cancel only while active and Retry only when failed or 
         onReload: noop,
         onCancel: noop,
         onRetry: noop,
+        onDelete: noop,
       }),
     );
   }
-  assert.match(render("running"), /Cancel job/);
-  assert.doesNotMatch(render("running"), /Retry job/);
-  assert.match(render("failed"), /Retry job/);
-  assert.doesNotMatch(render("failed"), /Cancel job/);
+  assert.match(render("running"), /Cancel outcome/);
+  assert.doesNotMatch(render("running"), /Retry outcome/);
+  assert.match(render("failed"), /Retry outcome/);
+  assert.doesNotMatch(render("failed"), /Cancel outcome/);
+  assert.match(render("failed"), />Delete</);
+  assert.doesNotMatch(render("running"), />Delete</);
   assert.match(render("completed"), /No output|without generating output/);
   assert.match(render("completed"), /timestamps are shown as text/);
 });
@@ -204,7 +303,7 @@ test("search covers idle, loading, empty, error, and result states", () => {
   };
   const html = render({ status: "ready", query: "hello", results: [result] });
   assert.match(html, /1 result/);
-  assert.match(html, /Open job at 1:15/);
+  assert.match(html, /Open outcome at 1:15/);
 });
 
 test("notices announce errors assertively and progress exposes values", () => {
@@ -251,7 +350,7 @@ test("retry dialog never claims local processing when the provider is unknown", 
   );
   assert.match(html, /Provider not available/);
   assert.doesNotMatch(html, /processes locally/);
-  assert.match(html, /<button[^>]*disabled[^>]*>Retry job/);
+  assert.match(html, /<button[^>]*disabled[^>]*>Retry outcome/);
 });
 
 test("search exposes RAG preview scope, indexing status, and page/char evidence", () => {

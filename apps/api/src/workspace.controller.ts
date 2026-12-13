@@ -2,8 +2,10 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Param,
+  Patch,
   Post,
   Query,
   UploadedFile,
@@ -11,7 +13,13 @@ import {
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
 import type { SearchResultDto, SourceDto, WorkspaceDto } from "./dto.js";
-import { CreateSourceDto, CreateTextSourceDto, CreateWorkspaceDto } from "./dto.js";
+import {
+  CreateSourceDto,
+  CreateTextSourceDto,
+  CreateWorkspaceDto,
+  UpdateSourceDto,
+  UpdateWorkspaceDto,
+} from "./dto.js";
 import { WorkspaceService } from "./workspace.service.js";
 
 @Controller("workspaces")
@@ -31,6 +39,17 @@ export class WorkspaceController {
   @Get(":id")
   get(@Param("id") id: string): WorkspaceDto {
     return this.workspaces.get(id);
+  }
+
+  @Patch(":id")
+  update(@Param("id") id: string, @Body() dto: UpdateWorkspaceDto): WorkspaceDto {
+    return this.workspaces.update(id, dto);
+  }
+
+  @Delete(":id")
+  delete(@Param("id") id: string): { deleted: true } {
+    this.workspaces.delete(id);
+    return { deleted: true };
   }
 
   @Get(":id/search")
@@ -98,5 +117,20 @@ export class WorkspaceController {
   @Get(":id/sources")
   listSources(@Param("id") id: string): SourceDto[] {
     return this.workspaces.listSources(id);
+  }
+
+  @Patch(":id/sources/:sourceId")
+  updateSource(
+    @Param("id") id: string,
+    @Param("sourceId") sourceId: string,
+    @Body() dto: UpdateSourceDto,
+  ): SourceDto {
+    return this.workspaces.updateSource(id, sourceId, dto);
+  }
+
+  @Delete(":id/sources/:sourceId")
+  deleteSource(@Param("id") id: string, @Param("sourceId") sourceId: string): { deleted: true } {
+    this.workspaces.deleteSource(id, sourceId);
+    return { deleted: true };
   }
 }
