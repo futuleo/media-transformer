@@ -209,6 +209,55 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
     );
     assert.equal(search.status, 200);
 
+    const textForm = new FormData();
+    textForm.set(
+      "file",
+      new Blob(["# Launch runbook\n\nUpload text sources locally."], { type: "text/plain" }),
+      "runbook.md",
+    );
+    textForm.set("workspaceId", workspace.id);
+    const textUpload = await fetch(`${baseUrl}/media`, { method: "POST", body: textForm });
+    assert.equal(textUpload.status, 201);
+    const textMedia = await textUpload.json() as {
+      id: string;
+      workspaceId: string;
+      sourceId: string;
+      originalName: string;
+    };
+    assert.equal(textMedia.workspaceId, workspace.id);
+    assert.equal(textMedia.originalName, "runbook.md");
+    assert.ok(textMedia.sourceId);
+
+    const textSearch = await fetch(
+      `${baseUrl}/workspaces/${workspace.id}/search?q=${encodeURIComponent("runbook")}`,
+    );
+    assert.equal(textSearch.status, 200);
+    const textSearchResults = await textSearch.json() as Array<{
+      entityType: string;
+      sourceId?: string;
+    }>;
+    assert.ok(textSearchResults.some((result) =>
+      result.entityType === "document" &&
+      result.sourceId === textMedia.sourceId
+    ));
+
+    const invalidTextForm = new FormData();
+    invalidTextForm.set(
+      "file",
+      new Blob([new Uint8Array([0xc3, 0x28])], { type: "text/plain" }),
+      "invalid.txt",
+    );
+    invalidTextForm.set("workspaceId", workspace.id);
+    const invalidTextUpload = await fetch(`${baseUrl}/media`, {
+      method: "POST",
+      body: invalidTextForm,
+    });
+    assert.equal(invalidTextUpload.status, 422);
+    const invalidTextBody = await invalidTextUpload.json() as {
+      error: { code: string };
+    };
+    assert.equal(invalidTextBody.error.code, "UNSUPPORTED_ENCODING");
+
     const form = new FormData();
     form.set("file", new Blob(["test media"], { type: "video/mp4" }), "sample.mp4");
     form.set("workspaceId", workspace.id);
