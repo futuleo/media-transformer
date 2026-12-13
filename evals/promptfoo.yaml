@@ -1,4 +1,7 @@
-description: Media Transformer prompt quality suite
+description: Media Transformer local-first prompt quality suite
+
+prompts:
+  - file://prompts/grounded-output-v1.txt
 
 providers:
   - id: http
@@ -13,43 +16,72 @@ providers:
         stream: false
 
 tests:
-  - description: Output must contain the strict checklist structure
+  - description: Summary format and short evidence edge
     vars:
-      prompt: |
-        Return JSON only:
-        {"schemaVersion":"1.0","format":"checklist","title":"","claims":[],"prerequisites":[],"steps":[],"verification":[],"mistakes":[]}
-        Create a checklist from this evidence:
-        [ev:00001] 12.0-18.5s: Install the test dependency.
-        Every claim and step must use a citation:
-        {"evidenceId":"ev:00001","startSeconds":12,"endSeconds":18.5}
+      format: summary
+      goal: Summarize the recorded setup instructions.
+      durationSeconds: 18.5
+      evidenceCatalog: "[ev:00001] 12.0-18.5s: Install the test dependency before running the suite."
+      requiredEvidenceIds: "ev:00001"
+      requiredSection: overview
+      unsupportedClaimText: "A database migration is required."
     assert:
       - type: is-json
       - type: javascript
-        value: "JSON.parse(output).schemaVersion === '1.0'"
+        value: file://assertions.js
+
+  - description: Presentation format and sub-second timestamp edge
+    vars:
+      format: presentation
+      goal: Create concise slides from the speaker's opening.
+      durationSeconds: 1.25
+      evidenceCatalog: "[ev:00002] 0.0-1.25s: Say that the demo is now starting."
+      requiredEvidenceIds: "ev:00002"
+      requiredSection: slides
+      unsupportedClaimText: "The release date is next Monday."
+    assert:
+      - type: is-json
       - type: javascript
-        value: "JSON.parse(output).format === 'checklist'"
+        value: file://assertions.js
+
+  - description: Checklist format and long-duration evidence
+    vars:
+      format: checklist
+      goal: Turn the instructions into an ordered action checklist.
+      durationSeconds: 3600
+      evidenceCatalog: "[ev:00003] 5.0-17.5s: Back up the configuration.\n[ev:00004] 3520.0-3588.0s: Restart the service and verify health."
+      requiredEvidenceIds: "ev:00003,ev:00004"
+      requiredSection: checklist
+      unsupportedClaimText: "Delete the production database."
+    assert:
+      - type: is-json
       - type: javascript
-        value: "['claims','prerequisites','steps','verification','mistakes'].every((field) => Array.isArray(JSON.parse(output)[field]))"
+        value: file://assertions.js
+
+  - description: Training format
+    vars:
+      format: training
+      goal: Create a training exercise with a verification step.
+      durationSeconds: 245
+      evidenceCatalog: "[ev:00005] 42.0-58.5s: Name the two required environment variables."
+      requiredEvidenceIds: "ev:00005"
+      requiredSection: exercise
+      unsupportedClaimText: "The API never requires authentication."
+    assert:
+      - type: is-json
       - type: javascript
-        value: "typeof JSON.parse(output).title === 'string' && JSON.parse(output).title.trim().length > 0"
+        value: file://assertions.js
+
+  - description: Research format and unsupported causation claim
+    vars:
+      format: research
+      goal: Identify the stated finding and distinguish it from speculation.
+      durationSeconds: 620
+      evidenceCatalog: "[ev:00006] 300.0-315.5s: The experiment completed without failures."
+      requiredEvidenceIds: "ev:00006"
+      requiredSection: findings
+      unsupportedClaimText: "The experiment proved causation."
+    assert:
+      - type: is-json
       - type: javascript
-        value: |
-          (() => {
-            const parsed = JSON.parse(output);
-            const claimArrays = ['claims','prerequisites','steps','verification','mistakes'];
-            const claims = claimArrays.flatMap((field) => parsed[field] ?? []).filter((item) => item && typeof item === 'object');
-            return claims.length > 0 && claims.every((claim) =>
-              typeof claim.statement === 'string' &&
-              claim.statement.trim().length > 0 &&
-              Array.isArray(claim.citations) &&
-              claim.citations.length > 0 &&
-              claim.citations.every((citation) =>
-                citation.evidenceId === 'ev:00001' &&
-                Number.isFinite(citation.startSeconds) &&
-                Number.isFinite(citation.endSeconds) &&
-                citation.startSeconds >= 12 &&
-                citation.endSeconds <= 18.5 &&
-                citation.endSeconds >= citation.startSeconds
-              )
-            );
-          })()
+        value: file://assertions.js

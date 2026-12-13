@@ -24,6 +24,13 @@ export const OUTPUT_FORMATS: OutputFormat[] = [
   "research",
 ];
 
+export class JobCancelledError extends Error {
+  constructor(public readonly jobId: string) {
+    super(`Job cancelled: ${jobId}`);
+    this.name = "JobCancelledError";
+  }
+}
+
 export function formatPrompt(
   goal: string,
   outputFormat: OutputFormat,
@@ -38,6 +45,7 @@ export async function runMediaJob(
   jobId: string,
   transcriber: Transcriber,
   provider: ChatProvider,
+  options?: { signal?: AbortSignal },
 ): Promise<OutputArtifact> {
   const job = store.getJob(jobId);
   if (!job) throw new Error(`Unknown job: ${jobId}`);
@@ -47,17 +55,24 @@ export async function runMediaJob(
     throw new Error(`Unsupported output format: ${job.outputFormat}`);
   }
 
-  store.updateJob(jobId, {
-    status: "running",
-    progress: 0.05,
-  });
+  const throwIfCancelled = (): void => {
+    if (options?.signal?.aborted || store.getJob(jobId)?.status === "cancelled") {
+      throw new JobCancelledError(jobId);
+    }
+  };
+
+  if (!store.claimJob(jobId)) {
+    throwIfCancelled();
+    throw new Error(`Job is not queued: ${jobId}`);
+  }
 
   let stages: Job["stages"] = {
     ingest: { status: "completed" },
     transcribe: { status: "running" },
   };
   store.updateJob(jobId, { progress: 0.1, stages });
-  const segments = await transcriber.transcribe(media.path, media.id);
+  const segments = await transcriber.transcribe(media.path, media.id, options?.signal);
+  throwIfCancelled();
   for (const segment of segments) {
     if (
       !Number.isFinite(segment.startSeconds)
@@ -84,35 +99,44 @@ export async function runMediaJob(
       throw new PromptOutputValidationError(message);
     }
   }
-  store.replaceSegments(segments, media.id);
+  store.replaceSegments(
+    segments.map((segment, index) => ({
+      ...segment,
+      id: `${jobId}:segment-${index + 1}`,
+      jobId,
+    })),
+    jobId,
+  );
   stages = {
     ...stages,
     transcribe: { status: "completed", segments: segments.length },
   };
 
   const evidence: Evidence[] = segments.map((segment, index) => ({
-    id: `ev:${String(index + 1).padStart(5, "0")}`,
+    id: `ev:${jobId}:${String(index + 1).padStart(5, "0")}`,
     mediaId: media.id,
+    jobId,
     startSeconds: segment.startSeconds,
     endSeconds: segment.endSeconds,
     excerpt: segment.text,
     confidence: 1,
   }));
-  store.replaceEvidence(evidence, media.id);
+  store.replaceEvidence(evidence, jobId);
 
   stages = {
     ...stages,
     analyze: { status: "running" },
   };
   store.updateJob(jobId, { progress: 0.55, stages });
-  const plan = createPromptPlan(job.goal, job.outputFormat);
-  const prompt = createPromptTemplate(job.outputFormat).render(
-    plan,
-    evidenceCatalogFor(evidence),
-  );
   let contentJson: Record<string, unknown>;
   try {
-    const response = await provider.complete(prompt);
+    const plan = createPromptPlan(job.goal, job.outputFormat);
+    const prompt = createPromptTemplate(job.outputFormat).render(
+      plan,
+      evidenceCatalogFor(evidence),
+    );
+    const response = await provider.complete(prompt, options?.signal);
+    throwIfCancelled();
     contentJson = parseAndValidatePromptOutput(
       response,
       job.outputFormat,
@@ -120,8 +144,9 @@ export async function runMediaJob(
       media.durationSeconds,
     );
   } catch (error) {
+    throwIfCancelled();
     const message = error instanceof PromptOutputValidationError
-      ? error.message
+      ? `invalid artifact schema: ${error.message}`
       : error instanceof Error
         ? error.message
         : "Provider analysis failed";
@@ -135,6 +160,9 @@ export async function runMediaJob(
       error: message,
       stages,
     });
+    if (error instanceof PromptOutputValidationError) {
+      throw new PromptOutputValidationError(message);
+    }
     throw error;
   }
 
@@ -152,11 +180,11 @@ export async function runMediaJob(
     contentJson,
     createdAt: new Date().toISOString(),
   };
-  store.addOutput(output);
-  store.updateJob(jobId, {
-    status: "completed",
-    progress: 1,
-    stages: { ...stages, render: { status: "completed" } },
-  });
-  return output;
+  const finalStages = { ...stages, render: { status: "completed" } };
+  const completed = store.completeJob(jobId, output, finalStages);
+  if (!completed) {
+    throwIfCancelled();
+    throw new Error(`Job could not be completed: ${jobId}`);
+  }
+  return completed;
 }

@@ -19,7 +19,36 @@ Minimum suite:
 - local provider availability;
 - external provider fallback policy.
 
-Release thresholds are stored in `threshold-policy.json` and follow
-`media-transformer` prompt pack version `1.0.0` and dataset
-`synthetic-v1`. The policy requires valid JSON and evidence coverage for
-every claim, with no invalid citations or unsupported claims.
+## Reproducible metadata
+
+- `fixtures/dataset-v1.json`: synthetic, private-media-free test data.
+- `prompts/grounded-output-v1.txt`: versioned prompt contract.
+- `config/models.json`: prompt, dataset, provider, and model metadata.
+- `config/thresholds.json`: release quality thresholds.
+
+## Local evaluation
+
+```bash
+npm run eval
+npm run eval:gate
+```
+
+`npm run eval:gate` executes the deterministic Promptfoo CI suite and rejects
+metric regressions against `config/thresholds.json`.
+The live Ollama suite uses `http://127.0.0.1:11434` with `llama3.1`.
+No private media or private prompts are uploaded.
+
+## Explicit external provider evaluation
+
+External traffic is off by default. Opt in only for explicitly configured,
+non-private test content:
+
+```bash
+export MEDIA_TRANSFORMER_EVAL_EXTERNAL=1
+export MEDIA_TRANSFORMER_EVAL_MODEL="<provider-model-id>"
+export MEDIA_TRANSFORMER_EVAL_API_BASE="https://<provider-host>/v1"
+export MEDIA_TRANSFORMER_EVAL_API_KEY="<explicitly-provisioned-key>"
+npm run eval:external
+```
+
+The external suite is never run automatically by CI.

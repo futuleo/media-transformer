@@ -37,7 +37,7 @@ const citationSchema = {
   required: ["evidenceId", "startSeconds", "endSeconds"],
   additionalProperties: false,
   properties: {
-    evidenceId: { type: "string", pattern: "^ev:[0-9]{5}$" },
+    evidenceId: { type: "string", pattern: "^(ev:[0-9]{5}|ev:[^:]+:[0-9]{5})$" },
     startSeconds: { type: "number", minimum: 0 },
     endSeconds: { type: "number", minimum: 0 },
   },

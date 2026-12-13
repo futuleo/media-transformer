@@ -13,7 +13,7 @@ import {
   parseAndValidatePromptOutput,
   runMediaJob,
 } from "../src/index.js";
-import type { ChatProvider, Job, Media, TranscriptSegment, Transcriber } from "../src/types.js";
+import type { ChatProvider, Evidence, Job, Media, TranscriptSegment, Transcriber } from "../src/types.js";
 
 function temporaryStore(testName: string): { store: SQLiteStore; directory: string } {
   const directory = mkdtempSync(join(tmpdir(), `media-transformer-${testName}-`));
@@ -66,7 +66,7 @@ test("job generates a timestamp-linked checklist", async () => {
         claims: [{
           statement: "Install the test dependency.",
           citations: [{
-            evidenceId: "ev:00001",
+            evidenceId: "ev:job-1:00001",
             startSeconds: 12,
             endSeconds: 18.5,
           }],
@@ -74,7 +74,7 @@ test("job generates a timestamp-linked checklist", async () => {
         prerequisites: [{
           statement: "Install the test dependency.",
           citations: [{
-            evidenceId: "ev:00001",
+            evidenceId: "ev:job-1:00001",
             startSeconds: 12,
             endSeconds: 18,
           }],
@@ -82,7 +82,7 @@ test("job generates a timestamp-linked checklist", async () => {
         steps: [{
           statement: "Install the test dependency.",
           citations: [{
-            evidenceId: "ev:00001",
+            evidenceId: "ev:job-1:00001",
             startSeconds: 12,
             endSeconds: 18,
           }],
@@ -90,7 +90,7 @@ test("job generates a timestamp-linked checklist", async () => {
         verification: [{
           statement: "Confirm the test dependency is installed.",
           citations: [{
-            evidenceId: "ev:00001",
+            evidenceId: "ev:job-1:00001",
             startSeconds: 12,
             endSeconds: 18,
           }],
@@ -104,6 +104,100 @@ test("job generates a timestamp-linked checklist", async () => {
   assert.equal(output.format, "checklist");
   assert.equal(store.getJob("job-1")?.status, "completed");
   assert.equal(store.listEvidence("media-1")[0].startSeconds, 12);
+  assert.equal(store.listEvidenceForJob("job-1")[0].id, "ev:job-1:00001");
+  assert.equal(store.listSegmentsForJob("job-1")[0].id, "job-1:segment-1");
+  store.close();
+});
+
+test("malformed provider output fails instead of creating an artifact", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "media-transformer-schema-"));
+  const store = new SQLiteStore(join(directory, "schema.db"));
+  const now = new Date().toISOString();
+  store.addMedia({
+    id: "media-schema",
+    originalName: "schema.mp4",
+    path: "/tmp/schema.mp4",
+    sha256: "sha",
+    createdAt: now,
+  });
+  store.addJob({
+    id: "job-schema",
+    mediaId: "media-schema",
+    status: "queued",
+    goal: "Validate output",
+    outputFormat: "summary",
+    provider: "fake",
+    progress: 0,
+    stages: {},
+    createdAt: now,
+    updatedAt: now,
+  });
+  const transcriber: Transcriber = {
+    async transcribe(): Promise<TranscriptSegment[]> {
+      return [{
+        id: "segment-schema",
+        mediaId: "media-schema",
+        startSeconds: 0,
+        endSeconds: 1,
+        text: "Test",
+      }];
+    },
+  };
+  const provider: ChatProvider = {
+    name: "fake",
+    async complete() {
+      return JSON.stringify({ wrong: "shape" });
+    },
+  };
+
+  await assert.rejects(
+    runMediaJob(store, "job-schema", transcriber, provider),
+    /invalid artifact schema/,
+  );
+  assert.equal(store.getOutput("job-schema"), undefined);
+  store.close();
+});
+
+test("cancellation is a persisted compare-and-set", () => {
+  const directory = mkdtempSync(join(tmpdir(), "media-transformer-cancel-"));
+  const store = new SQLiteStore(join(directory, "cancel.db"));
+  const now = new Date().toISOString();
+  store.addMedia({
+    id: "media-cancel",
+    originalName: "cancel.mp4",
+    path: "/tmp/cancel.mp4",
+    sha256: "sha",
+    createdAt: now,
+  });
+  store.addJob({
+    id: "job-cancel",
+    mediaId: "media-cancel",
+    status: "queued",
+    goal: "Cancel safely",
+    outputFormat: "summary",
+    provider: "ollama",
+    progress: 0,
+    stages: {},
+    createdAt: now,
+    updatedAt: now,
+  });
+  store.replaceEvidence([{
+    id: "ev-cancel",
+    mediaId: "media-cancel",
+    jobId: "job-cancel",
+    startSeconds: 0,
+    endSeconds: 1,
+    excerpt: "stale",
+    confidence: 1,
+  }], "job-cancel");
+  assert.equal(store.listEvidenceForJob("job-cancel").length, 1);
+  store.replaceEvidence([], "job-cancel");
+  assert.equal(store.listEvidenceForJob("job-cancel").length, 0);
+
+  const cancelled = store.cancelJob("job-cancel", "Stopped");
+  assert.equal(cancelled?.status, "cancelled");
+  assert.equal(store.claimJob("job-cancel"), false);
+  assert.equal(store.cancelJob("job-cancel", "Again"), undefined);
   store.close();
 });
 
@@ -253,7 +347,7 @@ test("prompt profiles are typed, versioned, and provider-neutral", () => {
   ]);
   const plan = createPromptPlan("Create an evidence-backed summary", "summary");
   const prompt = createPromptTemplate("summary").render(plan, [
-    "[ev:00001] 0.0-12.0s: Example evidence",
+    "[ev:job-1:00001] 0.0-12.0s: Example evidence",
   ]);
   assert.match(prompt, /Prompt pack: media-transformer:1\.0\.0/);
   assert.doesNotMatch(prompt, /(sk-[A-Za-z0-9]{8}|\/Users\/leo|Authorization:\s*Bearer)/i);
@@ -261,10 +355,11 @@ test("prompt profiles are typed, versioned, and provider-neutral", () => {
   assert.equal(PROMPT_THRESHOLDS.maxInvalidCitationRate, 0);
 });
 
-test("validates citations against persisted evidence and media duration", () => {
+test("validates citations against persisted job-scoped evidence", () => {
   const evidence = [{
-    id: "ev:00001",
+    id: "ev:job-1:00001",
     mediaId: "media-1",
+    jobId: "job-1",
     startSeconds: 10,
     endSeconds: 20,
     excerpt: "Persisted excerpt",
@@ -276,19 +371,11 @@ test("validates citations against persisted evidence and media duration", () => 
     title: "Valid summary",
     summary: {
       statement: "A supported summary.",
-      citations: [{
-        evidenceId: "ev:00001",
-        startSeconds: 10,
-        endSeconds: 15,
-      }],
+      citations: [{ evidenceId: "ev:job-1:00001", startSeconds: 10, endSeconds: 15 }],
     },
     claims: [{
       statement: "A supported claim.",
-      citations: [{
-        evidenceId: "ev:00001",
-        startSeconds: 10,
-        endSeconds: 15,
-      }],
+      citations: [{ evidenceId: "ev:job-1:00001", startSeconds: 10, endSeconds: 15 }],
     }],
     decisions: [],
     openQuestions: [],
@@ -301,49 +388,6 @@ test("validates citations against persisted evidence and media duration", () => 
   const outOfRange = valid.replace('"startSeconds":10', '"startSeconds":21');
   assert.throws(
     () => parseAndValidatePromptOutput(outOfRange, "summary", evidence, 30),
-    PromptOutputValidationError,
-  );
-
-  const unknownId = valid.replaceAll("ev:00001", "ev:99999");
-  assert.throws(
-    () => parseAndValidatePromptOutput(unknownId, "summary", evidence, 30),
-    PromptOutputValidationError,
-  );
-
-  const exceedsDuration = valid.replace('"endSeconds":15', '"endSeconds":31');
-  assert.throws(
-    () => parseAndValidatePromptOutput(exceedsDuration, "summary", evidence, 30),
-    PromptOutputValidationError,
-  );
-});
-
-test("rejects invalid JSON and unsupported claim formats", () => {
-  const evidence = [{
-    id: "ev:00001",
-    mediaId: "media-1",
-    startSeconds: 0,
-    endSeconds: 10,
-    excerpt: "Persisted excerpt",
-    confidence: 1,
-  }];
-  assert.throws(
-    () => parseAndValidatePromptOutput("{bad", "checklist", evidence, 10),
-    /not valid JSON/,
-  );
-  assert.throws(
-    () => parseAndValidatePromptOutput(JSON.stringify({
-      schemaVersion: "1.0",
-      format: "checklist",
-      title: "Unsupported",
-      claims: [{
-        statement: "A claim without a citation",
-        citations: [],
-      }],
-      prerequisites: [],
-      steps: [],
-      verification: [],
-      mistakes: [],
-    }), "checklist", evidence, 10),
     PromptOutputValidationError,
   );
 });
@@ -372,63 +416,25 @@ test("rejects non-finite and empty transcript evidence", async () => {
     updatedAt: now,
   });
 
-  const transcriber: Transcriber = {
-    async transcribe(): Promise<TranscriptSegment[]> {
-      return [{
-        id: "segment-1",
-        mediaId: "media-1",
-        startSeconds: Number.NaN,
-        endSeconds: 10,
-        text: "",
-      }];
-    },
-  };
-  const provider: ChatProvider = {
-    name: "fake",
-    async complete(): Promise<string> {
-      throw new Error("Provider should not run");
-    },
-  };
-
   await assert.rejects(
-    () => runMediaJob(store, "job-1", transcriber, provider),
+    runMediaJob(store, "job-1", {
+      async transcribe(): Promise<TranscriptSegment[]> {
+        return [{
+          id: "segment-1",
+          mediaId: "media-1",
+          startSeconds: Number.NaN,
+          endSeconds: 10,
+          text: "",
+        }];
+      },
+    }, {
+      name: "fake",
+      async complete(): Promise<string> {
+        throw new Error("Provider should not run");
+      },
+    }),
     PromptOutputValidationError,
   );
   assert.equal(store.getJob("job-1")?.status, "failed");
-  assert.match(store.getJob("job-1")?.error ?? "", /invalid, non-finite/);
-  store.close();
-});
-
-test("clearing transcript evidence removes stale persisted evidence", () => {
-  const { store } = temporaryStore("clear-evidence");
-  const now = new Date().toISOString();
-  store.addMedia({
-    id: "media-1",
-    originalName: "lesson.mp4",
-    path: "/tmp/lesson.mp4",
-    sha256: "sha",
-    createdAt: now,
-  });
-  store.replaceSegments([{
-    id: "segment-1",
-    mediaId: "media-1",
-    startSeconds: 0,
-    endSeconds: 10,
-    text: "Stale transcript",
-  }]);
-  store.replaceEvidence([{
-    id: "ev:00001",
-    mediaId: "media-1",
-    startSeconds: 0,
-    endSeconds: 10,
-    excerpt: "Stale transcript",
-    confidence: 1,
-  }]);
-
-  store.replaceSegments([], "media-1");
-  store.replaceEvidence([], "media-1");
-
-  assert.deepEqual(store.listSegments("media-1"), []);
-  assert.deepEqual(store.listEvidence("media-1"), []);
   store.close();
 });

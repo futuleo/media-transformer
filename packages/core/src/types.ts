@@ -14,6 +14,7 @@ export interface Media {
 export interface TranscriptSegment {
   id: string;
   mediaId: string;
+  jobId?: string;
   startSeconds: number;
   endSeconds: number;
   text: string;
@@ -23,6 +24,7 @@ export interface TranscriptSegment {
 export interface Evidence {
   id: string;
   mediaId: string;
+  jobId?: string;
   startSeconds: number;
   endSeconds: number;
   excerpt: string;
@@ -52,12 +54,12 @@ export interface OutputArtifact {
 }
 
 export interface Transcriber {
-  transcribe(mediaPath: string, mediaId: string): Promise<TranscriptSegment[]>;
+  transcribe(mediaPath: string, mediaId: string, signal?: AbortSignal): Promise<TranscriptSegment[]>;
 }
 
 export interface ChatProvider {
   name: string;
-  complete(prompt: string): Promise<string>;
+  complete(prompt: string, signal?: AbortSignal): Promise<string>;
 }
 
 export interface EvidenceCitation {
