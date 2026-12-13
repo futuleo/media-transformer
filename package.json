@@ -12,9 +12,9 @@
     "eval": "promptfoo eval -c evals/promptfoo.yaml",
     "eval:gate": "mkdir -p evals/results && promptfoo eval -c evals/promptfoo.ci.yaml --no-cache --no-share --no-progress-bar --no-table -o evals/results/promptfoo-ci.json && node evals/gate.mjs",
     "eval:external": "test \"$MEDIA_TRANSFORMER_EVAL_EXTERNAL\" = 1 && promptfoo eval -c evals/promptfoo.external.yaml",
-    "dev:api": "npm run start:dev -w @media-transformer/api",
-    "dev:cli": "npm run dev -w @media-transformer/cli",
-    "dev:admin": "npm run dev -w @media-transformer/admin"
+    "dev:api": "cd apps/api && npm run start:dev",
+    "dev:cli": "cd apps/cli && npm run dev",
+    "dev:admin": "cd apps/admin && npm run dev"
   },
   "engines": {
     "node": ">=22"
@@ -33,5 +33,8 @@
         "google-logging-utils": "1.2.0"
       }
     }
+  },
+  "dependencies": {
+    "drizzle-orm": "0.45.3"
   }
 }

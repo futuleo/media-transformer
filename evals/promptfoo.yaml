@@ -8,12 +8,14 @@ providers:
     config:
       url: http://127.0.0.1:11434/api/generate
       method: POST
+      responseParser: "json.response"
       headers:
         Content-Type: application/json
       body:
         model: llama3.1
         prompt: "{{prompt}}"
         stream: false
+        format: json
 
 tests:
   - description: Summary format and short evidence edge
