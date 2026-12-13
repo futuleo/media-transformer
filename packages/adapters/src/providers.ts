@@ -26,19 +26,35 @@ export class OllamaProvider implements ChatProvider {
   ) {}
 
   async complete(prompt: string): Promise<string> {
-    const response = await fetch(`${this.endpoint}/api/generate`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: this.model, prompt, stream: false }),
-      signal: AbortSignal.timeout(this.timeoutMs),
-    });
+    let response: Response;
+    try {
+      response = await fetch(`${this.endpoint}/api/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: this.model, prompt, stream: false }),
+        signal: AbortSignal.timeout(this.timeoutMs),
+      });
+    } catch {
+      throw new ChatProviderError(
+        "provider_unavailable",
+        "Ollama provider is unavailable",
+      );
+    }
     if (!response.ok) {
       throw new ChatProviderError(
         "provider_unavailable",
         `Ollama request failed with HTTP ${response.status}`,
       );
     }
-    const data: unknown = await response.json();
+    let data: unknown;
+    try {
+      data = await response.json();
+    } catch {
+      throw new ChatProviderError(
+        "invalid_provider_response",
+        "Ollama returned malformed JSON",
+      );
+    }
     if (
       typeof data !== "object" ||
       data === null ||
@@ -70,23 +86,39 @@ export class OpenAICompatibleProvider implements ChatProvider {
     if (this.apiKey) {
       headers.Authorization = `Bearer ${this.apiKey}`;
     }
-    const response = await fetch(`${this.endpoint}/chat/completions`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        model: this.model,
-        messages: [{ role: "user", content: prompt }],
-        temperature: 0.2,
-      }),
-      signal: AbortSignal.timeout(this.timeoutMs),
-    });
+    let response: Response;
+    try {
+      response = await fetch(`${this.endpoint}/chat/completions`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          model: this.model,
+          messages: [{ role: "user", content: prompt }],
+          temperature: 0.2,
+        }),
+        signal: AbortSignal.timeout(this.timeoutMs),
+      });
+    } catch {
+      throw new ChatProviderError(
+        "provider_unavailable",
+        "OpenAI-compatible provider is unavailable",
+      );
+    }
     if (!response.ok) {
       throw new ChatProviderError(
         "provider_unavailable",
         `OpenAI-compatible request failed with HTTP ${response.status}`,
       );
     }
-    const data: unknown = await response.json();
+    let data: unknown;
+    try {
+      data = await response.json();
+    } catch {
+      throw new ChatProviderError(
+        "invalid_provider_response",
+        "OpenAI-compatible provider returned malformed JSON",
+      );
+    }
     if (
       typeof data !== "object" ||
       data === null ||

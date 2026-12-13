@@ -66,8 +66,14 @@ export class WhisperCppTranscriber implements Transcriber {
     mediaId: string,
     options: TranscriptionOptions = {},
   ): Promise<TranscriptSegment[]> {
-    const chunkSeconds = Math.max(30, options.chunkSeconds ?? 300);
-    const overlapSeconds = Math.max(0, Math.min(30, options.overlapSeconds ?? 2));
+    const requestedChunkSeconds = options.chunkSeconds ?? 300;
+    const chunkSeconds = Number.isFinite(requestedChunkSeconds)
+      ? Math.min(300, Math.max(30, requestedChunkSeconds))
+      : 300;
+    const requestedOverlapSeconds = options.overlapSeconds ?? 2;
+    const overlapSeconds = Number.isFinite(requestedOverlapSeconds)
+      ? Math.min(30, Math.max(0, requestedOverlapSeconds))
+      : 2;
     const duration = await this.readMediaDuration(mediaPath);
     if (!Number.isFinite(duration) || duration <= 0) {
       throw new Error("Unable to determine media duration");
@@ -83,8 +89,12 @@ export class WhisperCppTranscriber implements Transcriber {
       for (let index = 0, start = 0; start < duration; index++, start += chunkSeconds) {
         const end = Math.min(duration, start + chunkSeconds);
         const chunkId = `${mediaId}-chunk-${index}`;
+        const extractionStart = Math.max(0, start - overlapSeconds);
+        const extractionEnd = Math.min(duration, end + overlapSeconds);
         const inputHash = sha256(
-          `${mediaHash}:${index}:${start.toFixed(3)}:${end.toFixed(3)}:${modelVersion}`,
+          `${mediaHash}:${index}:${start.toFixed(3)}:${end.toFixed(3)}:` +
+          `${extractionStart.toFixed(3)}:${extractionEnd.toFixed(3)}:` +
+          `${overlapSeconds.toFixed(3)}:${modelVersion}`,
         );
         const existing = options.chunkStore?.getTranscriptionChunk(mediaId, index);
         if (
@@ -114,8 +124,6 @@ export class WhisperCppTranscriber implements Transcriber {
 
         try {
           const chunkPath = join(temporaryDirectory, `chunk-${index}.wav`);
-          const extractionStart = Math.max(0, start - overlapSeconds);
-          const extractionEnd = Math.min(duration, end + overlapSeconds);
           await execFileAsync("ffmpeg", [
             "-v", "error",
             "-ss", extractionStart.toFixed(3),
@@ -154,12 +162,14 @@ export class WhisperCppTranscriber implements Transcriber {
               endSeconds: extractionStart + localEnd,
               text,
             }];
-          }).filter((segment) =>
-            segment.startSeconds >= extractionStart &&
-            segment.endSeconds <= extractionEnd &&
+          }).filter((segment) => {
+            const midpoint =
+              segment.startSeconds + (segment.endSeconds - segment.startSeconds) / 2;
+            return midpoint >= start &&
+            midpoint < end &&
             segment.endSeconds >= segment.startSeconds &&
-            segment.endSeconds <= duration,
-          );
+            segment.endSeconds <= duration;
+          });
 
           chunk.status = "completed";
           chunk.progress = 1;
@@ -177,7 +187,11 @@ export class WhisperCppTranscriber implements Transcriber {
         }
       }
 
-      return this.deduplicateSegments(allSegments, overlapSeconds);
+      return [...allSegments].sort((left, right) =>
+        left.startSeconds - right.startSeconds ||
+        left.endSeconds - right.endSeconds ||
+        left.id.localeCompare(right.id),
+      );
     } finally {
       await rm(temporaryDirectory, { recursive: true, force: true });
     }
@@ -194,24 +208,4 @@ export class WhisperCppTranscriber implements Transcriber {
     return Number(result.format?.duration);
   }
 
-  private deduplicateSegments(
-    segments: TranscriptSegment[],
-    overlapSeconds: number,
-  ): TranscriptSegment[] {
-    const sorted = [...segments].sort((left, right) =>
-      left.startSeconds - right.startSeconds ||
-      left.endSeconds - right.endSeconds ||
-      left.id.localeCompare(right.id),
-    );
-    const deduplicated: TranscriptSegment[] = [];
-    for (const segment of sorted) {
-      const duplicate = deduplicated.find((candidate) =>
-        candidate.text === segment.text &&
-        Math.abs(candidate.startSeconds - segment.startSeconds) <= overlapSeconds &&
-        Math.abs(candidate.endSeconds - segment.endSeconds) <= overlapSeconds,
-      );
-      if (!duplicate) deduplicated.push(segment);
-    }
-    return deduplicated;
-  }
 }
