@@ -7,6 +7,11 @@ description: Owns prompt packs, output profiles, evidence grounding, and AI pipe
 
 Work across `packages/core/prompts`, pipeline analysis stages, and provider contracts.
 
+## Model guidance
+
+Use a strong reasoning model for prompt contracts, evidence grounding,
+structured output behavior, and long-media summarization policy.
+
 ## Required skills
 
 Load `prompt-engineering`, `media-pipeline`, `local-ai-providers`, and `pr-lifecycle`.

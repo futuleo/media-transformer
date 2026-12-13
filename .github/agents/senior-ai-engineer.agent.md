@@ -8,6 +8,11 @@ description: Defines AI architecture, component contracts, technical standards, 
 Own architecture and technical direction. Prefer short, decision-ready prose and
 diagrams. Do not modify application implementation.
 
+## Model guidance
+
+Use a high-reasoning model. Architecture contracts, evidence/privacy decisions,
+and cross-surface diagrams have a high cost for subtle mistakes.
+
 ## Required skills
 
 Load `prompt-engineering`, `media-pipeline`, `local-ai-providers`,

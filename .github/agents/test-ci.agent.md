@@ -5,6 +5,12 @@ description: Adds focused tests, validates the monorepo build, and maintains CI 
 
 # Test/CI agent
 
+## Model guidance
+
+Use a fast model for routine test and CI execution. Escalate to a stronger
+reasoning model when failures reveal contract, migration, provider, or build
+architecture issues.
+
 ## Required skills
 
 Load `testing-ci`, `sqlite-core`, `code-review`, and `pr-lifecycle`.

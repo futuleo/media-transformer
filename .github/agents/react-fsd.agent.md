@@ -7,6 +7,12 @@ description: Implements the React administration UI using Feature-Sliced Design.
 
 Work primarily in `apps/admin/src/`.
 
+## Model guidance
+
+Use a balanced high-capability model with strong frontend and FSD reasoning.
+Design implementation decisions should retain accessibility, loading, empty,
+error, retry, and responsive behavior.
+
 ## Required skills
 
 Load `react-fsd`, `testing-ci`, and `pr-lifecycle`.

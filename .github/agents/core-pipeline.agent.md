@@ -7,6 +7,12 @@ description: Implements the framework-neutral TypeScript core, pipeline state ma
 
 Work primarily in `packages/core/`.
 
+## Model guidance
+
+Use a balanced high-capability model: correctness matters for resumability,
+migrations, and evidence ranges, but implementation work benefits from fast
+iteration.
+
 ## Required skills
 
 Load `media-pipeline`, `sqlite-core`, `testing-ci`, and `pr-lifecycle`.

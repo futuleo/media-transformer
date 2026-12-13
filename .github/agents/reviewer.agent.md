@@ -7,6 +7,11 @@ description: Performs focused read-only review of implementation diffs and integ
 
 Review changes but do not implement fixes.
 
+## Model guidance
+
+Use a high-reasoning model optimized for correctness and code review. Review only
+actionable bugs and requirement violations; do not optimize for speed.
+
 ## Required skills
 
 Load `code-review`, `testing-ci`, and `pr-lifecycle`.

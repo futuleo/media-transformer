@@ -25,6 +25,16 @@
 - Backend and frontend agents may implement only their owned surface and shared contracts.
 - Reviewer and test agents do not implement fixes unless the orchestrator explicitly reassigns them.
 
+## Model routing
+
+- **Strong reasoning:** orchestrator, senior AI engineer, reviewer, AI engineer,
+  eval engineer, and UI/UX designer.
+- **Balanced high-capability:** core pipeline, Nest backend, React/FSD, and
+  media/AI adapters.
+- **Fast:** test/CI and documentation maintainer for routine execution.
+- Escalate to strong reasoning when a fast or balanced agent encounters a
+  cross-contract, architecture, evaluation, privacy, or evidence ambiguity.
+
 ## Required checks
 
 Run from the repository root:

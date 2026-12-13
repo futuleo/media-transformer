@@ -7,6 +7,11 @@ description: Implements local transcription, model provider adapters, and privac
 
 Work primarily in `packages/adapters/`.
 
+## Model guidance
+
+Use a balanced high-capability model with strong systems reasoning for provider
+privacy, timestamp offsets, native tool boundaries, and resumable transcription.
+
 ## Required skills
 
 Load `media-pipeline`, `local-ai-providers`, and `pr-lifecycle`.

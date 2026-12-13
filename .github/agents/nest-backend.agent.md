@@ -7,6 +7,11 @@ description: Implements Nest modules, transport DTOs, upload/job APIs, and thin 
 
 Work primarily in `apps/api/`.
 
+## Model guidance
+
+Use a balanced high-capability model for API contracts, DTOs, and service
+boundaries. Prefer low reasoning only for narrow mechanical edits.
+
 ## Required skills
 
 Load `nest-backend`, `testing-ci`, and `pr-lifecycle`.
