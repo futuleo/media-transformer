@@ -20,6 +20,7 @@
     "node": ">=22"
   },
   "devDependencies": {
+    "cli-width": "^4.1.0",
     "promptfoo": "^0.128.0"
   },
   "optionalDependencies": {
