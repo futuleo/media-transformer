@@ -21,40 +21,42 @@ flowchart TD
 
 ## Fixture data
 
-`evals/fixtures/dataset-v2.json` contains the named fixture dataset. Every
-fixture declares a format, goal, media duration, evidence catalog, required
-evidence IDs, required section, unsupported claim label, and expected exact,
-semantic, or structured result.
+`evals/fixtures/dataset-v3.json` contains the named synthetic dataset. Every
+fixture declares the prompt inputs, required citations, unsupported-claim labels,
+and either a verbatim target or accepted semantic phrase alternatives. Promptfoo
+receives the prompt inputs separately from the assertion expectations.
 
 The grounded prompt is versioned at
-`evals/prompts/grounded-output-v1.txt`. Prompt and dataset metadata is recorded
+`evals/prompts/grounded-output-v2.txt`. Prompt and dataset metadata are recorded
 in `evals/config/models.json`, and release thresholds are recorded in
 `evals/config/thresholds.json`.
 
 Sources: `evals/README.md`,
-`evals/fixtures/dataset-v2.json`,
-`evals/prompts/grounded-output-v1.txt`,
+`evals/fixtures/dataset-v3.json`,
+`evals/prompts/grounded-output-v2.txt`,
 `evals/config/models.json`,
 `evals/config/thresholds.json`.
 
 ## Match and quality metrics
 
-The deterministic CI suite uses a provider that returns a fixture response
-without live model traffic. The quality gate evaluates:
+The deterministic CI suite uses an extractive stub that builds its response
+from the rendered evidence catalog, without live model traffic or access to
+expected answers. The quality gate evaluates:
 
 - exact, semantic, structured, and required-format matches;
-- valid JSON and end-to-end pass rates;
+- valid JSON and Promptfoo case pass rates;
 - evidence coverage and section completeness;
 - unsupported claims;
 - invalid citations; and
 - invalid or out-of-duration timestamps.
 
-The current release policy requires 100% for exact, semantic, structured,
-format, end-to-end, valid JSON, evidence coverage, and section completeness.
-Unsupported claims, invalid citations, and invalid timestamps must remain at 0%.
+The policy requires 100% for positive checks and 0% for unsupported claims,
+invalid citations, and invalid timestamp mentions. It also requires a minimum
+sample count per metric. These label-based checks and negative controls detect
+regressions in the eval contract; they are not a live model quality score.
 
 Sources: `evals/promptfoo.ci.yaml`,
-`evals/assertions.js`,
+`evals/assertions.mjs`,
 `evals/gate.mjs`,
 `evals/config/thresholds.json`.
 
@@ -68,6 +70,9 @@ npm run eval:gate
 `npm run eval` runs the broader configured suite, including the local Ollama
 provider. `npm run eval:gate` runs the deterministic Promptfoo CI suite and
 checks the exported result against the fixture and threshold files.
+CI also runs `npm test` to cover the product paths (ingestion, retrieval,
+hierarchical summaries, citation validation, and UI states) independently of the
+Promptfoo contract.
 
 The external suite is opt-in and never runs automatically in CI:
 

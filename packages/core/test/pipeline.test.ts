@@ -440,7 +440,7 @@ test("prompt profiles are typed, versioned, and provider-neutral", () => {
   assert.equal(PROMPT_THRESHOLDS.maxInvalidCitationRate, 0);
 });
 
-test("validates citations against persisted job-scoped evidence", () => {
+test("a long-form overview must cite original evidence windows, not intermediate summaries", () => {
   const evidence = [
     {
       id: "ev:job-1:00001",
@@ -448,34 +448,61 @@ test("validates citations against persisted job-scoped evidence", () => {
       jobId: "job-1",
       startSeconds: 10,
       endSeconds: 20,
-      excerpt: "Persisted excerpt",
+      excerpt: "The team chose a small pilot.",
+      confidence: 1,
+    },
+    {
+      id: "ev:job-1:00002",
+      mediaId: "media-1",
+      jobId: "job-1",
+      startSeconds: 107980,
+      endSeconds: 108000,
+      excerpt: "The team deferred the launch pending pilot feedback.",
       confidence: 1,
     },
   ];
-  const valid = JSON.stringify({
+  const citations = evidence.map(({ id, startSeconds, endSeconds }) => ({
+    evidenceId: id,
+    startSeconds,
+    endSeconds,
+  }));
+  const summary = {
     schemaVersion: "1.0",
     format: "summary",
-    title: "Valid summary",
+    title: "Pilot decisions",
     summary: {
-      statement: "A supported summary.",
-      citations: [{ evidenceId: "ev:job-1:00001", startSeconds: 10, endSeconds: 15 }],
+      statement: "The team chose a small pilot and deferred the launch pending feedback.",
+      citations,
     },
     claims: [
       {
-        statement: "A supported claim.",
-        citations: [{ evidenceId: "ev:job-1:00001", startSeconds: 10, endSeconds: 15 }],
+        statement: evidence[1].excerpt,
+        citations: [citations[1]],
       },
     ],
     decisions: [],
     openQuestions: [],
     timeline: [],
-  });
-  assert.doesNotThrow(() => parseAndValidatePromptOutput(valid, "summary", evidence, 30));
+  };
+  const validate = (value: typeof summary) =>
+    parseAndValidatePromptOutput(JSON.stringify(value), "summary", evidence, 108000);
+  assert.deepEqual(validate(summary), summary);
 
-  const outOfRange = valid.replace('"startSeconds":10', '"startSeconds":21');
+  const changedCitation = (citation: (typeof citations)[number]) => ({
+    ...summary,
+    summary: { ...summary.summary, citations: [citations[0], citation] },
+  });
   assert.throws(
-    () => parseAndValidatePromptOutput(outOfRange, "summary", evidence, 30),
-    PromptOutputValidationError,
+    () => validate(changedCitation({ ...citations[1], evidenceId: "intermediate-summary-2" })),
+    /Unknown evidence ID/,
+  );
+  assert.throws(
+    () => validate(changedCitation({ ...citations[1], startSeconds: 15 })),
+    /exceeds its persisted evidence range/,
+  );
+  assert.throws(
+    () => validate(changedCitation({ ...citations[1], endSeconds: 108000.1 })),
+    /exceeds media duration/,
   );
 });
 
@@ -702,8 +729,12 @@ test("workspace-bound chunk retrieval never returns another workspace", () => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-test("RAG mode sends only selected-workspace evidence to the provider", async () => {
+test("RAG summarizes long media while keeping the top-ranked original evidence citable", async (t) => {
   const { store, directory } = temporaryStore("rag-pipeline");
+  t.after(() => {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
   const now = new Date().toISOString();
   const workspace = store.createWorkspace({
     id: "workspace-rag",
@@ -723,7 +754,7 @@ test("RAG mode sends only selected-workspace evidence to the provider", async ()
     originalName: "rag.mp4",
     path: "/tmp/rag.mp4",
     sha256: "rag-media",
-    durationSeconds: 20,
+    durationSeconds: 108000,
     createdAt: now,
   });
   const source = store.createSource({
@@ -736,36 +767,18 @@ test("RAG mode sends only selected-workspace evidence to the provider", async ()
     createdAt: now,
     updatedAt: now,
   });
-  store.createNormalizedDocument({
-    id: "document-rag",
-    workspaceId: workspace.id,
-    sourceId: source.id,
-    name: "Allowed migration",
-    sourceType: "media",
-    sha256: "rag-document",
-    durationSeconds: 20,
-    status: "completed",
-    charLength: 27,
-    createdAt: now,
-    updatedAt: now,
-  });
-  const allowedChunk = "alpha migration is approved";
-  store.replaceNormalizedChunks([
-    {
-      id: "chunk:document-rag:000001",
-      workspaceId: workspace.id,
-      sourceId: source.id,
-      documentId: "document-rag",
-      chunkIndex: 0,
-      content: allowedChunk,
-      contentHash: sha256Text(allowedChunk),
-      offsetStart: 0,
-      offsetEnd: allowedChunk.length,
-      startSeconds: 2,
-      endSeconds: 8,
-      createdAt: now,
-    },
-  ]);
+  const lowerRanked = "The alpha migration opens with an orientation and a recap of the agenda.";
+  const topRanked = "Alpha migration is approved. Alpha migration is ready.";
+  const middle = Array.from({ length: 11 }, (_, index) => `Synthetic agenda item ${index + 1}.`);
+  const closingOffset = [lowerRanked, ...middle].reduce(
+    (offset, text) => offset + text.length + 1,
+    0,
+  );
+  const citation = {
+    evidenceId: "ev:rag:00001",
+    offsetStart: closingOffset,
+    offsetEnd: closingOffset + topRanked.length,
+  };
 
   store.createSource({
     id: "source-secret",
@@ -776,6 +789,7 @@ test("RAG mode sends only selected-workspace evidence to the provider", async ()
     createdAt: now,
     updatedAt: now,
   });
+  const secretChunk = "Alpha migration: unrelated workspace marker.";
   store.createNormalizedDocument({
     id: "document-secret",
     workspaceId: "workspace-secret",
@@ -784,11 +798,10 @@ test("RAG mode sends only selected-workspace evidence to the provider", async ()
     sourceType: "text",
     sha256: "secret-document",
     status: "completed",
-    charLength: 31,
+    charLength: secretChunk.length,
     createdAt: now,
     updatedAt: now,
   });
-  const secretChunk = "alpha secret payroll numbers";
   store.replaceNormalizedChunks([
     {
       id: "chunk:document-secret:000001",
@@ -810,7 +823,7 @@ test("RAG mode sends only selected-workspace evidence to the provider", async ()
     sourceId: source.id,
     mediaId: "media-rag",
     ragMode: true,
-    ragTopK: 8,
+    ragTopK: 1,
     status: "queued",
     goal: "alpha migration",
     outputFormat: "summary",
@@ -832,7 +845,21 @@ test("RAG mode sends only selected-workspace evidence to the provider", async ()
             mediaId: "media-rag",
             startSeconds: 2,
             endSeconds: 8,
-            text: "alpha migration is approved",
+            text: lowerRanked,
+          },
+          ...middle.map((text, index) => ({
+            id: `segment-rag-${index + 1}`,
+            mediaId: "media-rag",
+            startSeconds: (index + 1) * 300,
+            endSeconds: (index + 1) * 300 + 5,
+            text,
+          })),
+          {
+            id: "segment-rag-close",
+            mediaId: "media-rag",
+            startSeconds: 107980,
+            endSeconds: 108000,
+            text: topRanked,
           },
         ];
       },
@@ -848,24 +875,12 @@ test("RAG mode sends only selected-workspace evidence to the provider", async ()
           claims: [
             {
               statement: "The migration is approved.",
-              citations: [
-                {
-                  evidenceId: "ev:rag:00001",
-                  offsetStart: 0,
-                  offsetEnd: 27,
-                },
-              ],
+              citations: [citation],
             },
           ],
           summary: {
             statement: "The migration is approved.",
-            citations: [
-              {
-                evidenceId: "ev:rag:00001",
-                offsetStart: 0,
-                offsetEnd: 27,
-              },
-            ],
+            citations: [citation],
           },
           decisions: [],
           openQuestions: [],
@@ -876,68 +891,111 @@ test("RAG mode sends only selected-workspace evidence to the provider", async ()
   );
 
   assert.equal(output.format, "summary");
-  assert.match(capturedPrompt, /alpha migration is approved/);
-  assert.doesNotMatch(capturedPrompt, /secret payroll/);
-  assert.ok(store.listRagEvidence("job-rag").length >= 1);
-  assert.equal(store.getIngestStage("document:media-rag", "normalize")?.status, "completed");
-  store.close();
-  rmSync(directory, { recursive: true, force: true });
+  const [catalog, navigation] = capturedPrompt.split(
+    "\n\nLong-media overview context (bounded; use RAG evidence for claims):\n",
+  );
+  assert.ok(catalog.includes(topRanked));
+  assert.ok(!catalog.includes(lowerRanked));
+  assert.ok(!capturedPrompt.includes(secretChunk));
+  assert.ok(navigation.includes(lowerRanked));
+  assert.ok(navigation.includes(topRanked));
+  assert.ok(navigation.length <= 8000);
+  const documentId = "document:media-rag";
+  assert.equal(store.getDocumentOverview(documentId)?.overview, navigation);
+  assert.equal(store.getIngestStage(documentId, "summarize")?.status, "completed");
+  assert.deepEqual(
+    store
+      .listSectionSummaries(documentId)
+      .map(({ startSeconds, endSeconds }) => [startSeconds, endSeconds]),
+    [
+      [2, 3305],
+      [107980, 108000],
+    ],
+  );
+  assert.deepEqual(
+    store.listRagEvidence("job-rag").map((item) => ({
+      evidenceId: item.id,
+      offsetStart: item.offsetStart,
+      offsetEnd: item.offsetEnd,
+      startSeconds: item.startSeconds,
+      endSeconds: item.endSeconds,
+      excerpt: item.excerpt,
+    })),
+    [{ ...citation, startSeconds: 107980, endSeconds: 108000, excerpt: topRanked }],
+  );
 });
 
-test("document imports persist chunks and support workspace-scoped FTS search", () => {
-  const { store } = temporaryStore("document-search");
-  const now = new Date().toISOString();
-  const workspace = store.createWorkspace({
-    id: "workspace-doc",
-    name: "Documents",
-    createdAt: now,
-    updatedAt: now,
+test("FTS retrieval ranks matching text and PDF chunks and isolates workspaces and sources", (t) => {
+  const { store, directory } = temporaryStore("document-search");
+  t.after(() => {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
   });
-  store.addDocumentImport(
-    {
-      id: "media-doc",
-      workspaceId: workspace.id,
-      sourceId: "source-doc",
-      originalName: "runbook.md",
-      path: "/tmp/runbook.md",
-      sha256: "doc-sha",
-      contentType: "text/markdown",
-      createdAt: now,
-    },
-    {
-      id: "source-doc",
-      workspaceId: workspace.id,
-      name: "runbook.md",
-      sourceType: "text",
-      kind: "document",
-      mediaId: "media-doc",
-      status: "ready",
-      createdAt: now,
-      updatedAt: now,
-    },
-    {
-      chunks: [
-        {
-          sourceId: "source-doc",
-          workspaceId: workspace.id,
-          text: "Upload text sources locally.",
-          sourceType: "text",
-          startOffset: 0,
-          endOffset: 26,
-          sha256: "chunk-sha",
-        },
-      ],
-      unavailable: [],
-    },
-  );
+  const now = new Date().toISOString();
+  for (const id of ["workspace-doc", "workspace-other"]) {
+    store.createWorkspace({ id, name: id, createdAt: now, updatedAt: now });
+  }
+  for (const [sourceId, workspaceId, sourceType, text] of [
+    ["source-text", "workspace-doc", "text", "Pilot feedback. Pilot feedback. Pilot feedback."],
+    ["source-pdf", "workspace-doc", "pdf", "Record pilot feedback after the meeting."],
+    ["source-distractor", "workspace-doc", "text", "Pilot timings and feedback are separate."],
+    ["source-other", "workspace-other", "text", "Pilot feedback. Pilot feedback."],
+  ] as const) {
+    const mediaId = `media-${sourceId}`;
+    const name = `${sourceId}.${sourceType === "pdf" ? "pdf" : "md"}`;
+    store.addDocumentImport(
+      {
+        id: mediaId,
+        workspaceId,
+        sourceId,
+        originalName: name,
+        path: name,
+        sha256: sourceId,
+        createdAt: now,
+      },
+      {
+        id: sourceId,
+        workspaceId,
+        name,
+        sourceType: "text",
+        kind: "document",
+        mediaId,
+        status: "ready",
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        chunks: [
+          {
+            sourceId,
+            workspaceId,
+            text,
+            sourceType,
+            startOffset: 0,
+            endOffset: text.length,
+            sha256: sourceId,
+            ...(sourceType === "pdf" && { pageStart: 3, pageEnd: 3 }),
+          },
+        ],
+        unavailable: [],
+      },
+    );
+  }
 
-  assert.equal(store.listSourceChunks("source-doc").length, 1);
-  assert.equal(store.listSourceChunks("source-doc")[0].text, "Upload text sources locally.");
-  const results = store.search("text sources", workspace.id, "source-doc");
-  assert.equal(results.length, 1);
-  assert.equal(results[0].entityType, "document");
-  assert.equal(results[0].sourceId, "source-doc");
-  store.close();
+  const results = store.search("pilot feedback", "workspace-doc");
+  assert.deepEqual(
+    results.map(({ sourceId, entityType }) => [sourceId, entityType]),
+    [
+      ["source-text", "document"],
+      ["source-pdf", "document"],
+    ],
+  );
+  assert.ok(results[0].rank < results[1].rank);
+  assert.deepEqual(store.search("pilot feedback", "workspace-doc", "source-pdf"), [results[1]]);
+  assert.deepEqual(store.search("pilot feedback", "workspace-doc", "source-other"), []);
+  const [pdfChunk] = store.listSourceChunks("source-pdf");
+  assert.equal(pdfChunk.pageStart, 3);
+  assert.equal(pdfChunk.text, results[1].excerpt);
 });
 
 test("chunk overlap preserves exact bounds and transcript deduplication removes duplicates", () => {
