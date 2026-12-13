@@ -145,18 +145,24 @@ export function AdminPage() {
 
   function selectMedia(item: Media) {
     setSelectedMediaId(item.id);
+    setExternalTrafficAcknowledged(false);
+    setRetryExternalAcknowledged(false);
     const source = sources.find((candidate) => candidate.mediaId === item.id);
     setSelectedSourceId(source?.id ?? null);
   }
 
   function selectSource(source: Source) {
     setSelectedSourceId(source.id);
+    setExternalTrafficAcknowledged(false);
+    setRetryExternalAcknowledged(false);
     if (source.mediaId) setSelectedMediaId(source.mediaId);
   }
 
   function handleUploaded(item: Media) {
     setMedia((current) => [item, ...current.filter((mediaItem) => mediaItem.id !== item.id)]);
     setSelectedMediaId(item.id);
+    setExternalTrafficAcknowledged(false);
+    setRetryExternalAcknowledged(false);
     if (selectedWorkspaceId) {
       void Promise.all([
         mediaApi.listMedia(selectedWorkspaceId).then((items) => setMedia(items)),
@@ -196,6 +202,7 @@ export function AdminPage() {
             : undefined,
       });
       setSelectedJobId(created.id);
+      setExternalTrafficAcknowledged(false);
       await refreshJobs();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not create job");
@@ -266,7 +273,11 @@ export function AdminPage() {
             <span>Workspace</span>
             <select
               value={selectedWorkspaceId ?? ""}
-              onChange={(event) => setSelectedWorkspaceId(event.target.value || null)}
+              onChange={(event) => {
+                setSelectedWorkspaceId(event.target.value || null);
+                setExternalTrafficAcknowledged(false);
+                setRetryExternalAcknowledged(false);
+              }}
             >
               {workspaces.map((workspace) => (
                 <option key={workspace.id} value={workspace.id}>{workspace.name}</option>
