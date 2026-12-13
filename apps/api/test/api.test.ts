@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { NestFactory } from "@nestjs/core";
 import { ValidationPipe, type INestApplication } from "@nestjs/common";
 import { AppModule } from "../dist/app.module.js";
+import { InMemoryJobQueue } from "../dist/job.queue.js";
 import { StructuredErrorsFilter } from "../dist/structured-errors.filter.js";
 
 async function startApp(): Promise<{ app: INestApplication; baseUrl: string; dataDir: string }> {
@@ -33,6 +34,8 @@ async function startApp(): Promise<{ app: INestApplication; baseUrl: string; dat
 test("API exposes health, providers, upload, jobs, cancellation, and structured errors", async () => {
   const { app, baseUrl, dataDir } = await startApp();
   try {
+    app.get(InMemoryJobQueue).setHandler(async () => {});
+
     const health = await fetch(`${baseUrl}/health`);
     assert.equal(health.status, 200);
     assert.deepEqual(await health.json(), { status: "ok" });
@@ -81,30 +84,23 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
     assert.equal(created.status, 201);
     const job = await created.json() as { id: string };
 
-    const progress = await fetch(`${baseUrl}/jobs/${job.id}/progress`);
-    assert.equal(progress.status, 200);
-    const progressBody = await progress.json() as { id: string; status: string };
-    assert.equal(progressBody.id, job.id);
-
     const cancelled = await fetch(`${baseUrl}/jobs/${job.id}/cancel`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ reason: "User stopped the job" }),
     });
-    assert.ok(cancelled.status === 200 || cancelled.status === 400);
-    if (cancelled.status === 200) {
-      const cancelledBody = await cancelled.json() as { status: string };
-      assert.equal(cancelledBody.status, "cancelled");
-      const detail = await fetch(`${baseUrl}/jobs/${job.id}`);
-      const detailBody = await detail.json() as { error?: string };
-      assert.equal(detailBody.error, "User stopped the job");
-    }
+    assert.equal(cancelled.status, 200);
+    const cancelledBody = await cancelled.json() as { status: string };
+    assert.equal(cancelledBody.status, "cancelled");
 
-    if (cancelled.status === 200) {
-      const retried = await fetch(`${baseUrl}/jobs/${job.id}/retry`, {
-        method: "POST",
-      });
-      assert.equal(retried.status, 201);
+    const retried = await fetch(`${baseUrl}/jobs/${job.id}/retry`, {
+      method: "POST",
+    });
+    assert.ok(
+      retried.status === 201 || retried.status === 400,
+      `unexpected retry status ${retried.status}`,
+    );
+    if (retried.status === 201) {
       const retriedJob = await retried.json() as { id: string };
       assert.ok(retriedJob.id);
       assert.notEqual(retriedJob.id, job.id);

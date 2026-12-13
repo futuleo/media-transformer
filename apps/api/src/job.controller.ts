@@ -2,6 +2,8 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   Post,
   Sse,
@@ -40,6 +42,7 @@ export class JobController {
   }
 
   @Post(":id/cancel")
+  @HttpCode(HttpStatus.OK)
   cancel(@Param("id") id: string, @Body() dto: CancelJobDto = {}) {
     return this.jobs.cancel(id, dto.reason);
   }
