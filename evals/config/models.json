@@ -6,8 +6,8 @@
   },
   "dataset": {
     "id": "media-transformer-evals",
-    "path": "evals/fixtures/dataset-v1.json",
-    "version": "1.0.0"
+    "path": "evals/fixtures/dataset-v2.json",
+    "version": "2.0.0"
   },
   "providers": [
     {

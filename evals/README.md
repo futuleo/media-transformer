@@ -21,10 +21,12 @@ Minimum suite:
 
 ## Reproducible metadata
 
-- `fixtures/dataset-v1.json`: synthetic, private-media-free test data.
+- `fixtures/dataset-v2.json`: synthetic, private-media-free test data with exact,
+  semantic, and structured expected outputs.
 - `prompts/grounded-output-v1.txt`: versioned prompt contract.
 - `config/models.json`: prompt, dataset, provider, and model metadata.
-- `config/thresholds.json`: release quality thresholds.
+- `config/thresholds.json`: release quality thresholds, including exact match,
+  semantic match, structured match, format match, and end-to-end pass rate.
 
 ## Local evaluation
 
