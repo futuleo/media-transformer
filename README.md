@@ -29,17 +29,24 @@ npm run dev:api
 npm run dev:admin
 ```
 
-For CLI help in another terminal:
+## Local environment
+
+Copy `.env.example` to `.env` at the repository root:
 
 ```bash
-npm run dev:cli -- --help
+cp .env.example .env
 ```
 
-The API listens on `http://localhost:8000` by default. The admin UI runs on the
-Vite development URL, normally `http://localhost:5173`, and sends API requests
-to the default CORS origin.
+Defaults already point at local Ollama and whisper.cpp:
 
-Run Ollama separately for the default local model provider:
+```text
+OLLAMA_URL=http://127.0.0.1:11434
+OLLAMA_MODEL=llama3.1
+WHISPER_CPP_BINARY=whisper-cli
+WHISPER_MODEL=models/ggml-base.en.bin
+```
+
+Start Ollama and pull the model:
 
 ```bash
 ollama serve
