@@ -31,6 +31,62 @@ export class JobCancelledError extends Error {
   }
 }
 
+export type PipelineErrorCode =
+  | "INVALID_PROVIDER_OUTPUT"
+  | "INVALID_OUTPUT_SCHEMA";
+
+export class PipelineError extends Error {
+  constructor(
+    readonly code: PipelineErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = "PipelineError";
+  }
+}
+
+export function validateTimestampRange(
+  startSeconds: number,
+  endSeconds: number,
+  mediaDurationSeconds?: number,
+): void {
+  if (
+    !Number.isFinite(startSeconds) ||
+    !Number.isFinite(endSeconds) ||
+    startSeconds < 0 ||
+    endSeconds <= startSeconds ||
+    (mediaDurationSeconds !== undefined &&
+      endSeconds > mediaDurationSeconds)
+  ) {
+    throw new PipelineError(
+      "INVALID_OUTPUT_SCHEMA",
+      "Evidence contains an invalid timestamp range",
+    );
+  }
+}
+
+export function validateEvidence(
+  evidence: Evidence,
+  mediaDurationSeconds?: number,
+): void {
+  validateTimestampRange(
+    evidence.startSeconds,
+    evidence.endSeconds,
+    mediaDurationSeconds,
+  );
+  if (
+    evidence.mediaId.length === 0 ||
+    evidence.excerpt.trim().length === 0 ||
+    evidence.confidence < 0 ||
+    evidence.confidence > 1
+  ) {
+    throw new PipelineError(
+      "INVALID_OUTPUT_SCHEMA",
+      "Evidence contains invalid required fields",
+    );
+  }
+}
+
 export function formatPrompt(
   goal: string,
   outputFormat: OutputFormat,
@@ -38,6 +94,66 @@ export function formatPrompt(
 ): string {
   const plan = createPromptPlan(goal, outputFormat);
   return createPromptTemplate(outputFormat).render(plan, transcriptChunks);
+}
+
+export function parseTypedOutput(
+  response: string,
+  validEvidenceIds?: ReadonlySet<string>,
+): Record<string, unknown> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(response);
+  } catch {
+    throw new PipelineError("INVALID_PROVIDER_OUTPUT", "Provider returned invalid JSON");
+  }
+  if (typeof parsed !== "object" || parsed === null) {
+    throw new PipelineError("INVALID_OUTPUT_SCHEMA", "Provider returned invalid output");
+  }
+  const sections = (parsed as { sections?: unknown }).sections;
+  if (!Array.isArray(sections) || sections.length === 0) {
+    throw new PipelineError(
+      "INVALID_OUTPUT_SCHEMA",
+      "Provider output must contain at least one section",
+    );
+  }
+  let hasEvidenceLinkedContent = false;
+  for (const section of sections) {
+    if (typeof section !== "object" || section === null) {
+      throw new PipelineError("INVALID_OUTPUT_SCHEMA", "Provider output contains an invalid section");
+    }
+    const candidate = section as {
+      title?: unknown;
+      content?: unknown;
+      evidence_ids?: unknown;
+    };
+    if (
+      typeof candidate.title !== "string" ||
+      typeof candidate.content !== "string" ||
+      candidate.title.trim().length === 0 ||
+      candidate.content.trim().length === 0 ||
+      !Array.isArray(candidate.evidence_ids) ||
+      !candidate.evidence_ids.every((id) => typeof id === "string")
+    ) {
+      throw new PipelineError(
+        "INVALID_OUTPUT_SCHEMA",
+        "Provider output contains an invalid section schema",
+      );
+    }
+    if (
+      validEvidenceIds &&
+      !candidate.evidence_ids.every((id) => validEvidenceIds.has(id as string))
+    ) {
+      throw new PipelineError("INVALID_OUTPUT_SCHEMA", "Provider output references unknown evidence");
+    }
+    if (candidate.evidence_ids.length > 0) hasEvidenceLinkedContent = true;
+  }
+  if (!hasEvidenceLinkedContent) {
+    throw new PipelineError(
+      "INVALID_OUTPUT_SCHEMA",
+      "Provider output must link at least one section to evidence",
+    );
+  }
+  return parsed as Record<string, unknown>;
 }
 
 export async function runMediaJob(
@@ -71,7 +187,12 @@ export async function runMediaJob(
     transcribe: { status: "running" },
   };
   store.updateJob(jobId, { progress: 0.1, stages });
-  const segments = await transcriber.transcribe(media.path, media.id, options?.signal);
+  const segments = await transcriber.transcribe(media.path, media.id, {
+    chunkSeconds: 300,
+    overlapSeconds: 2,
+    chunkStore: store,
+    signal: options?.signal,
+  });
   throwIfCancelled();
   for (const segment of segments) {
     if (
@@ -121,6 +242,9 @@ export async function runMediaJob(
     excerpt: segment.text,
     confidence: 1,
   }));
+  for (const item of evidence) {
+    validateEvidence(item, media.durationSeconds);
+  }
   store.replaceEvidence(evidence, jobId);
 
   stages = {

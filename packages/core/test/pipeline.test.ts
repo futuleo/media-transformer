@@ -152,7 +152,7 @@ test("malformed provider output fails instead of creating an artifact", async ()
 
   await assert.rejects(
     runMediaJob(store, "job-schema", transcriber, provider),
-    /invalid artifact schema/,
+    /invalid artifact schema|at least one section/,
   );
   assert.equal(store.getOutput("job-schema"), undefined);
   store.close();

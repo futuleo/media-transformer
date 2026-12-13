@@ -8,6 +8,7 @@ import type {
   OutputArtifact,
   OutputFormat,
   TranscriptSegment,
+  TranscriptionChunk,
 } from "./types.js";
 
 export class SQLiteStore {
@@ -66,6 +67,24 @@ export class SQLiteStore {
         end_seconds REAL NOT NULL,
         excerpt TEXT NOT NULL,
         confidence REAL NOT NULL,
+        FOREIGN KEY(media_id) REFERENCES media(id)
+      );
+      CREATE TABLE IF NOT EXISTS transcription_chunks (
+        id TEXT PRIMARY KEY,
+        media_id TEXT NOT NULL,
+        chunk_index INTEGER NOT NULL,
+        start_seconds REAL NOT NULL,
+        end_seconds REAL NOT NULL,
+        status TEXT NOT NULL,
+        input_hash TEXT NOT NULL,
+        output_hash TEXT,
+        provider TEXT NOT NULL,
+        model_version TEXT NOT NULL,
+        progress REAL NOT NULL DEFAULT 0,
+        segments_json TEXT NOT NULL DEFAULT '[]',
+        error TEXT,
+        retryable INTEGER NOT NULL DEFAULT 1,
+        UNIQUE(media_id, chunk_index),
         FOREIGN KEY(media_id) REFERENCES media(id)
       );
       CREATE TABLE IF NOT EXISTS output_artifacts (
@@ -238,6 +257,62 @@ export class SQLiteStore {
     transaction();
   }
 
+  saveTranscriptionChunk(chunk: TranscriptionChunk): void {
+    this.db.prepare(`
+      INSERT INTO transcription_chunks
+      (id, media_id, chunk_index, start_seconds, end_seconds, status, input_hash,
+       output_hash, provider, model_version, progress, segments_json, error, retryable)
+      VALUES (@id, @mediaId, @chunkIndex, @startSeconds, @endSeconds, @status,
+              @inputHash, @outputHash, @provider, @modelVersion, @progress,
+              @segmentsJson, @error, @retryable)
+      ON CONFLICT(media_id, chunk_index) DO UPDATE SET
+        id = excluded.id,
+        start_seconds = excluded.start_seconds,
+        end_seconds = excluded.end_seconds,
+        status = excluded.status,
+        input_hash = excluded.input_hash,
+        output_hash = excluded.output_hash,
+        provider = excluded.provider,
+        model_version = excluded.model_version,
+        progress = excluded.progress,
+        segments_json = excluded.segments_json,
+        error = excluded.error,
+        retryable = excluded.retryable
+    `).run({
+      id: chunk.id,
+      mediaId: chunk.mediaId,
+      chunkIndex: chunk.chunkIndex,
+      startSeconds: chunk.startSeconds,
+      endSeconds: chunk.endSeconds,
+      status: chunk.status,
+      inputHash: chunk.inputHash,
+      outputHash: chunk.outputHash ?? null,
+      provider: chunk.provider,
+      modelVersion: chunk.modelVersion,
+      progress: chunk.progress,
+      segmentsJson: JSON.stringify(chunk.segments),
+      error: chunk.error ?? null,
+      retryable: chunk.retryable ? 1 : 0,
+    });
+  }
+
+  getTranscriptionChunk(
+    mediaId: string,
+    chunkIndex: number,
+  ): TranscriptionChunk | undefined {
+    const row = this.db.prepare(
+      "SELECT * FROM transcription_chunks WHERE media_id = ? AND chunk_index = ?",
+    ).get(mediaId, chunkIndex) as any;
+    return row ? this.mapTranscriptionChunk(row) : undefined;
+  }
+
+  listTranscriptionChunks(mediaId: string): TranscriptionChunk[] {
+    const rows = this.db.prepare(
+      "SELECT * FROM transcription_chunks WHERE media_id = ? ORDER BY chunk_index",
+    ).all(mediaId) as Array<any>;
+    return rows.map((row) => this.mapTranscriptionChunk(row));
+  }
+
   listSegments(mediaId: string): TranscriptSegment[] {
     const rows = this.db.prepare(
       "SELECT * FROM transcript_segments WHERE media_id = ? ORDER BY start_seconds",
@@ -387,6 +462,32 @@ export class SQLiteStore {
       stages: JSON.parse(row.stages),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
+    };
+  }
+
+  private mapTranscriptionChunk(row: any): TranscriptionChunk {
+    let segments: TranscriptSegment[] = [];
+    try {
+      const parsed = JSON.parse(row.segments_json) as unknown;
+      if (Array.isArray(parsed)) segments = parsed as TranscriptSegment[];
+    } catch {
+      segments = [];
+    }
+    return {
+      id: row.id,
+      mediaId: row.media_id,
+      chunkIndex: row.chunk_index,
+      startSeconds: row.start_seconds,
+      endSeconds: row.end_seconds,
+      status: row.status,
+      inputHash: row.input_hash,
+      outputHash: row.output_hash ?? undefined,
+      provider: row.provider,
+      modelVersion: row.model_version,
+      progress: row.progress,
+      segments,
+      error: row.error ?? undefined,
+      retryable: row.retryable === 1,
     };
   }
 }
