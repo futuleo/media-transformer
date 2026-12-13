@@ -16,7 +16,7 @@ import type {
   JobDetailDto,
   JobProgressDto,
 } from "./dto.js";
-import { CancelJobDto, CreateJobDto } from "./dto.js";
+import { CancelJobDto, CreateJobDto, RetryJobDto } from "./dto.js";
 import { JobService } from "./job.service.js";
 
 @Controller("jobs")
@@ -65,10 +65,11 @@ export class JobController {
   @Post(":id/retry")
   retry(
     @Param("id") id: string,
+    @Body() dto: RetryJobDto = {},
     @Query("workspaceId") workspaceId?: string,
   ) {
     if (!workspaceId) throw new BadRequestException("workspaceId is required");
-    return this.jobs.retry(id, workspaceId);
+    return this.jobs.retry(id, workspaceId, dto.externalTrafficAcknowledged);
   }
 
   @Get(":id/artifact")

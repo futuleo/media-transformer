@@ -1,4 +1,4 @@
-import type { Job, JobDetail, Media, SearchResult, Source, Workspace } from "../types/contracts";
+import type { Job, JobDetail, Media, Provider, SearchResult, Source, Workspace } from "../types/contracts";
 
 export const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 
@@ -19,6 +19,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const mediaApi = {
+  listProviders: () => request<Provider[]>("/providers"),
   listWorkspaces: () => request<Workspace[]>("/workspaces"),
   createWorkspace: (body: { name: string; description?: string }) =>
     request<Workspace>("/workspaces", {
@@ -44,7 +45,7 @@ export const mediaApi = {
     request<Job[]>(`/jobs${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ""}`),
   getJob: (id: string, workspaceId?: string) =>
     request<JobDetail>(`/jobs/${id}${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ""}`),
-  createJob: (body: { mediaId: string; workspaceId?: string; sourceId?: string; goal: string; outputFormat: string; provider: string }) =>
+  createJob: (body: { mediaId: string; workspaceId?: string; sourceId?: string; goal: string; outputFormat: string; provider: string; externalTrafficAcknowledged?: boolean }) =>
     request<{ id: string; status: string }>("/jobs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -52,8 +53,12 @@ export const mediaApi = {
     }),
   cancelJob: (id: string, workspaceId?: string) =>
     request<{ id: string; status: string }>(`/jobs/${id}/cancel${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ""}`, { method: "POST" }),
-  retryJob: (id: string, workspaceId?: string) =>
-    request<{ id: string; status: string }>(`/jobs/${id}/retry${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ""}`, { method: "POST" }),
+  retryJob: (id: string, workspaceId?: string, externalTrafficAcknowledged?: boolean) =>
+    request<{ id: string; status: string }>(`/jobs/${id}/retry${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ""}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ externalTrafficAcknowledged }),
+    }),
   listSources: (workspaceId: string) =>
     request<Source[]>(`/workspaces/${workspaceId}/sources`),
   createSource: (workspaceId: string, body: { name: string; sourceType?: "media" | "url" | "text"; mediaId?: string; externalUri?: string }) =>

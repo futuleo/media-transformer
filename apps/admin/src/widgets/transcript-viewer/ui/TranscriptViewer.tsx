@@ -4,11 +4,14 @@ import { API_URL } from "../../../shared/api/mediaApi";
 import { formatSeconds } from "../../../shared/lib/format";
 import { parseOutputSections } from "../../../shared/lib/output";
 
-export function TranscriptViewer({ detail, onCancel, onRetry, busy }: {
+export function TranscriptViewer({ detail, onCancel, onRetry, busy, externalProvider, externalTrafficAcknowledged, onExternalTrafficAcknowledged }: {
   detail: JobDetail;
   onCancel: () => void;
   onRetry: () => void;
   busy: boolean;
+  externalProvider: boolean;
+  externalTrafficAcknowledged: boolean;
+  onExternalTrafficAcknowledged: (value: boolean) => void;
 }) {
   const playerRef = useRef<HTMLAudioElement>(null);
   const [activeSegment, setActiveSegment] = useState<string | null>(null);
@@ -39,10 +42,29 @@ export function TranscriptViewer({ detail, onCancel, onRetry, busy }: {
             <button className="secondary-button" type="button" onClick={onCancel} disabled={busy}>Cancel</button>
           ) : null}
           {(detail.status === "failed" || detail.status === "cancelled") ? (
-            <button className="secondary-button" type="button" onClick={onRetry} disabled={busy}>Retry</button>
+            <button
+              className="secondary-button"
+              type="button"
+              onClick={onRetry}
+              disabled={busy || (externalProvider && !externalTrafficAcknowledged)}
+            >
+              Retry
+            </button>
           ) : null}
         </div>
       </header>
+
+      {externalProvider && (detail.status === "failed" || detail.status === "cancelled") ? (
+        <label className="rights-confirmation">
+          <input
+            type="checkbox"
+            checked={externalTrafficAcknowledged}
+            onChange={(event) => onExternalTrafficAcknowledged(event.target.checked)}
+            disabled={busy}
+          />
+          I acknowledge that retrying will send media data to the external provider.
+        </label>
+      ) : null}
 
       {detail.error ? <p className="inline-error">{detail.error}</p> : null}
       {(detail.status === "queued" || detail.status === "running") ? (
