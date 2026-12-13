@@ -91,6 +91,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .url-import input[type="url"] { width: 100%; border: 1px solid #ccd5cd; border-radius: 8px; padding: 10px 12px; }
 .rights-confirmation { display: flex; align-items: flex-start; gap: 8px; color: #526158; font-size: 12px; line-height: 1.45; }
 .rights-confirmation input { margin-top: 2px; }
+.external-confirmation { margin: 0 0 14px; border: 1px solid #e0c98a; background: #fffaf0; border-radius: 8px; padding: 10px; }
+.detail-external-confirmation { margin: 0 22px 14px; }
 .media-list { display: grid; gap: 7px; margin-top: 12px; }
 .media-card { width: 100%; display: flex; align-items: center; gap: 10px; border: 1px solid transparent; background: transparent; padding: 8px; border-radius: 8px; text-align: left; color: inherit; }
 .media-card.is-selected { border-color: #9fb7a5; background: #f3f7f2; }

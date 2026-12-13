@@ -149,6 +149,11 @@ export function AdminPage() {
     setSelectedSourceId(source?.id ?? null);
   }
 
+  function selectSource(source: Source) {
+    setSelectedSourceId(source.id);
+    if (source.mediaId) setSelectedMediaId(source.mediaId);
+  }
+
   function handleUploaded(item: Media) {
     setMedia((current) => [item, ...current.filter((mediaItem) => mediaItem.id !== item.id)]);
     setSelectedMediaId(item.id);
@@ -166,6 +171,16 @@ export function AdminPage() {
 
   async function createJob() {
     if (!selectedMediaId) return;
+    const selectedSource = sources.find((source) => source.id === selectedSourceId);
+    if (selectedSource?.mediaId && selectedSource.mediaId !== selectedMediaId) {
+      setError("The selected source and media do not match");
+      return;
+    }
+    const providerDetails = providers.find((item) => item.name === provider);
+    if (providerDetails?.external && !externalTrafficAcknowledged) {
+      setError("External provider acknowledgement is required");
+      return;
+    }
     setActionBusy(true);
     try {
       const created = await mediaApi.createJob({
@@ -195,12 +210,16 @@ export function AdminPage() {
     setActionBusy(true);
     try {
       if (action === "retry") {
+        const providerDetails = providers.find((item) => item.name === detail?.provider);
+        if (providerDetails?.external && !retryExternalAcknowledged) {
+          setError("External provider acknowledgement is required before retry");
+          setActionBusy(false);
+          return;
+        }
         const retried = await mediaApi.retryJob(
           selectedJobId,
           selectedWorkspaceId ?? undefined,
-          providers.find((item) => item.name === detail?.provider)?.external
-            ? retryExternalAcknowledged
-            : undefined,
+          providerDetails?.external ? retryExternalAcknowledged : undefined,
         );
         retriedJobId = retried.id;
         setSelectedJobId(retried.id);
@@ -271,7 +290,7 @@ export function AdminPage() {
                 type="button"
                 key={source.id}
                 className={selectedSourceId === source.id ? "is-selected" : ""}
-                onClick={() => setSelectedSourceId(source.id)}
+                onClick={() => selectSource(source)}
                 title={`${source.sourceType} source · ${source.status}`}
                 aria-label={`${source.name}, ${source.sourceType} source, ${source.status}`}
               >
@@ -338,8 +357,13 @@ export function AdminPage() {
             format={format}
             provider={provider}
             providers={providers}
+            providerName={providers.find((item) => item.name === provider)?.name ?? provider}
+            providerHost={providers.find((item) => item.name === provider)?.endpointHost}
+            externalProvider={providers.find((item) => item.name === provider)?.external ?? false}
             externalTrafficAcknowledged={externalTrafficAcknowledged}
             mediaSelected={Boolean(selectedMediaId)}
+            sourceMatched={!sources.find((source) => source.id === selectedSourceId)?.mediaId ||
+              sources.find((source) => source.id === selectedSourceId)?.mediaId === selectedMediaId}
             busy={actionBusy}
             onGoal={setGoal}
             onFormat={setFormat}
@@ -367,6 +391,7 @@ export function AdminPage() {
             externalProvider={providers.find((item) => item.name === detail.provider)?.external === true}
             externalTrafficAcknowledged={retryExternalAcknowledged}
             onExternalTrafficAcknowledged={setRetryExternalAcknowledged}
+            providerHost={providers.find((item) => item.name === detail.provider)?.endpointHost}
             onCancel={() => void cancelOrRetry("cancel")}
             onRetry={() => void cancelOrRetry("retry")}
           />

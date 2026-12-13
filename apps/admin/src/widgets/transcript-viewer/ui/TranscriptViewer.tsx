@@ -4,13 +4,14 @@ import { API_URL } from "../../../shared/api/mediaApi";
 import { formatSeconds } from "../../../shared/lib/format";
 import { parseOutputSections } from "../../../shared/lib/output";
 
-export function TranscriptViewer({ detail, onCancel, onRetry, busy, externalProvider, externalTrafficAcknowledged, onExternalTrafficAcknowledged }: {
+export function TranscriptViewer({ detail, onCancel, onRetry, busy, externalProvider, externalTrafficAcknowledged, providerHost, onExternalTrafficAcknowledged }: {
   detail: JobDetail;
   onCancel: () => void;
   onRetry: () => void;
   busy: boolean;
   externalProvider: boolean;
   externalTrafficAcknowledged: boolean;
+  providerHost?: string;
   onExternalTrafficAcknowledged: (value: boolean) => void;
 }) {
   const playerRef = useRef<HTMLAudioElement>(null);
@@ -47,6 +48,7 @@ export function TranscriptViewer({ detail, onCancel, onRetry, busy, externalProv
               type="button"
               onClick={onRetry}
               disabled={busy || (externalProvider && !externalTrafficAcknowledged)}
+              disabled={busy || (externalProvider && !externalTrafficAcknowledged)}
             >
               Retry
             </button>
@@ -55,14 +57,14 @@ export function TranscriptViewer({ detail, onCancel, onRetry, busy, externalProv
       </header>
 
       {externalProvider && (detail.status === "failed" || detail.status === "cancelled") ? (
-        <label className="rights-confirmation">
+        <label className="rights-confirmation external-confirmation detail-external-confirmation">
           <input
             type="checkbox"
             checked={externalTrafficAcknowledged}
             onChange={(event) => onExternalTrafficAcknowledged(event.target.checked)}
             disabled={busy}
           />
-          I acknowledge that retrying will send media data to the external provider.
+          Acknowledge retry traffic to {providerHost ?? "the external provider endpoint"}.
         </label>
       ) : null}
 

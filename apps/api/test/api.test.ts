@@ -335,6 +335,34 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
     const externalBody = await externalResponse.json() as { error: { message?: string } };
     assert.match(externalBody.error.message ?? "", /requires explicit acknowledgement/i);
 
+    const acknowledgedExternalResponse = await fetch(`${baseUrl}/jobs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        workspaceId: workspace.id,
+        mediaId: media.id,
+        goal: "Summarize",
+        provider: "openai-compatible",
+        externalTrafficAcknowledged: true,
+      }),
+    });
+    assert.equal(acknowledgedExternalResponse.status, 201);
+    const acknowledgedExternalJob = await acknowledgedExternalResponse.json() as { id: string };
+    const cancelledExternalResponse = await fetch(
+      `${baseUrl}/jobs/${acknowledgedExternalJob.id}/cancel?workspaceId=${encodeURIComponent(workspace.id)}`,
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) },
+    );
+    assert.equal(cancelledExternalResponse.status, 200);
+    const retriedExternalResponse = await fetch(
+      `${baseUrl}/jobs/${acknowledgedExternalJob.id}/retry?workspaceId=${encodeURIComponent(workspace.id)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ externalTrafficAcknowledged: true }),
+      },
+    );
+    assert.equal(retriedExternalResponse.status, 201);
+
     const mismatchMediaForm = new FormData();
     mismatchMediaForm.set("file", new Blob(["other media"], { type: "video/mp4" }), "other.mp4");
     mismatchMediaForm.set("workspaceId", workspace.id);
