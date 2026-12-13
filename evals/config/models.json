@@ -1,0 +1,30 @@
+{
+  "prompt": {
+    "id": "grounded-output-v1",
+    "path": "evals/prompts/grounded-output-v1.txt",
+    "version": "1.0.0"
+  },
+  "dataset": {
+    "id": "media-transformer-evals",
+    "path": "evals/fixtures/dataset-v1.json",
+    "version": "1.0.0"
+  },
+  "providers": [
+    {
+      "id": "ollama-local",
+      "kind": "local",
+      "model": "llama3.1",
+      "endpoint": "http://127.0.0.1:11434",
+      "externalTraffic": false
+    },
+    {
+      "id": "openai-compatible-external",
+      "kind": "openai-compatible",
+      "modelEnvironment": "MEDIA_TRANSFORMER_EVAL_MODEL",
+      "apiBaseEnvironment": "MEDIA_TRANSFORMER_EVAL_API_BASE",
+      "apiKeyEnvironment": "MEDIA_TRANSFORMER_EVAL_API_KEY",
+      "externalTraffic": true,
+      "optInEnvironment": "MEDIA_TRANSFORMER_EVAL_EXTERNAL=1"
+    }
+  ]
+}
