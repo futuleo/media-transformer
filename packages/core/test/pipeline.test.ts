@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { SQLiteStore, runMediaJob } from "../src/index.js";
+import { SQLiteStore, runMediaJob, parseOutputContent } from "../src/index.js";
 import type { ChatProvider, Job, Media, TranscriptSegment, Transcriber } from "../src/types.js";
 
 test("job generates a timestamp-linked checklist", async () => {
@@ -61,5 +61,56 @@ test("job generates a timestamp-linked checklist", async () => {
   assert.equal(output.format, "checklist");
   assert.equal(store.getJob("job-1")?.status, "completed");
   assert.equal(store.listEvidence("media-1")[0].startSeconds, 12);
+  store.close();
+});
+
+test("malformed provider sections use a structured fallback", () => {
+  for (const response of [
+    '{"sections":null}',
+    '{"sections":[null]}',
+    '{"sections":[{"title":42,"content":false,"evidence_ids":"ev:1"}]}',
+    '{"sections":[{"title":"Valid","content":"Text","evidence_ids":[]},null]}',
+  ]) {
+    const output = parseOutputContent(response);
+    const sections = output.sections as Array<Record<string, unknown>>;
+    assert.equal(sections.length, 1);
+    assert.equal(typeof sections[0].title, "string");
+    assert.equal(typeof sections[0].content, "string");
+  }
+});
+
+test("cancellation and retry invalidate stale executions atomically", () => {
+  const directory = mkdtempSync(join(tmpdir(), "media-transformer-cas-"));
+  const store = new SQLiteStore(join(directory, "cas.db"));
+  const now = new Date().toISOString();
+  store.addMedia({
+    id: "media-cas",
+    originalName: "cas.mp4",
+    path: "/tmp/cas.mp4",
+    sha256: "sha",
+    createdAt: now,
+  });
+  store.addJob({
+    id: "job-cas",
+    executionId: "execution-1",
+    mediaId: "media-cas",
+    status: "queued",
+    goal: "Test cancellation",
+    outputFormat: "summary",
+    provider: "ollama",
+    progress: 0,
+    stages: {},
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  assert.equal(store.claimJobExecution("job-cas", "execution-1"), true);
+  assert.equal(store.cancelJobIfExecution("job-cas", "execution-1"), true);
+  assert.equal(store.isJobExecutionCurrent("job-cas", "execution-1"), false);
+  assert.equal(store.updateJobIfExecution("job-cas", "execution-1", { progress: 1 }), false);
+
+  const executionId = store.retryJobWithNewExecution("job-cas");
+  assert.equal(typeof executionId, "string");
+  assert.equal(store.isJobExecutionCurrent("job-cas", "execution-1"), false);
   store.close();
 });
