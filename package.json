@@ -20,7 +20,7 @@
     "eval": "promptfoo eval -c evals/promptfoo.yaml",
     "test:eval-provider": "node --test evals/providers/*.test.mjs",
     "test:eval-mlflow": "node --test evals/mlflow.test.mjs",
-    "eval:gate": "npm run test:eval-provider && node --test evals/gate.test.mjs && mkdir -p evals/results && PROMPTFOO_DISABLE_TELEMETRY=1 PROMPTFOO_DISABLE_UPDATE=1 PROMPTFOO_CONFIG_DIR=evals/results promptfoo eval -c evals/promptfoo.ci.yaml --no-cache --no-share --no-progress-bar --no-table --no-write -o evals/results/promptfoo-ci.json && node evals/gate.mjs",
+    "eval:gate": "npm run test:eval-provider && node --test evals/gate.test.mjs && node evals/run-gate.mjs",
     "eval:mlflow": "npm run eval:gate -- --mlflow",
     "eval:external": "test \"$MEDIA_TRANSFORMER_EVAL_EXTERNAL\" = 1 && promptfoo eval -c evals/promptfoo.external.yaml",
     "dev:mlflow": "node evals/mlflow-server.mjs",

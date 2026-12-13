@@ -1,12 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
 import { promptVars } from "./cases.mjs";
 import { evaluateOutput } from "./assertions.mjs";
 import { parseCatalog } from "./catalog.mjs";
 
 const formats = ["summary", "presentation", "checklist", "training", "research"];
-const readJson = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
 
 function assertRenderedPrompt(prompt, fixture) {
   assert.equal(typeof prompt, "string", `${fixture.id}: missing rendered prompt`);
@@ -129,37 +126,4 @@ export function checkGate(dataset, policy, rows) {
     }
   }
   return { rates, violations };
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const args = process.argv.slice(2);
-  const trackLocally = args.length === 1 && args[0] === "--mlflow";
-  assert(args.length === 0 || trackLocally, "Usage: node evals/gate.mjs [--mlflow]");
-  const dataset = readJson("./fixtures/dataset-v3.json");
-  const models = readJson("./config/models.json");
-  const policy = readJson("./config/thresholds.json");
-  assert.equal(models.dataset.version, dataset.version);
-  assert.equal(models.dataset.path, "evals/fixtures/dataset-v3.json");
-  assert.equal(models.prompt.path, "evals/prompts/grounded-output-v2.txt");
-  const report = readJson("./results/promptfoo-ci.json");
-  const { rates, violations } = checkGate(dataset, policy, report.results?.results);
-  console.log("Promptfoo metrics:", JSON.stringify(rates));
-  if (violations.length) {
-    console.error(`Eval quality gate failed:\n${violations.join("\n")}`);
-    process.exitCode = 1;
-  } else {
-    console.log(
-      `Eval quality gate passed: ${dataset.fixtures.length} fixtures; policy v${policy.version}.`,
-    );
-  }
-  if (trackLocally) {
-    const { exportGateToMlflow } = await import("./mlflow.mjs");
-    try {
-      await exportGateToMlflow(models, rates, violations.length === 0);
-      console.log("Recorded aggregate gate results in local MLflow.");
-    } catch (error) {
-      console.error(`Local MLflow export failed: ${error.message}`);
-      process.exitCode = 1;
-    }
-  }
 }
