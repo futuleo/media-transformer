@@ -11,7 +11,9 @@ import type {
   SearchResult,
   Source,
   SourceCollection,
+  ChunkDocument,
   SourceTag,
+  SourceExtractionResult,
   TranscriptSegment,
   TranscriptionChunk,
   Workspace,
@@ -93,6 +95,20 @@ export class SQLiteStore {
         retryable INTEGER NOT NULL DEFAULT 1,
         UNIQUE(media_id, chunk_index),
         FOREIGN KEY(media_id) REFERENCES media(id)
+      );
+      CREATE TABLE IF NOT EXISTS source_chunks (
+        id TEXT PRIMARY KEY,
+        source_id TEXT NOT NULL,
+        workspace_id TEXT NOT NULL,
+        source_type TEXT NOT NULL,
+        text TEXT NOT NULL,
+        start_offset INTEGER NOT NULL,
+        end_offset INTEGER NOT NULL,
+        page_start INTEGER,
+        page_end INTEGER,
+        sha256 TEXT NOT NULL,
+        FOREIGN KEY(source_id) REFERENCES sources(id),
+        FOREIGN KEY(workspace_id) REFERENCES workspaces(id)
       );
       CREATE TABLE IF NOT EXISTS output_artifacts (
         id TEXT PRIMARY KEY,
@@ -385,6 +401,99 @@ export class SQLiteStore {
       }
     });
     transaction();
+  }
+
+  addDocumentImport(media: Media, source: Source, extraction: SourceExtractionResult): void {
+    const transaction = this.db.transaction(() => {
+      this.db
+        .prepare(
+          `
+        INSERT INTO media (
+          id, workspace_id, source_id, original_name, path, sha256,
+          duration_seconds, content_type, created_at
+        )
+        VALUES (
+          @id, @workspaceId, @sourceId, @originalName, @path, @sha256,
+          @durationSeconds, @contentType, @createdAt
+        )
+      `,
+        )
+        .run({
+          id: media.id,
+          workspaceId: media.workspaceId ?? null,
+          sourceId: source.id,
+          originalName: media.originalName,
+          path: media.path,
+          sha256: media.sha256,
+          durationSeconds: media.durationSeconds ?? null,
+          contentType: media.contentType ?? null,
+          createdAt: media.createdAt,
+        });
+      this.db
+        .prepare(
+          `
+        INSERT INTO sources (
+          id, workspace_id, name, source_type, media_id, external_uri,
+          status, created_at, updated_at
+        )
+        VALUES (
+          @id, @workspaceId, @name, @sourceType, @mediaId, @externalUri,
+          @status, @createdAt, @updatedAt
+        )
+      `,
+        )
+        .run({
+          id: source.id,
+          workspaceId: source.workspaceId,
+          name: source.name,
+          sourceType: source.sourceType,
+          mediaId: media.id,
+          externalUri: source.externalUri ?? null,
+          status: source.status,
+          createdAt: source.createdAt,
+          updatedAt: source.updatedAt,
+        });
+      const insertChunk = this.db.prepare(`
+        INSERT INTO source_chunks (
+          id, source_id, workspace_id, source_type, text,
+          start_offset, end_offset, page_start, page_end, sha256
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      for (const chunk of extraction.chunks) {
+        insertChunk.run(
+          randomUUID(),
+          chunk.sourceId,
+          chunk.workspaceId,
+          chunk.sourceType,
+          chunk.text,
+          chunk.startOffset,
+          chunk.endOffset,
+          chunk.pageStart ?? null,
+          chunk.pageEnd ?? null,
+          chunk.sha256,
+        );
+      }
+      this.reindexDocumentSource(source.id);
+    });
+    transaction();
+  }
+
+  listSourceChunks(sourceId: string): ChunkDocument[] {
+    const rows = this.db
+      .prepare("SELECT * FROM source_chunks WHERE source_id = ? ORDER BY start_offset")
+      .all(sourceId) as Array<any>;
+    return rows.map((row) => ({
+      sourceId: row.source_id,
+      workspaceId: row.workspace_id,
+      text: row.text,
+      sourceType: row.source_type,
+      startOffset: row.start_offset,
+      endOffset: row.end_offset,
+      pageStart: row.page_start ?? undefined,
+      pageEnd: row.page_end ?? undefined,
+      sha256: row.sha256,
+    }));
   }
 
   listMedia(): Media[] {
@@ -941,6 +1050,25 @@ export class SQLiteStore {
     `,
       )
       .run(mediaId);
+  }
+
+  private reindexDocumentSource(sourceId: string): void {
+    this.db.prepare("DELETE FROM content_search WHERE source_id = ?").run(sourceId);
+    this.db
+      .prepare(
+        `
+      INSERT INTO content_search (
+        entity_type, entity_id, workspace_id, source_id, media_id, job_id,
+        start_seconds, end_seconds, content
+      )
+      SELECT 'document', sc.id, sc.workspace_id, sc.source_id,
+        s.media_id, NULL, NULL, NULL, sc.text
+      FROM source_chunks sc
+      JOIN sources s ON s.id = sc.source_id
+      WHERE sc.source_id = ?
+    `,
+      )
+      .run(sourceId);
   }
 
   getSource(id: string): Source | undefined {
