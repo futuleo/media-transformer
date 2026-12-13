@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Query } from "@nestjs/common";
+import { BadRequestException, Controller, Get, Param, Query } from "@nestjs/common";
 import type { SearchResultDto, SourceDto } from "./dto.js";
 import { StorageService } from "./storage.service.js";
 import { WorkspaceService } from "./workspace.service.js";
@@ -23,13 +23,20 @@ export class SourceController {
     @Query("workspaceId") workspaceId?: string,
   ): SearchResultDto[] {
     if (workspaceId) this.workspaces.get(workspaceId);
-    return this.storage.store.searchContent(query ?? "", workspaceId);
+    return this.storage.store.search(query ?? "", workspaceId);
   }
 
   @Get(":id")
-  get(@Param("id") id: string): SourceDto {
+  get(
+    @Param("id") id: string,
+    @Query("workspaceId") workspaceId?: string,
+  ): SourceDto {
+    if (!workspaceId) throw new BadRequestException("workspaceId is required");
     const source = this.storage.store.getSource(id);
     if (!source) throw new NotFoundException("Source not found");
+    if (workspaceId && source.workspaceId !== workspaceId) {
+      throw new NotFoundException("Source not found");
+    }
     return source;
   }
 }

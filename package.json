@@ -20,7 +20,8 @@
     "node": ">=22"
   },
   "devDependencies": {
-    "promptfoo": "^0.128.0"
+    "drizzle-orm": "0.45.3",
+    "promptfoo": "0.128.0"
   },
   "optionalDependencies": {
     "@rollup/rollup-linux-x64-gnu": "4.70.2"

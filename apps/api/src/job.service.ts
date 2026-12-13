@@ -64,7 +64,10 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
       : this.storage.store.listMedia()[0];
     if (!media) throw new NotFoundException("Media not found");
 
-    const workspaceId = dto.workspaceId ?? media.workspaceId;
+    const workspaceId =
+      dto.workspaceId ??
+      media.workspaceId ??
+      this.storage.store.ensureDefaultWorkspace().id;
     if (workspaceId && !this.storage.store.getWorkspace(workspaceId)) {
       throw new NotFoundException("Workspace not found");
     }
@@ -113,12 +116,14 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
     return this.storage.store.getJob(id) ?? job;
   }
 
-  list(): Job[] {
-    return this.storage.store.listJobs();
+  list(workspaceId?: string): Job[] {
+    return this.storage.store.listJobs().filter(
+      (job) => !workspaceId || job.workspaceId === workspaceId,
+    );
   }
 
-  get(id: string): JobDetailDto {
-    const job = this.requireJob(id);
+  get(id: string, workspaceId?: string): JobDetailDto {
+    const job = this.requireJob(id, workspaceId);
     const output = this.storage.store.getOutput(id);
     return {
       ...job,
@@ -129,8 +134,8 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  progress(id: string): JobProgressDto {
-    const job = this.requireJob(id);
+  progress(id: string, workspaceId?: string): JobProgressDto {
+    const job = this.requireJob(id, workspaceId);
     return {
       id: job.id,
       status: job.status,
@@ -140,15 +145,15 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  artifact(id: string): ArtifactDto {
-    this.requireJob(id);
+  artifact(id: string, workspaceId?: string): ArtifactDto {
+    this.requireJob(id, workspaceId);
     const output = this.storage.store.getOutput(id);
     if (!output) throw new NotFoundException("Artifact not found");
     return output;
   }
 
-  cancel(id: string, reason?: string): Job {
-    const job = this.requireJob(id);
+  cancel(id: string, reason?: string, workspaceId?: string): Job {
+    const job = this.requireJob(id, workspaceId);
     if (typeof reason !== "undefined" && typeof reason !== "string") {
       throw new BadRequestException("Reason must be a string");
     }
@@ -163,8 +168,8 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
     return cancelled;
   }
 
-  retry(id: string): Job {
-    const job = this.requireJob(id);
+  retry(id: string, workspaceId?: string): Job {
+    const job = this.requireJob(id, workspaceId);
     if (job.status !== "failed" && job.status !== "cancelled") {
       throw new BadRequestException(`Job cannot be retried from ${job.status}`);
     }
@@ -178,9 +183,12 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  private requireJob(id: string): Job {
+  private requireJob(id: string, workspaceId?: string): Job {
     const job = this.storage.store.getJob(id);
     if (!job) throw new NotFoundException("Job not found");
+    if (workspaceId && job.workspaceId !== workspaceId) {
+      throw new NotFoundException("Job not found");
+    }
     return job;
   }
 
@@ -195,7 +203,7 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
       await runMediaJob(
         this.storage.store,
         jobId,
-        this.providers.createTranscriber(),
+        this.providers.createTranscriber(job.mediaId),
         this.providers.createProvider(job.provider),
         { signal: controller.signal },
       );

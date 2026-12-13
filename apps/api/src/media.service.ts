@@ -1,10 +1,16 @@
-import { BadRequestException, Injectable } from "@nestjs/common";
+import { BadRequestException, HttpException, Injectable, NotFoundException } from "@nestjs/common";
 import { randomUUID, createHash } from "node:crypto";
 import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Media } from "@media-transformer/core";
+import {
+  importYouTubeCaptions,
+  parseVtt,
+  sha256CaptionVtt,
+  YouTubeSourceError,
+} from "@media-transformer/adapters";
 import { StorageService } from "./storage.service.js";
-import { MediaDto, toMediaDto } from "./dto.js";
+import { ImportUrlDto, MediaDto, toMediaDto } from "./dto.js";
 
 @Injectable()
 export class MediaService {
@@ -16,23 +22,39 @@ export class MediaService {
     mkdirSync(this.mediaDir, { recursive: true });
   }
 
-  list(): MediaDto[] {
-    return this.storage.store.listMedia().map(toMediaDto);
+  list(workspaceId?: string): MediaDto[] {
+    return this.storage.store.listMedia()
+      .filter((media) => !workspaceId || media.workspaceId === workspaceId)
+      .map(toMediaDto);
   }
 
   get(id: string): Media | undefined {
     return this.storage.store.getMedia(id);
   }
 
-  upload(file: Express.Multer.File | undefined): MediaDto {
+  requireFile(id: string): string {
+    const media = this.get(id);
+    if (!media) throw new NotFoundException("Media not found");
+    return media.path;
+  }
+
+  upload(file: Express.Multer.File | undefined, workspaceId?: string): MediaDto {
     if (!file) throw new BadRequestException("File is required");
+    const resolvedWorkspaceId =
+      workspaceId ?? this.storage.store.ensureDefaultWorkspace().id;
+    if (!this.storage.store.getWorkspace(resolvedWorkspaceId)) {
+      throw new NotFoundException("Workspace not found");
+    }
     const id = randomUUID();
+    const sourceId = `source-${id}`;
     const safeName = file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_");
     const path = resolve(this.mediaDir, `${id}-${safeName}`);
     writeFileSync(path, file.buffer);
 
     const media: Media = {
       id,
+      workspaceId: resolvedWorkspaceId,
+      sourceId,
       originalName: file.originalname,
       path,
       sha256: createHash("sha256").update(file.buffer).digest("hex"),
@@ -41,10 +63,98 @@ export class MediaService {
     };
     try {
       this.storage.store.addMedia(media);
+      this.storage.store.createSource({
+        id: sourceId,
+        workspaceId: resolvedWorkspaceId,
+        name: media.originalName,
+        sourceType: "media",
+        mediaId: media.id,
+        status: "ready",
+        createdAt: media.createdAt,
+        updatedAt: media.createdAt,
+      });
     } catch (error) {
       unlinkSync(path);
       throw error;
     }
     return toMediaDto(media);
+  }
+
+  async importUrl(dto: ImportUrlDto): Promise<MediaDto> {
+    const workspaceId = dto.workspaceId
+      ? dto.workspaceId
+      : this.storage.store.ensureDefaultWorkspace().id;
+    if (!this.storage.store.getWorkspace(workspaceId)) {
+      throw new NotFoundException("Workspace not found");
+    }
+
+    let imported: Awaited<ReturnType<typeof importYouTubeCaptions>>;
+    try {
+      imported = await importYouTubeCaptions(
+        dto.url,
+        dto.rightsConfirmed,
+      );
+    } catch (error) {
+      throw this.mapYouTubeError(error);
+    }
+    return this.completeImportUrl(dto, workspaceId, imported);
+  }
+
+  private completeImportUrl(
+    dto: ImportUrlDto,
+    workspaceId: string,
+    imported: Awaited<ReturnType<typeof importYouTubeCaptions>>,
+  ): MediaDto {
+    const id = randomUUID();
+    const now = new Date().toISOString();
+    const sourceId = `source-${id}`;
+    const safeName = `${imported.videoId}.vtt`;
+    const path = resolve(this.mediaDir, `${id}-${safeName}`);
+    writeFileSync(path, imported.vtt, "utf8");
+
+    const media: Media = {
+      id,
+      workspaceId,
+      sourceId,
+      originalName: `${imported.title}.vtt`,
+      path,
+      sha256: sha256CaptionVtt(imported.vtt),
+      durationSeconds: imported.durationSeconds,
+      contentType: "text/vtt",
+      createdAt: now,
+    };
+    try {
+      const source = {
+        id: sourceId,
+        workspaceId,
+        name: imported.title,
+        sourceType: "url" as const,
+        mediaId: id,
+        externalUri: dto.url.trim(),
+        status: "ready" as const,
+        createdAt: now,
+        updatedAt: now,
+      };
+      const segments = parseVtt(imported.vtt, id);
+      this.storage.store.addUrlImport(media, source, segments);
+    } catch (error) {
+      unlinkSync(path);
+      throw error;
+    }
+    return toMediaDto(media);
+  }
+
+  private mapYouTubeError(error: unknown): HttpException {
+    if (error instanceof YouTubeSourceError) {
+      return new HttpException({
+        code: error.code,
+        message: error.message,
+        details: error.details,
+      }, error.status);
+    }
+    return new HttpException({
+      code: "YOUTUBE_API_ERROR",
+      message: "YouTube import failed",
+    }, 502);
   }
 }

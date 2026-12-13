@@ -55,6 +55,47 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
     const workspace = await workspaceResponse.json() as { id: string; name: string };
     assert.equal(workspace.name, "Engineering");
 
+    const invalidUrl = await fetch(`${baseUrl}/media/url`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        url: "https://example.com/video",
+        workspaceId: workspace.id,
+        rightsConfirmed: true,
+      }),
+    });
+    assert.equal(invalidUrl.status, 400);
+    const invalidUrlBody = await invalidUrl.json() as { error: { code: string } };
+    assert.equal(invalidUrlBody.error.code, "INVALID_YOUTUBE_URL");
+
+    const deniedRights = await fetch(`${baseUrl}/media/url`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        url: "https://youtu.be/dQw4w9WgXcQ",
+        workspaceId: workspace.id,
+        rightsConfirmed: false,
+      }),
+    });
+    assert.equal(deniedRights.status, 403);
+    const deniedRightsBody = await deniedRights.json() as { error: { code: string } };
+    assert.equal(deniedRightsBody.error.code, "RIGHTS_NOT_CONFIRMED");
+
+    delete process.env.YOUTUBE_API_KEY;
+    delete process.env.YOUTUBE_ACCESS_TOKEN;
+    const missingCredentials = await fetch(`${baseUrl}/media/url`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        url: "https://youtu.be/dQw4w9WgXcQ",
+        workspaceId: workspace.id,
+        rightsConfirmed: true,
+      }),
+    });
+    assert.equal(missingCredentials.status, 503);
+    const missingCredentialsBody = await missingCredentials.json() as { error: { code: string } };
+    assert.equal(missingCredentialsBody.error.code, "MISSING_YOUTUBE_CREDENTIALS");
+
     const sourceResponse = await fetch(`${baseUrl}/workspaces/${workspace.id}/sources`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -141,12 +182,12 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       assert.notEqual(retriedJob.id, job.id);
     }
 
-    const missing = await fetch(`${baseUrl}/jobs/not-found`);
+    const missing = await fetch(`${baseUrl}/jobs/not-found?workspaceId=${encodeURIComponent(workspace.id)}`);
     assert.equal(missing.status, 404);
     const missingBody = await missing.json() as { error: { code: string } };
     assert.equal(missingBody.error.code, "NOT_FOUND");
 
-    const artifact = await fetch(`${baseUrl}/artifacts/${job.id}`);
+    const artifact = await fetch(`${baseUrl}/artifacts/${job.id}?workspaceId=${encodeURIComponent(workspace.id)}`);
     assert.equal(artifact.status, 404);
   } catch (error) {
     console.error("API test assertion failed", error);

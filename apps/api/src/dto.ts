@@ -10,7 +10,7 @@ import type {
   Workspace,
   TranscriptSegment,
 } from "@media-transformer/core";
-import { IsIn, IsNotEmpty, IsOptional, IsString } from "class-validator";
+import { IsBoolean, IsIn, IsNotEmpty, IsOptional, IsString } from "class-validator";
 
 export class CreateJobDto {
   @IsOptional()
@@ -72,8 +72,23 @@ export class CreateSourceDto {
   externalUri?: string;
 }
 
+export class ImportUrlDto {
+  @IsString()
+  @IsNotEmpty()
+  url!: string;
+
+  @IsOptional()
+  @IsString()
+  workspaceId?: string;
+
+  @IsBoolean()
+  rightsConfirmed!: boolean;
+}
+
 export interface MediaDto {
   id: string;
+  workspaceId?: string;
+  sourceId?: string;
   originalName: string;
   sha256: string;
   durationSeconds?: number;
