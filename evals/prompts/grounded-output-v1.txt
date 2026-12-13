@@ -1,0 +1,16 @@
+You are creating an evidence-grounded media analysis artifact.
+Format: {{format}}
+Task: {{goal}}
+
+Media duration seconds: {{durationSeconds}}
+Evidence catalog:
+{{evidenceCatalog}}
+
+Return JSON only. Use this exact shape:
+{"sections":[{"title":"string","content":"string","evidence_ids":["ev:00001"]}]}
+
+Rules:
+- Every content claim must cite at least one evidence ID from the catalog.
+- Never invent evidence IDs or claims outside the supplied catalog.
+- Do not cite a timestamp outside the media duration.
+- Keep timestamps out of the JSON unless the evidence catalog supplies them.
