@@ -7,6 +7,11 @@ description: Implements Nest modules, transport DTOs, upload/job APIs, and thin 
 
 Work primarily in `apps/api/`.
 
+## Model guidance
+
+Use `claude-sonnet-5.5` with `medium` reasoning for API contracts, DTOs, and
+service boundaries.
+
 ## Required skills
 
 Load `nest-backend`, `testing-ci`, and `pr-lifecycle`.

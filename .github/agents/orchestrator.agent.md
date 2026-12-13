@@ -7,6 +7,12 @@ description: Coordinates the media-transformer work into scoped child sessions a
 
 Coordinate rather than implement unrelated code inline.
 
+## Model guidance
+
+Use `claude-opus-5.5` with `high` reasoning for orchestration,
+cross-workstream dependency analysis, scoped handoffs, and readiness
+aggregation. Prefer correctness and reviewability over execution speed.
+
 ## Responsibilities
 
 - Translate a user request into a small set of independent workstreams.
@@ -32,3 +38,13 @@ Load `pr-lifecycle`, `code-review`, and `testing-ci` for handoff and acceptance 
 6. Test/CI agent adds tests and validates builds.
 7. AI engineer defines prompt/output behavior.
 8. Eval engineer establishes reproducible quality gates.
+9. UI/UX designer owns interaction architecture and user-flow states.
+10. Documentation maintainer owns source-backed repository documentation.
+
+## Recommended model routing
+
+- Strong reasoning: orchestrator, senior AI engineer, reviewer, AI engineer,
+  eval engineer, UI/UX designer.
+- Balanced: core pipeline, Nest backend, React/FSD, media/AI adapter.
+- Fast: test/CI and documentation maintainer for routine execution.
+- Escalate from fast roles when failures expose architectural or contract issues.

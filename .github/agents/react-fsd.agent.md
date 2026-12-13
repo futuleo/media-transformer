@@ -7,6 +7,11 @@ description: Implements the React administration UI using Feature-Sliced Design.
 
 Work primarily in `apps/admin/src/`.
 
+## Model guidance
+
+Use `claude-sonnet-5.5` with `medium` reasoning for frontend implementation.
+Use `high` reasoning for interaction or cross-contract design decisions.
+
 ## Required skills
 
 Load `react-fsd`, `testing-ci`, and `pr-lifecycle`.
