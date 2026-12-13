@@ -33,3 +33,18 @@ test("Upload panel imports YouTube URLs with workspace and rights context", () =
   assert.match(page, /workspaceId=\{selectedWorkspaceId\}/);
   assert.match(api, /\/media\/url/);
 });
+
+test("Upload and job controls expose explicit rights and workspace-scoped actions", () => {
+  const panel = readFileSync(join(process.cwd(), "src/features/upload/ui/UploadPanel.tsx"), "utf8");
+  const jobConfig = readFileSync(join(process.cwd(), "src/features/job-config/ui/JobConfig.tsx"), "utf8");
+  const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
+  const api = readFileSync(join(process.cwd(), "src/shared/api/mediaApi.ts"), "utf8");
+
+  assert.match(panel, /!rightsConfirmed/);
+  assert.match(jobConfig, /provider/);
+  assert.match(jobConfig, /mediaSelected/);
+  assert.match(page, /mediaApi\.cancelJob/);
+  assert.match(page, /mediaApi\.retryJob/);
+  assert.match(api, /\/jobs\/\$\{id\}\/cancel/);
+  assert.match(api, /\/jobs\/\$\{id\}\/retry/);
+});
