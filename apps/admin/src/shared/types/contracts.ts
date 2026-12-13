@@ -32,8 +32,7 @@ export interface Media {
 export interface Job {
   id: string;
   workspaceId?: string;
-  /** All input sources of the outcome; absent on jobs created before multi-source outcomes. */
-  sourceIds?: string[];
+  /** Primary source for legacy jobs and primary-source fallbacks. */
   sourceId?: string;
   /** Every source selected for the outcome; sourceId is the primary one. */
   sourceIds?: string[];
