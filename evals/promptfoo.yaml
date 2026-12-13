@@ -4,18 +4,8 @@ prompts:
   - file://prompts/grounded-output-v1.txt
 
 providers:
-  - id: http
-    config:
-      url: http://127.0.0.1:11434/api/generate
-      method: POST
-      responseParser: "json.response"
-      headers:
-        Content-Type: application/json
-      body:
-        model: llama3.1
-        prompt: "{{prompt}}"
-        stream: false
-        format: json
+  - id: file://providers/ollama.mjs
+    label: ollama-local
 
 tests:
   - description: Summary format and short evidence edge
