@@ -4,8 +4,12 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type {
   Evidence,
+  ChunkSearchResult,
+  IngestStage,
   Job,
   Media,
+  NormalizedDocument,
+  NormalizedChunk,
   OutputArtifact,
   OutputFormat,
   SearchResult,
@@ -273,6 +277,35 @@ export class SQLiteStore {
         NULL, NULL, oa.content_json
       FROM output_artifacts oa
       JOIN jobs j ON j.id = oa.job_id;
+
+      DELETE FROM chunk_search;
+      INSERT INTO chunk_search (
+        content, workspace_id, source_id, document_id, chunk_id
+      )
+      SELECT content, workspace_id, source_id, document_id, id
+      FROM normalized_chunks;
+
+      CREATE TRIGGER IF NOT EXISTS chunk_search_insert
+      AFTER INSERT ON normalized_chunks BEGIN
+        INSERT INTO chunk_search (
+          content, workspace_id, source_id, document_id, chunk_id
+        ) VALUES (
+          NEW.content, NEW.workspace_id, NEW.source_id, NEW.document_id, NEW.id
+        );
+      END;
+      CREATE TRIGGER IF NOT EXISTS chunk_search_delete
+      AFTER DELETE ON normalized_chunks BEGIN
+        DELETE FROM chunk_search WHERE chunk_id = OLD.id;
+      END;
+      CREATE TRIGGER IF NOT EXISTS chunk_search_update
+      AFTER UPDATE ON normalized_chunks BEGIN
+        DELETE FROM chunk_search WHERE chunk_id = OLD.id;
+        INSERT INTO chunk_search (
+          content, workspace_id, source_id, document_id, chunk_id
+        ) VALUES (
+          NEW.content, NEW.workspace_id, NEW.source_id, NEW.document_id, NEW.id
+        );
+      END;
     `);
   }
 
@@ -398,16 +431,18 @@ export class SQLiteStore {
     this.db.prepare(`
       INSERT INTO jobs
       (id, workspace_id, source_id, media_id, status, goal, output_format, provider,
-       progress, error, stages, created_at, updated_at)
+       rag_mode, rag_top_k, progress, error, stages, created_at, updated_at)
       VALUES (
         @id, @workspaceId, @sourceId, @mediaId, @status, @goal, @outputFormat,
-        @provider, @progress, @error, @stages, @createdAt, @updatedAt
+        @provider, @ragMode, @ragTopK, @progress, @error, @stages, @createdAt, @updatedAt
       )
     `).run({
       id: job.id,
       workspaceId: job.workspaceId ?? null,
       sourceId: job.sourceId ?? null,
       mediaId: job.mediaId,
+      ragMode: job.ragMode ? 1 : 0,
+      ragTopK: job.ragTopK ?? 8,
       status: job.status,
       goal: job.goal,
       outputFormat: job.outputFormat,
@@ -621,6 +656,144 @@ export class SQLiteStore {
     transaction();
   }
 
+  replaceRagEvidence(jobId: string, items: Evidence[]): void {
+    const job = this.getJob(jobId);
+    if (!job?.workspaceId) throw new Error("RAG job workspace is required");
+    const transaction = this.db.transaction(() => {
+      this.db.prepare("DELETE FROM rag_evidence WHERE job_id = ?").run(jobId);
+      const insert = this.db.prepare(`
+        INSERT INTO rag_evidence (
+          id, workspace_id, source_id, document_id, chunk_id, job_id,
+          offset_start, offset_end, page_start, page_end, start_seconds,
+          end_seconds, excerpt, confidence, created_at
+        )
+        VALUES (
+          @id, @workspaceId, @sourceId, @documentId, @chunkId, @jobId,
+          @offsetStart, @offsetEnd, @pageStart, @pageEnd, @startSeconds,
+          @endSeconds, @excerpt, @confidence, @createdAt
+        )
+      `);
+      for (const item of items) {
+        if (
+          !item.sourceId
+          || !item.documentId
+          || !item.chunkId
+          || item.offsetStart === undefined
+          || item.offsetEnd === undefined
+          || item.offsetEnd <= item.offsetStart
+        ) {
+          throw new Error("Invalid RAG evidence");
+        }
+        const chunk = this.db.prepare(`
+          SELECT c.workspace_id, c.source_id, c.document_id,
+            c.offset_start AS chunk_offset_start,
+            c.offset_end AS chunk_offset_end,
+            c.page_start AS chunk_page_start,
+            c.page_end AS chunk_page_end,
+            c.start_seconds AS chunk_start_seconds,
+            c.end_seconds AS chunk_end_seconds,
+            d.char_length AS document_char_length,
+            d.page_count AS document_page_count,
+            d.duration_seconds AS document_duration_seconds
+          FROM normalized_chunks c
+          JOIN normalized_documents d ON d.id = c.document_id
+          WHERE c.id = ?
+        `).get(item.chunkId) as
+          | {
+              workspace_id: string;
+              source_id: string;
+              document_id: string;
+              chunk_offset_start: number;
+              chunk_offset_end: number;
+              chunk_page_start: number | null;
+              chunk_page_end: number | null;
+              chunk_start_seconds: number | null;
+              chunk_end_seconds: number | null;
+              document_char_length: number | null;
+              document_page_count: number | null;
+              document_duration_seconds: number | null;
+            }
+          | undefined;
+        if (
+          !chunk
+          || chunk.workspace_id !== job.workspaceId
+          || chunk.source_id !== item.sourceId
+          || chunk.document_id !== item.documentId
+        ) {
+          throw new Error("RAG evidence leaks outside the retrieval workspace");
+        }
+        if (
+          item.offsetStart < chunk.chunk_offset_start
+          || item.offsetEnd > chunk.chunk_offset_end
+          || (chunk.document_char_length !== null
+            && item.offsetEnd > chunk.document_char_length)
+          || (item.pageStart !== undefined
+            && chunk.chunk_page_start !== null
+            && item.pageStart < chunk.chunk_page_start)
+          || (item.pageEnd !== undefined
+            && chunk.chunk_page_end !== null
+            && item.pageEnd > chunk.chunk_page_end)
+          || (chunk.document_page_count !== null
+            && ((item.pageStart !== undefined && item.pageStart > chunk.document_page_count)
+              || (item.pageEnd !== undefined && item.pageEnd > chunk.document_page_count)))
+          || (item.startSeconds !== undefined
+            && chunk.chunk_start_seconds !== null
+            && item.startSeconds < chunk.chunk_start_seconds)
+          || (item.endSeconds !== undefined
+            && chunk.chunk_end_seconds !== null
+            && item.endSeconds > chunk.chunk_end_seconds)
+          || (chunk.document_duration_seconds !== null
+            && item.endSeconds !== undefined
+            && item.endSeconds > chunk.document_duration_seconds)
+        ) {
+          throw new Error("RAG evidence exceeds persisted chunk bounds");
+        }
+        insert.run({
+          id: item.id,
+          workspaceId: job.workspaceId,
+          sourceId: item.sourceId,
+          documentId: item.documentId,
+          chunkId: item.chunkId,
+          jobId,
+          offsetStart: item.offsetStart,
+          offsetEnd: item.offsetEnd,
+          pageStart: item.pageStart ?? null,
+          pageEnd: item.pageEnd ?? null,
+          startSeconds: item.startSeconds ?? null,
+          endSeconds: item.endSeconds ?? null,
+          excerpt: item.excerpt,
+          confidence: item.confidence,
+          createdAt: new Date().toISOString(),
+        });
+      }
+    });
+    transaction();
+  }
+
+  listRagEvidence(jobId: string): Evidence[] {
+    const rows = this.db.prepare(`
+      SELECT * FROM rag_evidence
+      WHERE job_id = ?
+      ORDER BY offset_start, chunk_id
+    `).all(jobId) as Array<any>;
+    return rows.map((row) => ({
+      id: row.id,
+      jobId: row.job_id ?? undefined,
+      sourceId: row.source_id,
+      documentId: row.document_id,
+      chunkId: row.chunk_id,
+      evidenceKind: "text",
+      offsetStart: row.offset_start,
+      offsetEnd: row.offset_end,
+      pageStart: row.page_start ?? undefined,
+      pageEnd: row.page_end ?? undefined,
+      startSeconds: row.start_seconds ?? undefined,
+      endSeconds: row.end_seconds ?? undefined,
+      excerpt: row.excerpt,
+      confidence: row.confidence,
+    }));
+  }
+
   listEvidence(mediaId: string): Evidence[] {
     const rows = this.db.prepare(
       "SELECT * FROM evidence WHERE media_id = ? ORDER BY start_seconds",
@@ -649,6 +822,276 @@ export class SQLiteStore {
       excerpt: row.excerpt,
       confidence: row.confidence,
     }));
+  }
+
+  createNormalizedDocument(document: NormalizedDocument): NormalizedDocument {
+    const workspace = this.getWorkspace(document.workspaceId);
+    if (!workspace) throw new Error("Workspace not found");
+    const source = this.getSource(document.sourceId);
+    if (!source) throw new Error("Source not found");
+    if (source.workspaceId !== document.workspaceId) {
+      throw new Error("Source belongs to another workspace");
+    }
+    this.db.prepare(`
+      INSERT INTO normalized_documents (
+        id, workspace_id, source_id, name, source_type, sha256, path,
+        mime_type, char_length, page_count, duration_seconds, status,
+        created_at, updated_at
+      )
+      VALUES (
+        @id, @workspaceId, @sourceId, @name, @sourceType, @sha256, @path,
+        @mimeType, @charLength, @pageCount, @durationSeconds, @status,
+        @createdAt, @updatedAt
+      )
+    `).run({
+      id: document.id,
+      workspaceId: document.workspaceId,
+      sourceId: document.sourceId,
+      name: document.name,
+      sourceType: document.sourceType,
+      sha256: document.sha256,
+      path: document.path ?? null,
+      mimeType: document.mimeType ?? null,
+      charLength: document.charLength ?? null,
+      pageCount: document.pageCount ?? null,
+      durationSeconds: document.durationSeconds ?? null,
+      status: document.status,
+      createdAt: document.createdAt,
+      updatedAt: document.updatedAt,
+    });
+    return this.getNormalizedDocument(document.id) ?? document;
+  }
+
+  getNormalizedDocument(id: string): NormalizedDocument | undefined {
+    const row = this.db.prepare(
+      "SELECT * FROM normalized_documents WHERE id = ?",
+    ).get(id) as any;
+    return row ? this.mapNormalizedDocument(row) : undefined;
+  }
+
+  updateNormalizedDocument(
+    id: string,
+    update: Partial<Pick<NormalizedDocument, "status" | "charLength" | "pageCount" | "durationSeconds" | "updatedAt">>,
+  ): void {
+    const fields: string[] = [];
+    const values: Record<string, unknown> = { id };
+    if (update.status !== undefined) {
+      fields.push("status = @status");
+      values.status = update.status;
+    }
+    if (update.charLength !== undefined) {
+      fields.push("char_length = @charLength");
+      values.charLength = update.charLength;
+    }
+    if (update.pageCount !== undefined) {
+      fields.push("page_count = @pageCount");
+      values.pageCount = update.pageCount;
+    }
+    if (update.durationSeconds !== undefined) {
+      fields.push("duration_seconds = @durationSeconds");
+      values.durationSeconds = update.durationSeconds;
+    }
+    fields.push("updated_at = @updatedAt");
+    values.updatedAt = update.updatedAt ?? new Date().toISOString();
+    this.db.prepare(
+      `UPDATE normalized_documents SET ${fields.join(", ")} WHERE id = @id`,
+    ).run(values);
+  }
+
+  replaceNormalizedChunks(chunks: NormalizedChunk[], documentIdOverride?: string): void {
+    const documentId = chunks[0]?.documentId ?? documentIdOverride;
+    if (!documentId) throw new Error("Normalized document ID is required");
+    const document = this.getNormalizedDocument(documentId);
+    if (!document) throw new Error("Normalized document not found");
+    const seenIndexes = new Set<number>();
+    for (const chunk of chunks) {
+      if (
+        chunk.workspaceId !== document.workspaceId
+        || chunk.sourceId !== document.sourceId
+        || chunk.documentId !== documentId
+        || seenIndexes.has(chunk.chunkIndex)
+        || chunk.offsetStart < 0
+        || chunk.offsetEnd <= chunk.offsetStart
+        || (document.charLength !== undefined && chunk.offsetEnd > document.charLength)
+        || (document.pageCount !== undefined
+          && chunk.pageStart !== undefined
+          && chunk.pageStart > document.pageCount)
+        || (document.pageCount !== undefined
+          && chunk.pageEnd !== undefined
+          && chunk.pageEnd > document.pageCount)
+        || (document.durationSeconds !== undefined
+          && chunk.startSeconds !== undefined
+          && chunk.startSeconds < 0)
+        || (document.durationSeconds !== undefined
+          && chunk.endSeconds !== undefined
+          && (chunk.startSeconds === undefined
+            || chunk.endSeconds <= chunk.startSeconds
+            || chunk.endSeconds > document.durationSeconds))
+        || !chunk.content.trim()
+      ) {
+        throw new Error("Invalid normalized chunk");
+      }
+      seenIndexes.add(chunk.chunkIndex);
+    }
+    const transaction = this.db.transaction(() => {
+      this.db.prepare(
+        "DELETE FROM normalized_chunks WHERE document_id = ?",
+      ).run(documentId);
+      const insert = this.db.prepare(`
+        INSERT INTO normalized_chunks (
+          id, workspace_id, source_id, document_id, chunk_index, content,
+          content_hash, offset_start, offset_end, page_start, page_end,
+          start_seconds, end_seconds, created_at
+        )
+        VALUES (
+          @id, @workspaceId, @sourceId, @documentId, @chunkIndex, @content,
+          @contentHash, @offsetStart, @offsetEnd, @pageStart, @pageEnd,
+          @startSeconds, @endSeconds, @createdAt
+        )
+      `);
+      for (const chunk of chunks) {
+        insert.run({
+          id: chunk.id,
+          workspaceId: chunk.workspaceId,
+          sourceId: chunk.sourceId,
+          documentId: chunk.documentId,
+          chunkIndex: chunk.chunkIndex,
+          content: chunk.content,
+          contentHash: chunk.contentHash,
+          offsetStart: chunk.offsetStart,
+          offsetEnd: chunk.offsetEnd,
+          pageStart: chunk.pageStart ?? null,
+          pageEnd: chunk.pageEnd ?? null,
+          startSeconds: chunk.startSeconds ?? null,
+          endSeconds: chunk.endSeconds ?? null,
+          createdAt: chunk.createdAt,
+        });
+      }
+    });
+    transaction();
+  }
+
+  listNormalizedChunks(documentId: string): NormalizedChunk[] {
+    const rows = this.db.prepare(`
+      SELECT * FROM normalized_chunks
+      WHERE document_id = ?
+      ORDER BY chunk_index
+    `).all(documentId) as Array<any>;
+    return rows.map((row) => this.mapNormalizedChunk(row));
+  }
+
+  searchChunks(
+    workspaceId: string,
+    query: string,
+    limit = 8,
+    sourceId?: string,
+  ): ChunkSearchResult[] {
+    if (!workspaceId.trim()) {
+      throw new Error("Workspace ID is required for chunk retrieval");
+    }
+    if (!this.getWorkspace(workspaceId)) {
+      throw new Error("Workspace not found");
+    }
+    const trimmed = query.trim();
+    if (!trimmed) return [];
+    if (sourceId) {
+      const source = this.getSource(sourceId);
+      if (!source || source.workspaceId !== workspaceId) {
+        throw new Error("Source does not belong to retrieval workspace");
+      }
+    }
+    const match = `"${trimmed.replace(/"/g, '""')}"`;
+    const conditions = [
+      "chunk_search MATCH @query",
+      "workspace_id = @workspaceId",
+    ];
+    const values: Record<string, unknown> = {
+      query: match,
+      workspaceId,
+      limit: Math.max(1, Math.min(limit, 50)),
+    };
+    if (sourceId) {
+      conditions.push("source_id = @sourceId");
+      values.sourceId = sourceId;
+    }
+    const rows = this.db.prepare(`
+      SELECT content, workspace_id, source_id, document_id, chunk_id,
+        bm25(chunk_search) AS rank
+      FROM chunk_search
+      WHERE ${conditions.join(" AND ")}
+      ORDER BY rank ASC
+      LIMIT @limit
+    `).all(values) as Array<any>;
+    return rows.map((row) => {
+      const chunk = this.db.prepare(
+        "SELECT * FROM normalized_chunks WHERE id = ?",
+      ).get(row.chunk_id) as any;
+      if (!chunk) throw new Error("Indexed chunk not found");
+      const mapped = this.mapNormalizedChunk(chunk);
+      return {
+        chunk: mapped,
+        rank: Number(row.rank),
+        excerpt: mapped.content.slice(0, 500),
+      };
+    });
+  }
+
+  saveIngestStage(stage: IngestStage): void {
+    this.db.prepare(`
+      INSERT INTO ingest_stages (
+        id, document_id, workspace_id, stage_name, status, input_hash,
+        output_hash, provider, model_version, progress, error_json,
+        retryable, created_at, updated_at
+      )
+      VALUES (
+        @id, @documentId, @workspaceId, @stageName, @status, @inputHash,
+        @outputHash, @provider, @modelVersion, @progress, @errorJson,
+        @retryable, @createdAt, @updatedAt
+      )
+      ON CONFLICT(document_id, stage_name) DO UPDATE SET
+        id = excluded.id,
+        status = excluded.status,
+        input_hash = excluded.input_hash,
+        output_hash = excluded.output_hash,
+        provider = excluded.provider,
+        model_version = excluded.model_version,
+        progress = excluded.progress,
+        error_json = excluded.error_json,
+        retryable = excluded.retryable,
+        updated_at = excluded.updated_at
+    `).run({
+      id: stage.id,
+      documentId: stage.documentId,
+      workspaceId: stage.workspaceId,
+      stageName: stage.stageName,
+      status: stage.status,
+      inputHash: stage.inputHash,
+      outputHash: stage.outputHash ?? null,
+      provider: stage.provider,
+      modelVersion: stage.modelVersion,
+      progress: stage.progress,
+      errorJson: stage.error ? JSON.stringify(stage.error) : null,
+      retryable: stage.retryable ? 1 : 0,
+      createdAt: stage.createdAt,
+      updatedAt: stage.updatedAt,
+    });
+  }
+
+  getIngestStage(documentId: string, stageName: string): IngestStage | undefined {
+    const row = this.db.prepare(`
+      SELECT * FROM ingest_stages
+      WHERE document_id = ? AND stage_name = ?
+    `).get(documentId, stageName) as any;
+    return row ? this.mapIngestStage(row) : undefined;
+  }
+
+  listIngestStages(documentId: string): IngestStage[] {
+    const rows = this.db.prepare(`
+      SELECT * FROM ingest_stages
+      WHERE document_id = ?
+      ORDER BY created_at
+    `).all(documentId) as Array<any>;
+    return rows.map((row) => this.mapIngestStage(row));
   }
 
   addOutput(output: OutputArtifact): void {
@@ -1042,6 +1485,8 @@ export class SQLiteStore {
       workspaceId: row.workspace_id ?? undefined,
       sourceId: row.source_id ?? undefined,
       mediaId: row.media_id,
+      ragMode: row.rag_mode === 1,
+      ragTopK: row.rag_top_k ?? 8,
       status: row.status,
       goal: row.goal,
       outputFormat: row.output_format,
@@ -1077,6 +1522,75 @@ export class SQLiteStore {
       segments,
       error: row.error ?? undefined,
       retryable: row.retryable === 1,
+    };
+  }
+
+  private mapNormalizedDocument(row: any): NormalizedDocument {
+    return {
+      id: row.id,
+      workspaceId: row.workspace_id,
+      sourceId: row.source_id,
+      name: row.name,
+      sourceType: row.source_type,
+      sha256: row.sha256,
+      path: row.path ?? undefined,
+      mimeType: row.mime_type ?? undefined,
+      charLength: row.char_length ?? undefined,
+      pageCount: row.page_count ?? undefined,
+      durationSeconds: row.duration_seconds ?? undefined,
+      status: row.status,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  private mapNormalizedChunk(row: any): NormalizedChunk {
+    return {
+      id: row.id,
+      workspaceId: row.workspace_id,
+      sourceId: row.source_id,
+      documentId: row.document_id,
+      chunkIndex: row.chunk_index,
+      content: row.content,
+      contentHash: row.content_hash,
+      offsetStart: row.offset_start,
+      offsetEnd: row.offset_end,
+      pageStart: row.page_start ?? undefined,
+      pageEnd: row.page_end ?? undefined,
+      startSeconds: row.start_seconds ?? undefined,
+      endSeconds: row.end_seconds ?? undefined,
+      createdAt: row.created_at,
+    };
+  }
+
+  private mapIngestStage(row: any): IngestStage {
+    let error: IngestStage["error"];
+    if (row.error_json) {
+      try {
+        error = JSON.parse(row.error_json) as IngestStage["error"];
+      } catch {
+        error = {
+          code: "INVALID_STAGE_ERROR",
+          message: "Persisted stage error could not be parsed",
+          retryable: false,
+        };
+      }
+    }
+    return {
+      id: row.id,
+      documentId: row.document_id,
+      workspaceId: row.workspace_id,
+      stageName: row.stage_name,
+      status: row.status,
+      inputHash: row.input_hash,
+      outputHash: row.output_hash ?? undefined,
+      provider: row.provider,
+      modelVersion: row.model_version,
+      progress: row.progress,
+      error,
+      retryable: row.retryable === 1,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
     };
   }
 }

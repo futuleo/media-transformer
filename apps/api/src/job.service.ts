@@ -102,6 +102,8 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
       workspaceId,
       sourceId,
       mediaId: media.id,
+      ragMode: dto.ragMode ?? false,
+      ragTopK: dto.ragTopK ?? 8,
       status: "queued",
       goal: dto.goal.trim(),
       outputFormat,
@@ -180,6 +182,8 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
       goal: job.goal,
       outputFormat: job.outputFormat,
       provider: job.provider,
+      ragMode: job.ragMode,
+      ragTopK: job.ragTopK,
     });
   }
 

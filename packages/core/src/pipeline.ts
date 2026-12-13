@@ -1,8 +1,9 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type {
   ChatProvider,
   Evidence,
   Job,
+  NormalizedChunk,
   OutputArtifact,
   OutputFormat,
   Transcriber,
@@ -69,13 +70,32 @@ export function validateEvidence(
   evidence: Evidence,
   mediaDurationSeconds?: number,
 ): void {
-  validateTimestampRange(
-    evidence.startSeconds,
-    evidence.endSeconds,
-    mediaDurationSeconds,
-  );
+  if (evidence.offsetStart !== undefined && evidence.offsetEnd !== undefined) {
+    if (
+      !Number.isInteger(evidence.offsetStart)
+      || !Number.isInteger(evidence.offsetEnd)
+      || evidence.offsetStart < 0
+      || evidence.offsetEnd <= evidence.offsetStart
+    ) {
+      throw new PipelineError(
+        "INVALID_OUTPUT_SCHEMA",
+        "Evidence contains an invalid character offset range",
+      );
+    }
+  } else {
+    if (evidence.startSeconds === undefined || evidence.endSeconds === undefined) {
+      throw new PipelineError(
+        "INVALID_OUTPUT_SCHEMA",
+        "Evidence contains no supported evidence range",
+      );
+    }
+    validateTimestampRange(
+      evidence.startSeconds,
+      evidence.endSeconds,
+      mediaDurationSeconds,
+    );
+  }
   if (
-    evidence.mediaId.length === 0 ||
     evidence.excerpt.trim().length === 0 ||
     evidence.confidence < 0 ||
     evidence.confidence > 1
@@ -94,6 +114,99 @@ export function formatPrompt(
 ): string {
   const plan = createPromptPlan(goal, outputFormat);
   return createPromptTemplate(outputFormat).render(plan, transcriptChunks);
+}
+
+export function sha256Text(text: string): string {
+  return createHash("sha256").update(text).digest("hex");
+}
+
+export interface NormalizeTextOptions {
+  workspaceId: string;
+  sourceId: string;
+  documentId: string;
+  maxChars?: number;
+  overlapChars?: number;
+  pageStartOffset?: (offset: number) => number | undefined;
+  pageEndOffset?: (offset: number) => number | undefined;
+}
+
+export function normalizeTextChunks(
+  text: string,
+  options: NormalizeTextOptions,
+): NormalizedChunk[] {
+  if (!text.trim()) throw new PipelineError("INVALID_OUTPUT_SCHEMA", "Normalized text is empty");
+  const maxChars = options.maxChars ?? 4000;
+  const overlapChars = options.overlapChars ?? 200;
+  if (maxChars < 1 || maxChars > 4000) {
+    throw new PipelineError("INVALID_OUTPUT_SCHEMA", "Text chunks must be between 1 and 4000 characters");
+  }
+  if (overlapChars < 0 || overlapChars >= maxChars) {
+    throw new PipelineError("INVALID_OUTPUT_SCHEMA", "Text chunk overlap is invalid");
+  }
+  const chunks: NormalizedChunk[] = [];
+  let offset = 0;
+  let chunkIndex = 0;
+  while (offset < text.length) {
+    const end = Math.min(text.length, offset + maxChars);
+    const content = text.slice(offset, end).trim();
+    if (!content) break;
+    const contentOffsetStart = text.indexOf(content, offset);
+    const contentOffsetEnd = contentOffsetStart + content.length;
+    chunks.push({
+      id: `chunk:${options.documentId}:${String(chunkIndex + 1).padStart(6, "0")}`,
+      workspaceId: options.workspaceId,
+      sourceId: options.sourceId,
+      documentId: options.documentId,
+      chunkIndex,
+      content,
+      contentHash: sha256Text(content),
+      offsetStart: contentOffsetStart,
+      offsetEnd: contentOffsetEnd,
+      pageStart: options.pageStartOffset?.(contentOffsetStart),
+      pageEnd: options.pageEndOffset?.(contentOffsetEnd),
+      createdAt: new Date().toISOString(),
+    });
+    chunkIndex += 1;
+    if (end >= text.length) break;
+    offset = end - overlapChars;
+  }
+  return chunks;
+}
+
+export interface PdfPage {
+  pageNumber: number;
+  text: string;
+}
+
+export function normalizePdfPages(
+  pages: PdfPage[],
+  options: Omit<NormalizeTextOptions, "pageStartOffset" | "pageEndOffset">,
+): NormalizedChunk[] {
+  if (pages.length === 0) throw new PipelineError("INVALID_OUTPUT_SCHEMA", "PDF contains no pages");
+  const textParts: string[] = [];
+  const boundaries: Array<{ start: number; end: number; pageNumber: number }> = [];
+  let offset = 0;
+  for (const page of pages) {
+    if (!page.text.trim() || !Number.isInteger(page.pageNumber) || page.pageNumber < 1) {
+      throw new PipelineError("INVALID_OUTPUT_SCHEMA", "PDF page text or number is invalid");
+    }
+    if (textParts.length > 0) {
+      textParts.push("\n\n");
+      offset += 2;
+    }
+    const start = offset;
+    textParts.push(page.text);
+    offset += page.text.length;
+    boundaries.push({ start, end: offset, pageNumber: page.pageNumber });
+  }
+  const text = textParts.join("");
+  const pageForOffset = (position: number): number | undefined =>
+    boundaries.find((boundary) => position >= boundary.start && position <= boundary.end)?.pageNumber;
+  return normalizeTextChunks(text, {
+    ...options,
+    pageStartOffset: pageForOffset,
+    pageEndOffset: pageForOffset,
+  });
 }
 
 export function parseTypedOutput(
@@ -228,12 +341,99 @@ export async function runMediaJob(
     })),
     jobId,
   );
+
+  if (job.workspaceId) {
+    const sourceId = job.sourceId ?? media.sourceId;
+    if (sourceId) {
+      const source = store.getSource(sourceId);
+      if (!source) throw new Error(`Unknown source: ${sourceId}`);
+      if (source.workspaceId !== job.workspaceId) {
+        throw new Error("Source belongs to another workspace");
+      }
+      const now = new Date().toISOString();
+      const documentId = `document:${media.id}`;
+      const existingDocument = store.getNormalizedDocument(documentId);
+      if (existingDocument) {
+        if (
+          existingDocument.workspaceId !== job.workspaceId
+          || existingDocument.sourceId !== sourceId
+        ) {
+          throw new Error("Normalized document belongs to another workspace or source");
+        }
+      } else {
+        store.createNormalizedDocument({
+          id: documentId,
+          workspaceId: job.workspaceId,
+          sourceId,
+          name: media.originalName,
+          sourceType: "media",
+          sha256: media.sha256,
+          path: media.path,
+          mimeType: media.contentType,
+          durationSeconds: media.durationSeconds,
+          status: "processing",
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+      const normalizedChunks: NormalizedChunk[] = [];
+      let globalOffset = 0;
+      for (const [segmentIndex, segment] of segments.entries()) {
+        const pieces = normalizeTextChunks(segment.text, {
+          workspaceId: job.workspaceId,
+          sourceId,
+          documentId,
+          maxChars: 4000,
+          overlapChars: 200,
+        });
+        for (const piece of pieces) {
+          normalizedChunks.push({
+            ...piece,
+            id: `chunk:${documentId}:${String(normalizedChunks.length + 1).padStart(6, "0")}`,
+            chunkIndex: normalizedChunks.length,
+            offsetStart: globalOffset + piece.offsetStart,
+            offsetEnd: globalOffset + piece.offsetEnd,
+            startSeconds: segment.startSeconds,
+            endSeconds: segment.endSeconds,
+          });
+        }
+        globalOffset += segment.text.length + 1;
+        if (segmentIndex === segments.length - 1) {
+          store.updateNormalizedDocument(documentId, {
+            status: "completed",
+            charLength: globalOffset,
+            durationSeconds: media.durationSeconds,
+          });
+        }
+      }
+      if (normalizedChunks.length > 0) {
+        store.replaceNormalizedChunks(normalizedChunks);
+        store.saveIngestStage({
+          id: `stage:${documentId}:normalize`,
+          documentId,
+          workspaceId: job.workspaceId,
+          stageName: "normalize",
+          status: "completed",
+          inputHash: media.sha256,
+          outputHash: sha256Text(normalizedChunks.map((chunk) => chunk.contentHash).join(":")),
+          provider: "local",
+          modelVersion: "1",
+          progress: 1,
+          retryable: false,
+          createdAt: now,
+          updatedAt: now,
+        });
+      } else {
+        store.replaceNormalizedChunks([], documentId);
+      }
+    }
+  }
   stages = {
     ...stages,
     transcribe: { status: "completed", segments: segments.length },
   };
 
-  const evidence: Evidence[] = segments.map((segment, index) => ({
+  let evidence: Evidence[] = segments.map((segment, index) => ({
     id: `ev:${jobId}:${String(index + 1).padStart(5, "0")}`,
     mediaId: media.id,
     jobId,
@@ -254,6 +454,52 @@ export async function runMediaJob(
   store.updateJob(jobId, { progress: 0.55, stages });
   let contentJson: Record<string, unknown>;
   try {
+    if (job.ragMode) {
+      if (!job.workspaceId) {
+        throw new PipelineError(
+          "INVALID_OUTPUT_SCHEMA",
+          "RAG mode requires a workspace",
+        );
+      }
+      stages = {
+        ...stages,
+        retrieve: { status: "running" },
+      };
+      store.updateJob(jobId, { progress: 0.45, stages });
+      const retrieval = store.searchChunks(
+        job.workspaceId,
+        job.goal,
+        job.ragTopK ?? 8,
+        job.sourceId,
+      );
+      evidence = retrieval.map((result, index) => ({
+        id: `ev:rag:${String(index + 1).padStart(5, "0")}`,
+        jobId,
+        sourceId: result.chunk.sourceId,
+        documentId: result.chunk.documentId,
+        chunkId: result.chunk.id,
+        evidenceKind: "text",
+        offsetStart: result.chunk.offsetStart,
+        offsetEnd: result.chunk.offsetEnd,
+        pageStart: result.chunk.pageStart,
+        pageEnd: result.chunk.pageEnd,
+        startSeconds: result.chunk.startSeconds,
+        endSeconds: result.chunk.endSeconds,
+        excerpt: result.excerpt,
+        confidence: 1,
+      }));
+      if (evidence.length === 0) {
+        throw new PipelineError(
+          "INVALID_OUTPUT_SCHEMA",
+          "RAG retrieval returned no workspace evidence",
+        );
+      }
+      store.replaceRagEvidence(jobId, evidence);
+      stages = {
+        ...stages,
+        retrieve: { status: "completed", chunks: evidence.length },
+      };
+    }
     const plan = createPromptPlan(job.goal, job.outputFormat);
     const prompt = createPromptTemplate(job.outputFormat).render(
       plan,

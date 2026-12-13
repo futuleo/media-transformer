@@ -10,6 +10,9 @@ import {
   SQLiteStore,
   createPromptPlan,
   createPromptTemplate,
+  normalizePdfPages,
+  normalizeTextChunks,
+  sha256Text,
   parseAndValidatePromptOutput,
   runMediaJob,
 } from "../src/index.js";
@@ -544,4 +547,272 @@ test("workspace and source persistence supports migration and FTS search", () =>
   assert.ok(store.searchContent("migration health", workspace.id).length >= 1);
   assert.equal(store.searchContent("launch", workspace.id, source.id)[0].sourceId, "source-1");
   store.close();
+});
+
+test("bounded text and PDF normalization preserves offsets and page ranges", () => {
+  const text = "A".repeat(3900) + " " + "B".repeat(3900);
+  const chunks = normalizeTextChunks(text, {
+    workspaceId: "workspace-1",
+    sourceId: "source-1",
+    documentId: "document-1",
+  });
+  assert.ok(chunks.length >= 2);
+  assert.ok(chunks.every((chunk) => chunk.content.length <= 4000));
+  assert.equal(chunks[0].contentHash, sha256Text(chunks[0].content));
+
+  const pdfChunks = normalizePdfPages([
+    { pageNumber: 1, text: "PDF first page alpha" },
+    { pageNumber: 2, text: "PDF second page beta" },
+  ], {
+    workspaceId: "workspace-1",
+    sourceId: "source-pdf",
+    documentId: "document-pdf",
+  });
+  assert.ok(pdfChunks.some((chunk) => chunk.pageStart === 1));
+  assert.ok(pdfChunks.some((chunk) => chunk.pageEnd === 2));
+  assert.ok(pdfChunks.every((chunk) => chunk.offsetEnd > chunk.offsetStart));
+});
+
+test("workspace-bound chunk retrieval never returns another workspace", () => {
+  const { store, directory } = temporaryStore("rag-no-leak");
+  const now = new Date().toISOString();
+  const allowed = store.createWorkspace({
+    id: "workspace-a",
+    name: "Workspace A",
+    createdAt: now,
+    updatedAt: now,
+  });
+  const blocked = store.createWorkspace({
+    id: "workspace-b",
+    name: "Workspace B",
+    createdAt: now,
+    updatedAt: now,
+  });
+  const allowedSource = store.createSource({
+    id: "source-a",
+    workspaceId: allowed.id,
+    name: "Allowed source",
+    sourceType: "text",
+    status: "ready",
+    createdAt: now,
+    updatedAt: now,
+  });
+  store.createSource({
+    id: "source-b",
+    workspaceId: blocked.id,
+    name: "Blocked source",
+    sourceType: "text",
+    status: "ready",
+    createdAt: now,
+    updatedAt: now,
+  });
+  for (const [workspaceId, sourceId, documentId, text] of [
+    ["workspace-a", "source-a", "document-a", "alpha migration approved"],
+    ["workspace-b", "source-b", "document-b", "alpha secret payroll data"],
+  ] as const) {
+    store.createNormalizedDocument({
+      id: documentId,
+      workspaceId,
+      sourceId,
+      name: documentId,
+      sourceType: "text",
+      sha256: sha256Text(text),
+      charLength: text.length,
+      status: "completed",
+      createdAt: now,
+      updatedAt: now,
+    });
+    store.replaceNormalizedChunks([{
+      id: `chunk:${documentId}:000001`,
+      workspaceId,
+      sourceId,
+      documentId,
+      chunkIndex: 0,
+      content: text,
+      contentHash: sha256Text(text),
+      offsetStart: 0,
+      offsetEnd: text.length,
+      createdAt: now,
+    }]);
+  }
+
+  const allowedResults = store.searchChunks(allowed.id, "alpha");
+  assert.equal(allowedResults.length, 1);
+  assert.equal(allowedResults[0].chunk.sourceId, allowedSource.id);
+  assert.equal(store.searchChunks(blocked.id, "payroll")[0].chunk.documentId, "document-b");
+  assert.throws(
+    () => store.searchChunks("", "alpha"),
+    /Workspace ID is required/,
+  );
+  assert.throws(
+    () => store.searchChunks(allowed.id, "alpha", 8, "source-b"),
+    /does not belong/,
+  );
+  store.close();
+  rmSync(directory, { recursive: true, force: true });
+});
+
+test("RAG mode sends only selected-workspace evidence to the provider", async () => {
+  const { store, directory } = temporaryStore("rag-pipeline");
+  const now = new Date().toISOString();
+  const workspace = store.createWorkspace({
+    id: "workspace-rag",
+    name: "RAG",
+    createdAt: now,
+    updatedAt: now,
+  });
+  store.createWorkspace({
+    id: "workspace-secret",
+    name: "Secret",
+    createdAt: now,
+    updatedAt: now,
+  });
+  store.addMedia({
+    id: "media-rag",
+    workspaceId: workspace.id,
+    originalName: "rag.mp4",
+    path: "/tmp/rag.mp4",
+    sha256: "rag-media",
+    durationSeconds: 20,
+    createdAt: now,
+  });
+  const source = store.createSource({
+    id: "source-rag",
+    workspaceId: workspace.id,
+    name: "RAG source",
+    sourceType: "media",
+    mediaId: "media-rag",
+    status: "ready",
+    createdAt: now,
+    updatedAt: now,
+  });
+  store.createNormalizedDocument({
+    id: "document-rag",
+    workspaceId: workspace.id,
+    sourceId: source.id,
+    name: "Allowed migration",
+    sourceType: "media",
+    sha256: "rag-document",
+    durationSeconds: 20,
+    status: "completed",
+    charLength: 27,
+    createdAt: now,
+    updatedAt: now,
+  });
+  const allowedChunk = "alpha migration is approved";
+  store.replaceNormalizedChunks([{
+    id: "chunk:document-rag:000001",
+    workspaceId: workspace.id,
+    sourceId: source.id,
+    documentId: "document-rag",
+    chunkIndex: 0,
+    content: allowedChunk,
+    contentHash: sha256Text(allowedChunk),
+    offsetStart: 0,
+    offsetEnd: allowedChunk.length,
+    startSeconds: 2,
+    endSeconds: 8,
+    createdAt: now,
+  }]);
+
+  store.createSource({
+    id: "source-secret",
+    workspaceId: "workspace-secret",
+    name: "Secret source",
+    sourceType: "text",
+    status: "ready",
+    createdAt: now,
+    updatedAt: now,
+  });
+  store.createNormalizedDocument({
+    id: "document-secret",
+    workspaceId: "workspace-secret",
+    sourceId: "source-secret",
+    name: "Secret",
+    sourceType: "text",
+    sha256: "secret-document",
+    status: "completed",
+    charLength: 31,
+    createdAt: now,
+    updatedAt: now,
+  });
+  const secretChunk = "alpha secret payroll numbers";
+  store.replaceNormalizedChunks([{
+    id: "chunk:document-secret:000001",
+    workspaceId: "workspace-secret",
+    sourceId: "source-secret",
+    documentId: "document-secret",
+    chunkIndex: 0,
+    content: secretChunk,
+    contentHash: sha256Text(secretChunk),
+    offsetStart: 0,
+    offsetEnd: secretChunk.length,
+    createdAt: now,
+  }]);
+
+  store.addJob({
+    id: "job-rag",
+    workspaceId: workspace.id,
+    sourceId: source.id,
+    mediaId: "media-rag",
+    ragMode: true,
+    ragTopK: 8,
+    status: "queued",
+    goal: "alpha migration",
+    outputFormat: "summary",
+    provider: "fake",
+    progress: 0,
+    stages: {},
+    createdAt: now,
+    updatedAt: now,
+  });
+  let capturedPrompt = "";
+  const output = await runMediaJob(store, "job-rag", {
+    async transcribe(): Promise<TranscriptSegment[]> {
+      return [{
+        id: "segment-rag",
+        mediaId: "media-rag",
+        startSeconds: 2,
+        endSeconds: 8,
+        text: "alpha migration is approved",
+      }];
+    },
+  }, {
+    name: "fake",
+    async complete(prompt: string) {
+      capturedPrompt = prompt;
+      return JSON.stringify({
+        schemaVersion: "1.0",
+        format: "summary",
+        title: "Allowed migration",
+        claims: [{
+          statement: "The migration is approved.",
+          citations: [{
+            evidenceId: "ev:rag:00001",
+            offsetStart: 0,
+            offsetEnd: 27,
+          }],
+        }],
+        summary: {
+          statement: "The migration is approved.",
+          citations: [{
+            evidenceId: "ev:rag:00001",
+            offsetStart: 0,
+            offsetEnd: 27,
+          }],
+        },
+        decisions: [],
+        openQuestions: [],
+        timeline: [],
+      });
+    },
+  });
+
+  assert.equal(output.format, "summary");
+  assert.match(capturedPrompt, /alpha migration is approved/);
+  assert.doesNotMatch(capturedPrompt, /secret payroll/);
+  assert.ok(store.listRagEvidence("job-rag").length >= 1);
+  assert.equal(store.getIngestStage("document:media-rag", "normalize")?.status, "completed");
+  store.close();
+  rmSync(directory, { recursive: true, force: true });
 });
