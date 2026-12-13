@@ -70,15 +70,18 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
         throw new BadRequestException("Source belongs to another workspace");
       }
       if (source.mediaId && source.mediaId !== media.id) {
-        throw new HttpException({
-          code: "SOURCE_MEDIA_MISMATCH",
-          message: "Source and media do not match",
-          details: {
-            sourceId,
-            sourceMediaId: source.mediaId,
-            mediaId: media.id,
+        throw new HttpException(
+          {
+            code: "SOURCE_MEDIA_MISMATCH",
+            message: "Source and media do not match",
+            details: {
+              sourceId,
+              sourceMediaId: source.mediaId,
+              mediaId: media.id,
+            },
           },
-        }, 409);
+          409,
+        );
       }
     }
 
@@ -90,11 +93,14 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
     }
     const providerDetails = this.providers.list().find((item) => item.name === provider);
     if (providerDetails?.external && dto.externalTrafficAcknowledged !== true) {
-      throw new HttpException({
-        code: "EXTERNAL_TRAFFIC_ACK_REQUIRED",
-        message: "External provider traffic requires explicit acknowledgement",
-        details: { provider },
-      }, 400);
+      throw new HttpException(
+        {
+          code: "EXTERNAL_TRAFFIC_ACK_REQUIRED",
+          message: "External provider traffic requires explicit acknowledgement",
+          details: { provider },
+        },
+        400,
+      );
     }
 
     const id = randomUUID();
@@ -167,11 +173,7 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
     return cancelled;
   }
 
-  retry(
-    id: string,
-    workspaceId?: string,
-    externalTrafficAcknowledged?: boolean,
-  ): Job {
+  retry(id: string, workspaceId?: string, externalTrafficAcknowledged?: boolean): Job {
     const job = this.requireJob(id, workspaceId);
     if (job.status !== "failed" && job.status !== "cancelled") {
       throw new BadRequestException(`Job cannot be retried from ${job.status}`);

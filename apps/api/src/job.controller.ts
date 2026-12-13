@@ -12,10 +12,6 @@ import {
   Query,
 } from "@nestjs/common";
 import { map, takeWhile, timer } from "rxjs";
-import type {
-  JobDetailDto,
-  JobProgressDto,
-} from "./dto.js";
 import type { JobDetailDto, JobProgressDto } from "./dto.js";
 import { CancelJobDto, CreateJobDto, RetryJobDto } from "./dto.js";
 import { JobService } from "./job.service.js";

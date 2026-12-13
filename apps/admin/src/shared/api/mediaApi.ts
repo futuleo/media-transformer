@@ -1,4 +1,12 @@
-import type { Job, JobDetail, Media, Provider, SearchResult, Source, Workspace } from "../types/contracts";
+import type {
+  Job,
+  JobDetail,
+  Media,
+  Provider,
+  SearchResult,
+  Source,
+  Workspace,
+} from "../types/contracts";
 
 export const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 

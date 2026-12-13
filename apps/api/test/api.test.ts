@@ -183,11 +183,9 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       assert.equal(imported.contentType, "text/vtt");
       assert.equal(imported.durationSeconds, 65);
 
-      const importedSources = await fetch(
-        `${baseUrl}/workspaces/${workspace.id}/sources`,
-      );
+      const importedSources = await fetch(`${baseUrl}/workspaces/${workspace.id}/sources`);
       assert.equal(importedSources.status, 200);
-      const importedSourceList = await importedSources.json() as Array<{
+      const importedSourceList = (await importedSources.json()) as Array<{
         id: string;
         workspaceId: string;
         sourceType: string;
@@ -255,7 +253,7 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       }),
     });
     assert.equal(externalAck.status, 400);
-    const externalAckBody = await externalAck.json() as {
+    const externalAckBody = (await externalAck.json()) as {
       error: { code: string };
     };
     assert.equal(externalAckBody.error.code, "EXTERNAL_TRAFFIC_ACK_REQUIRED");
@@ -272,7 +270,7 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       }),
     });
     assert.equal(acknowledgedExternalJob.status, 201);
-    const externalJob = await acknowledgedExternalJob.json() as { id: string };
+    const externalJob = (await acknowledgedExternalJob.json()) as { id: string };
     const externalCancelled = await fetch(
       `${baseUrl}/jobs/${externalJob.id}/cancel?workspaceId=${encodeURIComponent(workspace.id)}`,
       { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" },
@@ -284,7 +282,7 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" },
     );
     assert.equal(deniedExternalRetry.status, 400);
-    const deniedRetryBody = await deniedExternalRetry.json() as {
+    const deniedRetryBody = (await deniedExternalRetry.json()) as {
       error: { code: string };
     };
     assert.equal(deniedRetryBody.error.code, "EXTERNAL_TRAFFIC_ACK_REQUIRED");
@@ -309,7 +307,7 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       }),
     });
     assert.equal(mismatchSourceResponse.status, 201);
-    const mismatchSource = await mismatchSourceResponse.json() as { id: string };
+    const mismatchSource = (await mismatchSourceResponse.json()) as { id: string };
 
     const mismatchForm = new FormData();
     mismatchForm.set("file", new Blob(["second media"], { type: "video/mp4" }), "second.mp4");
@@ -319,7 +317,7 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       body: mismatchForm,
     });
     assert.equal(mismatchMediaResponse.status, 201);
-    const mismatchMedia = await mismatchMediaResponse.json() as { id: string };
+    const mismatchMedia = (await mismatchMediaResponse.json()) as { id: string };
 
     const mismatchJob = await fetch(`${baseUrl}/jobs`, {
       method: "POST",
@@ -333,7 +331,7 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       }),
     });
     assert.equal(mismatchJob.status, 409);
-    const mismatchJobBody = await mismatchJob.json() as {
+    const mismatchJobBody = (await mismatchJob.json()) as {
       error: { code: string; details?: Record<string, unknown> };
     };
     assert.equal(mismatchJobBody.error.code, "SOURCE_MEDIA_MISMATCH");

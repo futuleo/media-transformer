@@ -53,7 +53,10 @@ test("Upload and job controls expose explicit rights and workspace-scoped action
 });
 
 test("Job UI loads providers and requires explicit external traffic acknowledgement", () => {
-  const jobConfig = readFileSync(join(process.cwd(), "src/features/job-config/ui/JobConfig.tsx"), "utf8");
+  const jobConfig = readFileSync(
+    join(process.cwd(), "src/features/job-config/ui/JobConfig.tsx"),
+    "utf8",
+  );
   const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
   const api = readFileSync(join(process.cwd(), "src/shared/api/mediaApi.ts"), "utf8");
   assert.match(jobConfig, /providers\.map/);
@@ -63,10 +66,16 @@ test("Job UI loads providers and requires explicit external traffic acknowledgem
 });
 
 test("External provider retry requires explicit acknowledgement", () => {
-  const viewer = readFileSync(join(process.cwd(), "src/widgets/transcript-viewer/ui/TranscriptViewer.tsx"), "utf8");
+  const viewer = readFileSync(
+    join(process.cwd(), "src/widgets/transcript-viewer/ui/TranscriptViewer.tsx"),
+    "utf8",
+  );
   const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
   assert.match(viewer, /retryExternalAcknowledged|externalTrafficAcknowledged/);
-  assert.match(viewer, /disabled=\{busy \|\| \(externalProvider && !externalTrafficAcknowledged\)\}/);
+  assert.match(
+    viewer,
+    /disabled=\{busy \|\| \(externalProvider && !externalTrafficAcknowledged\)\}/,
+  );
   assert.match(page, /retryExternalAcknowledged/);
 });
 

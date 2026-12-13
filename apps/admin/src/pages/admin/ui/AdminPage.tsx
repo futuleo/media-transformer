@@ -182,10 +182,9 @@ export function AdminPage() {
         goal,
         outputFormat: format,
         provider,
-        externalTrafficAcknowledged:
-          providers.find((item) => item.name === provider)?.external
-            ? externalTrafficAcknowledged
-            : undefined,
+        externalTrafficAcknowledged: providers.find((item) => item.name === provider)?.external
+          ? externalTrafficAcknowledged
+          : undefined,
       });
       setSelectedJobId(created.id);
       await refreshJobs();
@@ -216,10 +215,12 @@ export function AdminPage() {
         await mediaApi.cancelJob(selectedJobId, selectedWorkspaceId ?? undefined);
       }
       await refreshJobs();
-      setDetail(await mediaApi.getJob(
-        action === "retry" ? (retriedJobId ?? selectedJobId) : selectedJobId,
-        selectedWorkspaceId ?? undefined,
-      ));
+      setDetail(
+        await mediaApi.getJob(
+          action === "retry" ? (retriedJobId ?? selectedJobId) : selectedJobId,
+          selectedWorkspaceId ?? undefined,
+        ),
+      );
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : `Could not ${action} job`);
     } finally {
@@ -387,7 +388,9 @@ export function AdminPage() {
           <TranscriptViewer
             detail={detail}
             busy={actionBusy}
-            externalProvider={providers.find((item) => item.name === detail.provider)?.external === true}
+            externalProvider={
+              providers.find((item) => item.name === detail.provider)?.external === true
+            }
             externalTrafficAcknowledged={retryExternalAcknowledged}
             onExternalTrafficAcknowledged={setRetryExternalAcknowledged}
             onCancel={() => void cancelOrRetry("cancel")}
