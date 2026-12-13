@@ -16,5 +16,5 @@ appear to differ.
 - [Evaluation workflow](evaluation.md) describes the synthetic fixture suite,
   quality thresholds, deterministic CI gate, and opt-in live providers.
 - [RAG and bounded long-context processing](rag-and-long-context.md) describes
-  workspace retrieval and the optional progressive-summarization mode for very
-  long media.
+  workspace retrieval and the budget- or duration-activated hierarchical
+  summarization mode for long media.
