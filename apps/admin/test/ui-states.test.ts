@@ -142,8 +142,8 @@ test("sidebar holds the workspace switcher and marks the current section", () =>
       state: "ready",
       selectedId: "ws",
       items: [
-        { id: "sources", label: "Sources" },
-        { id: "outcomes", label: "Outcomes" },
+        { id: "sources", label: "Sources", href: "/workspaces/ws/sources" },
+        { id: "outcomes", label: "Outcomes", href: "/workspaces/ws/outcomes" },
       ],
       activeItem: "outcomes",
       footer: createElement("p", null, "footer-slot"),
@@ -158,13 +158,14 @@ test("sidebar holds the workspace switcher and marks the current section", () =>
   assert.match(html, />Manage</);
   assert.match(html, /footer-slot/);
   assert.equal(html.match(/aria-current="page"/g)?.length, 1);
-  assert.match(html, /aria-current="page"[^>]*><span>Outcomes</);
+  assert.match(html, /<a class="nav__item" href="\/workspaces\/ws\/outcomes" aria-current="page"/);
+  assert.match(html, /<a class="nav__item" href="\/workspaces\/ws\/sources"><span>Sources/);
   const none = renderToStaticMarkup(
     createElement(AppSidebar, {
       workspaces: [],
       state: "ready",
       selectedId: null,
-      items: [{ id: "sources", label: "Sources" }],
+      items: [{ id: "sources", label: "Sources", href: "/" }],
       activeItem: "sources",
       onSelect: noop,
       onNew: noop,

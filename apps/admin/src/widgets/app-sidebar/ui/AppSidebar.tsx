@@ -1,11 +1,14 @@
 import type { ReactNode } from "react";
 import type { Workspace } from "../../../shared/types/contracts";
+import { isPlainLeftClick } from "../../../shared/lib/route";
 
 export type LoadState = "loading" | "ready" | "error";
 
 export interface NavItem {
   id: string;
   label: string;
+  /** Real URL of the section, so it can be opened in a new tab or bookmarked. */
+  href: string;
   count?: number;
 }
 
@@ -89,18 +92,27 @@ export function AppSidebar({
             const active = item.id === activeItem;
             return (
               <li key={item.id}>
-                <button
-                  type="button"
-                  className="nav__item"
-                  aria-current={active ? "page" : undefined}
-                  disabled={!hasWorkspace}
-                  onClick={() => onNavigate(item.id)}
-                >
-                  <span>{item.label}</span>
-                  {item.count !== undefined ? (
-                    <span className="nav__count">{item.count}</span>
-                  ) : null}
-                </button>
+                {hasWorkspace ? (
+                  <a
+                    className="nav__item"
+                    href={item.href}
+                    aria-current={active ? "page" : undefined}
+                    onClick={(event) => {
+                      if (!isPlainLeftClick(event)) return;
+                      event.preventDefault();
+                      onNavigate(item.id);
+                    }}
+                  >
+                    <span>{item.label}</span>
+                    {item.count !== undefined ? (
+                      <span className="nav__count">{item.count}</span>
+                    ) : null}
+                  </a>
+                ) : (
+                  <button type="button" className="nav__item" disabled>
+                    <span>{item.label}</span>
+                  </button>
+                )}
               </li>
             );
           })}

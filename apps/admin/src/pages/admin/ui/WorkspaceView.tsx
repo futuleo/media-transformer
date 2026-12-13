@@ -6,6 +6,7 @@ import type {
   Source,
   Workspace,
 } from "../../../shared/types/contracts";
+import type { WorkspaceViewId } from "../../../shared/lib/route";
 import { LiveRegion, Notice } from "../../../shared/ui/feedback";
 import {
   STATUS_LABEL,
@@ -40,8 +41,6 @@ import { useWorkspaceSearch } from "../../../widgets/workspace-search/model/useW
 import { WorkspaceSearch } from "../../../widgets/workspace-search/ui/WorkspaceSearch";
 import { useJobDetail, useJobs, useWorkspaceData } from "../model/hooks";
 
-export type WorkspaceViewId = "sources" | "outcomes" | "new" | "search";
-
 type DialogState =
   | { kind: "add-source"; forWizard: boolean }
   | { kind: "rename-source"; source: Source }
@@ -73,14 +72,17 @@ function isEditable(target: EventTarget | null): boolean {
 export function WorkspaceView({
   workspace,
   view,
-  onNavigate,
+  selectedJobId,
+  onRoute,
   providers,
   providerState,
   onRetryProviders,
 }: {
   workspace: Workspace;
   view: WorkspaceViewId;
-  onNavigate: (view: WorkspaceViewId) => void;
+  /** Outcome selected by the URL; null when none. */
+  selectedJobId: string | null;
+  onRoute: (next: { view: WorkspaceViewId; jobId?: string | null }, replace?: boolean) => void;
   providers: Provider[];
   providerState: ProviderLoadState;
   onRetryProviders: () => void;
@@ -91,7 +93,7 @@ export function WorkspaceView({
   const search = useWorkspaceSearch(workspaceId);
 
   const [dialog, setDialog] = useState<DialogState>(null);
-  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+  const onNavigate = useCallback((next: WorkspaceViewId) => onRoute({ view: next }), [onRoute]);
   const [seekRequest, setSeekRequest] = useState<SeekRequest | null>(null);
   const [searchFocusToken, setSearchFocusToken] = useState(0);
   const [focusToken, setFocusToken] = useState(0);
@@ -192,8 +194,7 @@ export function WorkspaceView({
   function openJob(jobId: string, seconds?: number) {
     focusDetailPending.current = true;
     setFocusToken((token) => token + 1);
-    setSelectedJobId(jobId);
-    onNavigate("outcomes");
+    onRoute({ view: "outcomes", jobId });
     if (seconds !== undefined) {
       seekNonce.current += 1;
       setSeekRequest({ seconds, nonce: seekNonce.current });
@@ -410,7 +411,7 @@ export function WorkspaceView({
           onClose={() => setDialog(null)}
           onDeleted={() => {
             setDialog(null);
-            setSelectedJobId(null);
+            onRoute({ view: "outcomes" }, true);
             focusViewHeading();
             void jobsResource.reload(true);
             void data.refresh();
