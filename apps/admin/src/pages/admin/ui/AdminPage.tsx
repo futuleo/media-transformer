@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import type { Job, JobDetail, Media, OutputFormat } from "../../../shared/types/contracts";
+import type { Job, JobDetail, Media, OutputFormat, SearchResult, Source, Workspace } from "../../../shared/types/contracts";
 import { mediaApi } from "../../../shared/api/mediaApi";
 import { UploadPanel } from "../../../features/upload/ui/UploadPanel";
 import { JobConfig } from "../../../features/job-config/ui/JobConfig";
 import { JobTimeline } from "../../../widgets/job-timeline/ui/JobTimeline";
 import { TranscriptViewer } from "../../../widgets/transcript-viewer/ui/TranscriptViewer";
+import { formatSeconds } from "../../../shared/lib/format";
 
 export function AdminPage() {
   const [media, setMedia] = useState<Media[]>([]);
@@ -18,6 +19,14 @@ export function AdminPage() {
   const [loading, setLoading] = useState(true);
   const [actionBusy, setActionBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [sources, setSources] = useState<Source[]>([]);
+  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string | null>(null);
+  const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
+  const [workspaceName, setWorkspaceName] = useState("");
+  const [sourceName, setSourceName] = useState("");
 
   async function refreshJobs() {
     try {
@@ -37,8 +46,26 @@ export function AdminPage() {
         setSelectedMediaId(items[0]?.id ?? null);
       }),
       refreshJobs(),
+      mediaApi.listWorkspaces().then((items) => {
+        setWorkspaces(items);
+        setSelectedWorkspaceId(items[0]?.id ?? null);
+      }),
     ]).catch((cause) => setError(cause instanceof Error ? cause.message : "Could not load data"));
   }, []);
+
+  useEffect(() => {
+    if (!selectedWorkspaceId) {
+      setSources([]);
+      setSelectedSourceId(null);
+      return;
+    }
+    void mediaApi.listSources(selectedWorkspaceId)
+      .then((items) => {
+        setSources(items);
+        setSelectedSourceId(items[0]?.id ?? null);
+      })
+      .catch((cause) => setError(cause instanceof Error ? cause.message : "Could not load sources"));
+  }, [selectedWorkspaceId]);
 
   useEffect(() => {
     if (!selectedJobId) return;
@@ -66,6 +93,43 @@ export function AdminPage() {
     return () => window.clearInterval(timer);
   }, []);
 
+  async function createWorkspace() {
+    if (!workspaceName.trim()) return;
+    try {
+      const workspace = await mediaApi.createWorkspace({ name: workspaceName.trim() });
+      setWorkspaces((current) => [workspace, ...current]);
+      setSelectedWorkspaceId(workspace.id);
+      setWorkspaceName("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not create workspace");
+    }
+  }
+
+  async function createSource() {
+    if (!selectedWorkspaceId || !sourceName.trim()) return;
+    try {
+      const source = await mediaApi.createSource(selectedWorkspaceId, {
+        name: sourceName.trim(),
+        sourceType: selectedMediaId ? "media" : "text",
+        mediaId: selectedMediaId ?? undefined,
+      });
+      setSources((current) => [source, ...current]);
+      setSelectedSourceId(source.id);
+      setSourceName("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not create source");
+    }
+  }
+
+  async function runSearch() {
+    if (!selectedWorkspaceId || !searchQuery.trim()) return;
+    try {
+      setSearchResults(await mediaApi.search(selectedWorkspaceId, searchQuery.trim()));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not search workspace");
+    }
+  }
+
   function selectMedia(item: Media) {
     setSelectedMediaId(item.id);
   }
@@ -81,6 +145,8 @@ export function AdminPage() {
     try {
       const created = await mediaApi.createJob({
         mediaId: selectedMediaId,
+        workspaceId: selectedWorkspaceId ?? undefined,
+        sourceId: selectedSourceId ?? undefined,
         goal,
         outputFormat: format,
         provider,
@@ -126,6 +192,88 @@ export function AdminPage() {
       </header>
 
       <div className="workspace">
+        <nav className="workspace-nav" aria-label="Workspace navigation">
+          <div className="workspace-switcher">
+            <span>Workspace</span>
+            <select
+              value={selectedWorkspaceId ?? ""}
+              onChange={(event) => setSelectedWorkspaceId(event.target.value || null)}
+            >
+              {workspaces.map((workspace) => (
+                <option key={workspace.id} value={workspace.id}>{workspace.name}</option>
+              ))}
+            </select>
+            <input
+              aria-label="New workspace name"
+              placeholder="New workspace"
+              value={workspaceName}
+              onChange={(event) => setWorkspaceName(event.target.value)}
+            />
+            <button type="button" className="secondary-button" onClick={() => void createWorkspace()}>
+              Create
+            </button>
+          </div>
+
+          <div className="source-nav">
+            <span>Sources</span>
+            {sources.map((source) => (
+              <button
+                type="button"
+                key={source.id}
+                className={selectedSourceId === source.id ? "is-selected" : ""}
+                onClick={() => setSelectedSourceId(source.id)}
+              >
+                {source.name}
+              </button>
+            ))}
+            <input
+              aria-label="New source name"
+              placeholder="New source"
+              value={sourceName}
+              onChange={(event) => setSourceName(event.target.value)}
+            />
+            <button type="button" className="secondary-button" disabled={!selectedWorkspaceId} onClick={() => void createSource()}>
+              Add
+            </button>
+          </div>
+        </nav>
+
+        <section className="search-panel">
+          <div className="search-row">
+            <input
+              aria-label="Search transcripts and output"
+              placeholder="Search transcripts and output"
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") void runSearch();
+              }}
+            />
+            <button type="button" className="primary-button" disabled={!selectedWorkspaceId} onClick={() => void runSearch()}>
+              Search
+            </button>
+          </div>
+          {searchResults.length ? (
+            <div className="search-results">
+              {searchResults.map((result) => (
+                <button
+                  type="button"
+                  key={`${result.entityType}-${result.entityId}`}
+                  onClick={() => {
+                    if (result.jobId) setSelectedJobId(result.jobId);
+                  }}
+                >
+                  <strong>{result.entityType}</strong>
+                  {typeof result.startSeconds === "number" ? (
+                    <time>{formatSeconds(result.startSeconds)}</time>
+                  ) : null}
+                  <span>{result.excerpt}</span>
+                </button>
+              ))}
+            </div>
+          ) : searchQuery ? <p className="empty-text">No matching workspace content.</p> : null}
+        </section>
+
         <div className="setup-grid">
           <UploadPanel media={media} selectedId={selectedMediaId} onMedia={handleUploaded} />
           <JobConfig

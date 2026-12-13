@@ -22,6 +22,21 @@ button { cursor: pointer; }
 .privacy span { display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: #79b88e; }
 
 .workspace { max-width: 1180px; margin: 0 auto; padding: 32px 24px 64px; }
+.workspace-nav { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-bottom: 18px; }
+.workspace-switcher, .source-nav { display: flex; align-items: center; gap: 8px; background: white; border: 1px solid #dde3dc; border-radius: 10px; padding: 10px; }
+.workspace-switcher > span, .source-nav > span { color: #657269; font-size: 12px; font-weight: 700; }
+.workspace-switcher select, .workspace-switcher input, .source-nav input, .search-row input { min-width: 0; border: 1px solid #ccd5cd; border-radius: 7px; background: white; padding: 8px 10px; }
+.workspace-switcher select { flex: 1; }
+.source-nav { overflow-x: auto; }
+.source-nav button { border: 1px solid transparent; background: transparent; border-radius: 7px; padding: 7px 9px; white-space: nowrap; color: #526158; }
+.source-nav button.is-selected { border-color: #9fb7a5; background: #f3f7f2; }
+.search-panel { background: white; border: 1px solid #dde3dc; border-radius: 10px; padding: 12px; margin-bottom: 18px; }
+.search-row { display: grid; grid-template-columns: 1fr 120px; gap: 8px; }
+.search-row .primary-button { width: 120px; }
+.search-results { display: grid; gap: 6px; margin-top: 10px; max-height: 220px; overflow: auto; }
+.search-results button { display: grid; grid-template-columns: 80px 52px 1fr; gap: 8px; align-items: center; border: 1px solid #edf0ec; background: #fafbf8; border-radius: 8px; padding: 9px; text-align: left; color: inherit; }
+.search-results time { color: #718075; font-size: 12px; }
+.search-results span { color: #526158; }
 .setup-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
 .panel { background: white; border: 1px solid #dde3dc; border-radius: 12px; padding: 22px; min-height: 330px; }
 .panel__heading { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }

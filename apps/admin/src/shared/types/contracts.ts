@@ -13,6 +13,8 @@ export interface Media {
 
 export interface Job {
   id: string;
+  workspaceId?: string;
+  sourceId?: string;
   mediaId: string;
   status: JobStatus;
   goal: string;
@@ -27,6 +29,7 @@ export interface Job {
 
 export interface TranscriptSegment {
   id: string;
+  jobId?: string;
   mediaId: string;
   startSeconds: number;
   endSeconds: number;
@@ -37,10 +40,44 @@ export interface TranscriptSegment {
 export interface Evidence {
   id: string;
   mediaId: string;
+  jobId?: string;
   startSeconds: number;
   endSeconds: number;
   excerpt: string;
   confidence: number;
+}
+
+export interface Workspace {
+  id: string;
+  name: string;
+  description?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Source {
+  id: string;
+  workspaceId: string;
+  name: string;
+  sourceType: "media" | "url" | "text";
+  mediaId?: string;
+  externalUri?: string;
+  status: "ready" | "processing" | "failed";
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SearchResult {
+  entityType: "transcript" | "output";
+  entityId: string;
+  workspaceId?: string;
+  sourceId?: string;
+  mediaId?: string;
+  jobId?: string;
+  startSeconds?: number;
+  endSeconds?: number;
+  excerpt: string;
+  rank: number;
 }
 
 export interface JobDetail extends Job {
