@@ -8,7 +8,9 @@
     "test": "tsx --test test/*.test.ts",
     "start": "node dist/main.js",
     "start:dev": "nest start --watch",
-    "test": "tsx --tsconfig tsconfig.json --test test/*.test.ts"
+    "test": "tsx --tsconfig tsconfig.json --test test/*.test.ts",
+    "pretest:e2e": "cd ../../packages/core && npm run build && cd ../adapters && npm run build && cd ../../apps/api && npm run build",
+    "test:e2e": "tsx --tsconfig tsconfig.json --test test/e2e.test.ts"
   },
   "dependencies": {
     "@media-transformer/adapters": "*",

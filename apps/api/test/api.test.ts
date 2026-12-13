@@ -157,30 +157,22 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ reason: "User stopped the job" }),
     });
-    assert.ok(
-      cancelled.status === 200 || cancelled.status === 201 || cancelled.status === 400,
-      `cancel status was ${cancelled.status}`,
-    );
-    if (cancelled.status === 200 || cancelled.status === 201) {
-      const cancelledBody = await cancelled.json() as { status: string };
-      assert.equal(cancelledBody.status, "cancelled");
-      const detail = await fetch(`${baseUrl}/jobs/${job.id}`);
-      const detailBody = await detail.json() as { error?: string };
-      assert.equal(detailBody.error, "User stopped the job");
-    }
+    assert.equal(cancelled.status, 200);
+    const cancelledBody = await cancelled.json() as { status: string };
+    assert.equal(cancelledBody.status, "cancelled");
+    const detail = await fetch(`${baseUrl}/jobs/${job.id}?workspaceId=${encodeURIComponent(workspace.id)}`);
+    const detailBody = await detail.json() as { error?: string };
+    assert.equal(detailBody.error, "User stopped the job");
 
-    const retried = await fetch(`${baseUrl}/jobs/${job.id}/retry`, {
+    const retried = await fetch(
+      `${baseUrl}/jobs/${job.id}/retry?workspaceId=${encodeURIComponent(workspace.id)}`,
+      {
       method: "POST",
-    });
-    assert.ok(
-      retried.status === 201 || retried.status === 400,
-      `unexpected retry status ${retried.status}`,
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+      },
     );
-    if (retried.status === 201) {
-      const retriedJob = await retried.json() as { id: string };
-      assert.ok(retriedJob.id);
-      assert.notEqual(retriedJob.id, job.id);
-    }
+    assert.equal(retried.status, 400);
 
     const missing = await fetch(`${baseUrl}/jobs/not-found?workspaceId=${encodeURIComponent(workspace.id)}`);
     assert.equal(missing.status, 404);
