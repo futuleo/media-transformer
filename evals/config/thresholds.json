@@ -1,0 +1,10 @@
+{
+  "version": "1.0.0",
+  "minimumTestPassRate": 1,
+  "validJsonRate": 1,
+  "evidenceCoverageRate": 1,
+  "unsupportedClaimRateMaximum": 0,
+  "invalidCitationRateMaximum": 0,
+  "invalidTimestampRateMaximum": 0,
+  "sectionCompletenessRate": 1
+}

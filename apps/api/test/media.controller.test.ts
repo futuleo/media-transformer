@@ -1,24 +1,29 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BadRequestException } from "@nestjs/common";
 import { MediaController } from "../src/media.controller.js";
+import { HealthController } from "../src/health.controller.js";
+import { MediaService } from "../src/media.service.js";
 
 test("health endpoint returns a stable response", () => {
-  const controller = new MediaController();
-  assert.deepEqual(controller.health(), { status: "ok" });
+  const controller = new HealthController();
+  assert.deepEqual(controller.get(), { status: "ok" });
 });
 
-test("job creation validates a goal and supported output format", async () => {
-  const controller = new MediaController();
-  await assert.rejects(
-    controller.createJob({ goal: "" }),
-    (error: unknown) => error instanceof BadRequestException,
-  );
-  await assert.rejects(
-    controller.createJob({
-      goal: "Test",
-      outputFormat: "unsupported" as never,
-    }),
-    /Supported formats/,
-  );
+test("media controller delegates list and upload to media service", () => {
+  const media = {
+    id: "media-1",
+    originalName: "sample.mp4",
+    sha256: "abc",
+    contentType: "video/mp4",
+    sizeBytes: 12,
+    createdAt: "2026-01-01T00:00:00.000Z",
+  };
+  const mediaService = Object.create(MediaService.prototype) as MediaService;
+  Object.assign(mediaService, {
+    list: () => [media],
+    upload: (file: Express.Multer.File) => ({ ...media, originalName: file.originalname }),
+  });
+  const controller = new MediaController(mediaService);
+  assert.deepEqual(controller.list(), [media]);
+  assert.equal(controller.upload({ originalname: "other.mp4" } as Express.Multer.File).originalName, "other.mp4");
 });

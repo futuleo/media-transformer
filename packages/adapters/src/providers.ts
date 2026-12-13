@@ -8,12 +8,15 @@ export class OllamaProvider implements ChatProvider {
     private readonly endpoint = process.env.OLLAMA_URL ?? "http://127.0.0.1:11434",
   ) {}
 
-  async complete(prompt: string): Promise<string> {
+  async complete(prompt: string, signal?: AbortSignal): Promise<string> {
+    const requestSignal = signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(300_000)])
+      : AbortSignal.timeout(300_000);
     const response = await fetch(`${this.endpoint}/api/generate`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ model: this.model, prompt, stream: false }),
-      signal: AbortSignal.timeout(300_000),
+      signal: requestSignal,
     });
     if (!response.ok) throw new Error(`Ollama failed: ${response.status}`);
     const data = await response.json() as { response: string };
@@ -31,7 +34,10 @@ export class OpenAICompatibleProvider implements ChatProvider {
     ).replace(/\/$/, ""),
   ) {}
 
-  async complete(prompt: string): Promise<string> {
+  async complete(prompt: string, signal?: AbortSignal): Promise<string> {
+    const requestSignal = signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(300_000)])
+      : AbortSignal.timeout(300_000);
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (process.env.OPENAI_COMPATIBLE_API_KEY) {
       headers.Authorization = `Bearer ${process.env.OPENAI_COMPATIBLE_API_KEY}`;
@@ -44,7 +50,7 @@ export class OpenAICompatibleProvider implements ChatProvider {
         messages: [{ role: "user", content: prompt }],
         temperature: 0.2,
       }),
-      signal: AbortSignal.timeout(300_000),
+      signal: requestSignal,
     });
     if (!response.ok) throw new Error(`OpenAI-compatible provider failed: ${response.status}`);
     const data = await response.json() as {

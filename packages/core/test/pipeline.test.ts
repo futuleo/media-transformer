@@ -3,9 +3,8 @@ import test from "node:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
-import { SQLiteStore, runMediaJob, parseOutputContent } from "../src/index.js";
-import type { ChatProvider, Job, Media, TranscriptSegment, Transcriber } from "../src/types.js";
+import { SQLiteStore, runMediaJob } from "../src/index.js";
+import type { ChatProvider, Evidence, Job, Media, TranscriptSegment, Transcriber } from "../src/types.js";
 
 function temporaryStore(testName: string): { store: SQLiteStore; directory: string } {
   const directory = mkdtempSync(join(tmpdir(), `media-transformer-${testName}-`));
@@ -55,7 +54,7 @@ test("job generates a timestamp-linked checklist", async () => {
         sections: [{
           title: "Prerequisites",
           content: "Install the test dependency.",
-          evidence_ids: ["ev:00001"],
+          evidence_ids: ["ev:job-1:00001"],
         }],
       });
     },
@@ -65,6 +64,100 @@ test("job generates a timestamp-linked checklist", async () => {
   assert.equal(output.format, "checklist");
   assert.equal(store.getJob("job-1")?.status, "completed");
   assert.equal(store.listEvidence("media-1")[0].startSeconds, 12);
+  assert.equal(store.listEvidenceForJob("job-1")[0].id, "ev:job-1:00001");
+  assert.equal(store.listSegmentsForJob("job-1")[0].id, "job-1:segment-1");
+  store.close();
+});
+
+test("malformed provider output fails instead of creating an artifact", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "media-transformer-schema-"));
+  const store = new SQLiteStore(join(directory, "schema.db"));
+  const now = new Date().toISOString();
+  store.addMedia({
+    id: "media-schema",
+    originalName: "schema.mp4",
+    path: "/tmp/schema.mp4",
+    sha256: "sha",
+    createdAt: now,
+  });
+  store.addJob({
+    id: "job-schema",
+    mediaId: "media-schema",
+    status: "queued",
+    goal: "Validate output",
+    outputFormat: "summary",
+    provider: "fake",
+    progress: 0,
+    stages: {},
+    createdAt: now,
+    updatedAt: now,
+  });
+  const transcriber: Transcriber = {
+    async transcribe(): Promise<TranscriptSegment[]> {
+      return [{
+        id: "segment-schema",
+        mediaId: "media-schema",
+        startSeconds: 0,
+        endSeconds: 1,
+        text: "Test",
+      }];
+    },
+  };
+  const provider: ChatProvider = {
+    name: "fake",
+    async complete() {
+      return JSON.stringify({ wrong: "shape" });
+    },
+  };
+
+  await assert.rejects(
+    runMediaJob(store, "job-schema", transcriber, provider),
+    /invalid artifact schema/,
+  );
+  assert.equal(store.getOutput("job-schema"), undefined);
+  store.close();
+});
+
+test("cancellation is a persisted compare-and-set", () => {
+  const directory = mkdtempSync(join(tmpdir(), "media-transformer-cancel-"));
+  const store = new SQLiteStore(join(directory, "cancel.db"));
+  const now = new Date().toISOString();
+  store.addMedia({
+    id: "media-cancel",
+    originalName: "cancel.mp4",
+    path: "/tmp/cancel.mp4",
+    sha256: "sha",
+    createdAt: now,
+  });
+  store.addJob({
+    id: "job-cancel",
+    mediaId: "media-cancel",
+    status: "queued",
+    goal: "Cancel safely",
+    outputFormat: "summary",
+    provider: "ollama",
+    progress: 0,
+    stages: {},
+    createdAt: now,
+    updatedAt: now,
+  });
+  store.replaceEvidence([{
+    id: "ev-cancel",
+    mediaId: "media-cancel",
+    jobId: "job-cancel",
+    startSeconds: 0,
+    endSeconds: 1,
+    excerpt: "stale",
+    confidence: 1,
+  }], "job-cancel");
+  assert.equal(store.listEvidenceForJob("job-cancel").length, 1);
+  store.replaceEvidence([], "job-cancel");
+  assert.equal(store.listEvidenceForJob("job-cancel").length, 0);
+
+  const cancelled = store.cancelJob("job-cancel", "Stopped");
+  assert.equal(cancelled?.status, "cancelled");
+  assert.equal(store.claimJob("job-cancel"), false);
+  assert.equal(store.cancelJob("job-cancel", "Again"), undefined);
   store.close();
 });
 
@@ -201,108 +294,5 @@ test("provider failure rejects and leaves job status available for API failure h
     /provider unavailable/,
   );
   assert.equal(store.getJob("job-failure")?.status, "running");
-  store.close();
-});
-
-test("malformed provider output is rejected", () => {
-  for (const response of [
-    "not json",
-    '{"sections":null}',
-    '{"sections":[null]}',
-    '{"sections":[{"title":42,"content":false,"evidence_ids":"ev:1"}]}',
-    '{"sections":[{"title":"Valid","content":"Text","evidence_ids":[]},null]}',
-    '{"sections":[{"title":"Missing","content":"Text"}]}',
-    '{"sections":[{"title":"Empty","content":"Text","evidence_ids":[]}]}',
-    '{"sections":[{"title":"Unknown","content":"Text","evidence_ids":["ev:99999"]}]}',
-  ]) {
-    assert.throws(() => parseOutputContent(response, new Set(["ev:00001"])));
-  }
-});
-
-test("malformed provider output fails the job without an artifact", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "media-transformer-malformed-"));
-  const store = new SQLiteStore(join(directory, "malformed.db"));
-  const now = new Date().toISOString();
-  store.addMedia({
-    id: "media-malformed",
-    originalName: "malformed.mp4",
-    path: "/tmp/malformed.mp4",
-    sha256: "sha",
-    createdAt: now,
-  });
-  store.addJob({
-    id: "job-malformed",
-    executionId: "execution-malformed",
-    mediaId: "media-malformed",
-    status: "queued",
-    goal: "Reject malformed output",
-    outputFormat: "summary",
-    provider: "fake",
-    progress: 0,
-    stages: {},
-    createdAt: now,
-    updatedAt: now,
-  });
-
-  const transcriber: Transcriber = {
-    async transcribe(): Promise<TranscriptSegment[]> {
-      return [{
-        id: "segment-malformed",
-        mediaId: "media-malformed",
-        startSeconds: 1,
-        endSeconds: 2,
-        text: "Grounded source text.",
-      }];
-    },
-  };
-  const provider: ChatProvider = {
-    name: "fake",
-    async complete() {
-      return '{"sections":[null]}';
-    },
-  };
-
-  await assert.rejects(
-    runMediaJob(store, "job-malformed", transcriber, provider, "execution-malformed"),
-    /valid sections array/,
-  );
-  assert.equal(store.getJob("job-malformed")?.status, "failed");
-  assert.equal(store.getOutput("job-malformed"), undefined);
-  store.close();
-});
-
-test("cancellation and retry invalidate stale executions atomically", () => {
-  const directory = mkdtempSync(join(tmpdir(), "media-transformer-cas-"));
-  const store = new SQLiteStore(join(directory, "cas.db"));
-  const now = new Date().toISOString();
-  store.addMedia({
-    id: "media-cas",
-    originalName: "cas.mp4",
-    path: "/tmp/cas.mp4",
-    sha256: "sha",
-    createdAt: now,
-  });
-  store.addJob({
-    id: "job-cas",
-    executionId: "execution-1",
-    mediaId: "media-cas",
-    status: "queued",
-    goal: "Test cancellation",
-    outputFormat: "summary",
-    provider: "ollama",
-    progress: 0,
-    stages: {},
-    createdAt: now,
-    updatedAt: now,
-  });
-
-  assert.equal(store.claimJobExecution("job-cas", "execution-1"), true);
-  assert.equal(store.cancelJobIfExecution("job-cas", "execution-1"), true);
-  assert.equal(store.isJobExecutionCurrent("job-cas", "execution-1"), false);
-  assert.equal(store.updateJobIfExecution("job-cas", "execution-1", { progress: 1 }), false);
-
-  const executionId = store.retryJobWithNewExecution("job-cas");
-  assert.equal(typeof executionId, "string");
-  assert.equal(store.isJobExecutionCurrent("job-cas", "execution-1"), false);
   store.close();
 });
