@@ -7,6 +7,7 @@ import {
   OnModuleInit,
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { OUTPUT_FORMATS, JobCancelledError, runMediaJob, type Job } from "@media-transformer/core";
 import type { ArtifactDto, CreateJobDto, JobDetailDto, JobProgressDto } from "./dto.js";
 import { InMemoryJobQueue } from "./job.queue.js";
@@ -58,6 +59,17 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
         {
           code: "MEDIA_FILE_DELETED",
           message: "Original media file was deleted after a successful job; re-upload to run again",
+          details: { mediaId: media.id },
+        },
+        409,
+      );
+    }
+
+    if (!existsSync(media.path)) {
+      throw new HttpException(
+        {
+          code: "MEDIA_FILE_MISSING",
+          message: "Original media file is unavailable",
           details: { mediaId: media.id },
         },
         409,

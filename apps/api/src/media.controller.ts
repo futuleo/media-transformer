@@ -2,6 +2,7 @@ import {
   Controller,
   Body,
   BadRequestException,
+  Delete,
   Get,
   Query,
   NotFoundException,
@@ -16,13 +17,8 @@ import { createReadStream } from "node:fs";
 import { FileInterceptor, FilesInterceptor } from "@nestjs/platform-express";
 import type { MediaDto } from "./dto.js";
 import { ImportUrlDto } from "./dto.js";
-import { resolveMediaLimits } from "@media-transformer/core";
+import { MediaDiskStorage, type UploadedMedia } from "./upload-gate.js";
 import { MediaService } from "./media.service.js";
-
-function uploadByteCeiling(): number {
-  const limits = resolveMediaLimits();
-  return limits.maxFileBytes ?? limits.maxBatchBytes;
-}
 
 @Controller("media")
 export class MediaController {
@@ -39,30 +35,33 @@ export class MediaController {
   }
 
   @Post()
-  @UseInterceptors(
-    FileInterceptor("file", {
-      limits: { fileSize: uploadByteCeiling() },
-    }),
-  )
+  @UseInterceptors(FileInterceptor("file", { storage: new MediaDiskStorage() }))
   async upload(
-    @UploadedFile() file: Express.Multer.File,
+    @UploadedFile() file: UploadedMedia,
     @Body() body?: { workspaceId?: string },
+    @Query("workspaceId") queryWorkspaceId?: string,
   ): Promise<MediaDto> {
-    return this.mediaService.upload(file, body?.workspaceId);
+    return this.mediaService.upload(file, queryWorkspaceId ?? body?.workspaceId);
   }
 
   @Post("batch")
-  @UseInterceptors(FilesInterceptor("files", 1000, { limits: { fileSize: uploadByteCeiling() } }))
+  @UseInterceptors(FilesInterceptor("files", 1000, { storage: new MediaDiskStorage() }))
   async uploadBatch(
-    @UploadedFiles() files: Express.Multer.File[],
+    @UploadedFiles() files: UploadedMedia[],
     @Body() body?: { workspaceId?: string },
+    @Query("workspaceId") queryWorkspaceId?: string,
   ): Promise<MediaDto[]> {
-    return this.mediaService.uploadBatch(files, body?.workspaceId);
+    return this.mediaService.uploadBatch(files, queryWorkspaceId ?? body?.workspaceId);
   }
 
   @Post("url")
   async importUrl(@Body() dto: ImportUrlDto): Promise<MediaDto> {
     return this.mediaService.importUrl(dto);
+  }
+
+  @Delete(":id")
+  discard(@Param("id") id: string, @Query("workspaceId") workspaceId?: string): MediaDto {
+    return this.mediaService.discard(id, workspaceId);
   }
 
   @Get(":id/file")

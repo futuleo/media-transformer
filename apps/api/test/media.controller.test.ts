@@ -56,3 +56,26 @@ test("media limits report effective GB limit, pending and remaining", () => {
   });
   assert.deepEqual(service.limitsFor("w"), { limitGb: 100, pendingGb: 40, remainingGb: 60 });
 });
+
+test("discard maps active jobs to 409 and returns the released media", () => {
+  const service = Object.create(MediaService.prototype) as MediaService;
+  const store = { releaseMediaSource: (): unknown => ({ released: false, reason: "job_active" }) };
+  const media = {
+    id: "m",
+    workspaceId: "w",
+    originalName: "a",
+    path: "/x",
+    sha256: "h",
+    createdAt: "",
+  };
+  Object.assign(service, {
+    get: () => media,
+    storage: { store },
+  });
+  assert.throws(
+    () => service.discard("m", "w"),
+    (error: { getStatus?: () => number }) => error.getStatus?.() === 409,
+  );
+  store.releaseMediaSource = () => ({ released: true });
+  assert.equal(service.discard("m", "w").id, "m");
+});

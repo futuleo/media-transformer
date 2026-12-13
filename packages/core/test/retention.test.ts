@@ -203,3 +203,33 @@ test("missing file still completes cleanup; other delete errors roll back", () =
   assert.equal(result.released, true);
   assert.equal(store.getMedia("m1")!.fileStatus, "deleted");
 });
+
+test("cleanup errors are sanitized; force release and reconcile recover stuck media", () => {
+  const { store, path, addJob } = setup("recover");
+  addJob("j1", "completed");
+  const eperm = Object.assign(new Error(`EACCES: ${path}`), { code: "EACCES" });
+  assert.throws(
+    () =>
+      store.releaseMediaSource("m1", () => {
+        throw eperm;
+      }),
+    (error: Error & { code?: string }) =>
+      error.code === "MEDIA_CLEANUP_FAILED" && !error.message.includes(path),
+  );
+  assert.equal(store.pendingMediaBytes(store.getMedia("m1")!.workspaceId), 5);
+  assert.deepEqual(
+    store.reconcileMediaRetention(() => {}),
+    ["m1"],
+  );
+  assert.equal(store.pendingMediaBytes(store.getMedia("m1")!.workspaceId), 0);
+});
+
+test("force release discards failed media but never with an active job", () => {
+  const { store, addJob } = setup("force");
+  addJob("j1", "failed");
+  assert.equal(store.releaseMediaSource("m1", () => {}).released, false);
+  addJob("j2", "running");
+  assert.equal(store.releaseMediaSource("m1", () => {}, { force: true }).released, false);
+  store.updateJob("j2", { status: "cancelled" });
+  assert.equal(store.releaseMediaSource("m1", () => {}, { force: true }).released, true);
+});

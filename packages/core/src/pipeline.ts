@@ -11,7 +11,7 @@ import type {
   Transcriber,
 } from "./types.js";
 import { unlinkSync } from "node:fs";
-import { SQLiteStore } from "./storage.js";
+import { MediaCleanupError, SQLiteStore } from "./storage.js";
 import {
   createPromptPlan,
   createPromptTemplate,
@@ -705,13 +705,13 @@ export async function runMediaJob(
     try {
       store.releaseMediaSource(media.id, (path) => unlinkSync(path));
     } catch (error) {
-      // The job already succeeded; a failed cleanup must not undo it.
+      // The job already succeeded; report a sanitized cleanup failure without fs paths.
       store.updateJob(jobId, {
         stages: {
           ...finalStages,
           cleanup: {
             status: "failed",
-            error: error instanceof Error ? error.message : String(error),
+            code: error instanceof MediaCleanupError ? error.code : "MEDIA_CLEANUP_FAILED",
           },
         },
       });
