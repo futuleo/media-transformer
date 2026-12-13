@@ -30,6 +30,7 @@ async function pollJob(
 
 test("E2E fixture: workspace upload to Ollama-backed timestamped artifact", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "media-transformer-e2e-"));
+  const originalDataDir = process.env.MEDIA_TRANSFORMER_DATA_DIR;
   process.env.MEDIA_TRANSFORMER_DATA_DIR = dataDir;
   const app: INestApplication = await NestFactory.create(AppModule, { logger: false });
   app.useGlobalFilters(app.get(StructuredErrorsFilter));
@@ -152,7 +153,8 @@ test("E2E fixture: workspace upload to Ollama-backed timestamped artifact", asyn
     assert.equal(evidence[0].endSeconds, 18.5);
   } finally {
     await app.close();
-    delete process.env.MEDIA_TRANSFORMER_DATA_DIR;
+    if (originalDataDir === undefined) delete process.env.MEDIA_TRANSFORMER_DATA_DIR;
+    else process.env.MEDIA_TRANSFORMER_DATA_DIR = originalDataDir;
     await rm(dataDir, { recursive: true, force: true });
   }
 });
