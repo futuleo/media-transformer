@@ -33,9 +33,9 @@ export class ProviderService {
 
   private isLocalEndpoint(url: string): boolean {
     try {
-      const host = new URL(url).hostname.toLowerCase();
+      const host = new URL(url).hostname.toLowerCase().replace(/^\[|\]$/g, "");
       return host === "localhost" ||
-        host === "127.0.0.1" ||
+        host.startsWith("127.") ||
         host === "::1" ||
         host.endsWith(".localhost");
     } catch {
