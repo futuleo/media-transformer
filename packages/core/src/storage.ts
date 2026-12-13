@@ -7,9 +7,15 @@ import type {
   Media,
   OutputArtifact,
   OutputFormat,
+  SearchResult,
+  Source,
+  SourceCollection,
+  SourceTag,
   TranscriptSegment,
   TranscriptionChunk,
+  Workspace,
 } from "./types.js";
+import { CORE_MIGRATIONS } from "./migrations.js";
 
 export class SQLiteStore {
   private readonly db: Database.Database;
@@ -98,6 +104,38 @@ export class SQLiteStore {
     `);
     this.ensureColumn("transcript_segments", "job_id", "TEXT");
     this.ensureColumn("evidence", "job_id", "TEXT");
+    this.runMigrations();
+  }
+
+  private runMigrations(): void {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        version INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        applied_at TEXT NOT NULL
+      );
+    `);
+    for (const migration of CORE_MIGRATIONS) {
+      const applied = this.db.prepare(
+        "SELECT 1 FROM schema_migrations WHERE version = ?",
+      ).get(migration.version);
+      if (applied) continue;
+
+      const migrate = this.db.transaction(() => {
+        if (migration.version === 4) {
+          this.ensureColumn("media", "workspace_id", "TEXT");
+          this.ensureColumn("media", "source_id", "TEXT");
+          this.ensureColumn("jobs", "workspace_id", "TEXT");
+          this.ensureColumn("jobs", "source_id", "TEXT");
+        }
+        this.db.exec(migration.sql);
+        this.db.prepare(
+          "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+        ).run(migration.version, migration.name, new Date().toISOString());
+      });
+      migrate();
+    }
+    this.ensureSearchTriggers();
   }
 
   private ensureColumn(table: string, column: string, type: string): void {
@@ -107,12 +145,82 @@ export class SQLiteStore {
     }
   }
 
+  private ensureSearchTriggers(): void {
+    this.db.exec(`
+      CREATE TRIGGER IF NOT EXISTS content_search_transcript_insert
+      AFTER INSERT ON transcript_segments BEGIN
+        INSERT INTO content_search (
+          entity_type, entity_id, workspace_id, source_id, media_id, job_id,
+          start_seconds, end_seconds, content
+        )
+        SELECT 'transcript', NEW.id,
+          COALESCE(j.workspace_id, m.workspace_id),
+          COALESCE(j.source_id, m.source_id),
+          NEW.media_id, NEW.job_id,
+          NEW.start_seconds, NEW.end_seconds, NEW.text
+        FROM media m
+        LEFT JOIN jobs j ON j.id = NEW.job_id
+        WHERE m.id = NEW.media_id;
+      END;
+      CREATE TRIGGER IF NOT EXISTS content_search_transcript_delete
+      AFTER DELETE ON transcript_segments BEGIN
+        DELETE FROM content_search
+        WHERE entity_type = 'transcript' AND entity_id = OLD.id;
+      END;
+      CREATE TRIGGER IF NOT EXISTS content_search_output_insert
+      AFTER INSERT ON output_artifacts BEGIN
+        INSERT INTO content_search (
+          entity_type, entity_id, workspace_id, source_id, media_id, job_id,
+          start_seconds, end_seconds, content
+        )
+        SELECT 'output', NEW.id,
+          j.workspace_id, j.source_id, j.media_id, NEW.job_id,
+          NULL, NULL, NEW.content_json
+        FROM jobs j WHERE j.id = NEW.job_id;
+      END;
+      CREATE TRIGGER IF NOT EXISTS content_search_output_delete
+      AFTER DELETE ON output_artifacts BEGIN
+        DELETE FROM content_search
+        WHERE entity_type = 'output' AND entity_id = OLD.id;
+      END;
+      DELETE FROM content_search WHERE entity_type = 'transcript';
+      INSERT INTO content_search (
+        entity_type, entity_id, workspace_id, source_id, media_id, job_id,
+        start_seconds, end_seconds, content
+      )
+      SELECT 'transcript', ts.id,
+        COALESCE(j.workspace_id, m.workspace_id),
+        COALESCE(j.source_id, m.source_id),
+        ts.media_id, ts.job_id, ts.start_seconds, ts.end_seconds, ts.text
+      FROM transcript_segments ts
+      JOIN media m ON m.id = ts.media_id
+      LEFT JOIN jobs j ON j.id = ts.job_id;
+      DELETE FROM content_search WHERE entity_type = 'output';
+      INSERT INTO content_search (
+        entity_type, entity_id, workspace_id, source_id, media_id, job_id,
+        start_seconds, end_seconds, content
+      )
+      SELECT 'output', oa.id, j.workspace_id, j.source_id, j.media_id, oa.job_id,
+        NULL, NULL, oa.content_json
+      FROM output_artifacts oa
+      JOIN jobs j ON j.id = oa.job_id;
+    `);
+  }
+
   addMedia(media: Media): void {
     this.db.prepare(`
-      INSERT INTO media (id, original_name, path, sha256, duration_seconds, content_type, created_at)
-      VALUES (@id, @originalName, @path, @sha256, @durationSeconds, @contentType, @createdAt)
+      INSERT INTO media (
+        id, workspace_id, source_id, original_name, path, sha256,
+        duration_seconds, content_type, created_at
+      )
+      VALUES (
+        @id, @workspaceId, @sourceId, @originalName, @path, @sha256,
+        @durationSeconds, @contentType, @createdAt
+      )
     `).run({
       id: media.id,
+      workspaceId: media.workspaceId ?? null,
+      sourceId: media.sourceId ?? null,
       originalName: media.originalName,
       path: media.path,
       sha256: media.sha256,
@@ -126,6 +234,8 @@ export class SQLiteStore {
     const rows = this.db.prepare("SELECT * FROM media ORDER BY created_at DESC").all() as Array<any>;
     return rows.map((row) => ({
       id: row.id,
+      workspaceId: row.workspace_id ?? undefined,
+      sourceId: row.source_id ?? undefined,
       originalName: row.original_name,
       path: row.path,
       sha256: row.sha256,
@@ -140,6 +250,8 @@ export class SQLiteStore {
     if (!row) return undefined;
     return {
       id: row.id,
+      workspaceId: row.workspace_id ?? undefined,
+      sourceId: row.source_id ?? undefined,
       originalName: row.original_name,
       path: row.path,
       sha256: row.sha256,
@@ -152,10 +264,16 @@ export class SQLiteStore {
   addJob(job: Job): void {
     this.db.prepare(`
       INSERT INTO jobs
-      (id, media_id, status, goal, output_format, provider, progress, error, stages, created_at, updated_at)
-      VALUES (@id, @mediaId, @status, @goal, @outputFormat, @provider, @progress, @error, @stages, @createdAt, @updatedAt)
+      (id, workspace_id, source_id, media_id, status, goal, output_format, provider,
+       progress, error, stages, created_at, updated_at)
+      VALUES (
+        @id, @workspaceId, @sourceId, @mediaId, @status, @goal, @outputFormat,
+        @provider, @progress, @error, @stages, @createdAt, @updatedAt
+      )
     `).run({
       id: job.id,
+      workspaceId: job.workspaceId ?? null,
+      sourceId: job.sourceId ?? null,
       mediaId: job.mediaId,
       status: job.status,
       goal: job.goal,
@@ -449,9 +567,279 @@ export class SQLiteStore {
     };
   }
 
+  createWorkspace(workspace: Workspace): Workspace {
+    this.db.prepare(`
+      INSERT INTO workspaces (id, name, description, created_at, updated_at)
+      VALUES (@id, @name, @description, @createdAt, @updatedAt)
+    `).run({
+      id: workspace.id,
+      name: workspace.name,
+      description: workspace.description ?? null,
+      createdAt: workspace.createdAt,
+      updatedAt: workspace.updatedAt,
+    });
+    return this.getWorkspace(workspace.id) ?? workspace;
+  }
+
+  getWorkspace(id: string): Workspace | undefined {
+    const row = this.db.prepare("SELECT * FROM workspaces WHERE id = ?").get(id) as any;
+    return row ? {
+      id: row.id,
+      name: row.name,
+      description: row.description ?? undefined,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    } : undefined;
+  }
+
+  listWorkspaces(): Workspace[] {
+    const rows = this.db.prepare(
+      "SELECT * FROM workspaces ORDER BY created_at DESC",
+    ).all() as Array<any>;
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      description: row.description ?? undefined,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+  }
+
+  createSource(source: Source): Source {
+    if (source.mediaId) {
+      const media = this.getMedia(source.mediaId);
+      if (!media) throw new Error("Media not found");
+      if (media.workspaceId && media.workspaceId !== source.workspaceId) {
+        throw new Error("Media belongs to another workspace");
+      }
+    }
+    const create = this.db.transaction(() => {
+      this.db.prepare(`
+        INSERT INTO sources (
+          id, workspace_id, name, source_type, media_id, external_uri,
+          status, created_at, updated_at
+        )
+        VALUES (
+          @id, @workspaceId, @name, @sourceType, @mediaId, @externalUri,
+          @status, @createdAt, @updatedAt
+        )
+      `).run({
+        id: source.id,
+        workspaceId: source.workspaceId,
+        name: source.name,
+        sourceType: source.sourceType,
+        mediaId: source.mediaId ?? null,
+        externalUri: source.externalUri ?? null,
+        status: source.status,
+        createdAt: source.createdAt,
+        updatedAt: source.updatedAt,
+      });
+      if (source.mediaId) {
+        this.db.prepare(`
+          UPDATE media SET workspace_id = @workspaceId, source_id = @sourceId
+          WHERE id = @mediaId
+        `).run({
+          workspaceId: source.workspaceId,
+          sourceId: source.id,
+          mediaId: source.mediaId,
+        });
+        this.reindexMedia(source.mediaId);
+      }
+    });
+    create();
+    return this.getSource(source.id) ?? source;
+  }
+
+  private reindexMedia(mediaId: string): void {
+    this.db.prepare(
+      "DELETE FROM content_search WHERE media_id = ?",
+    ).run(mediaId);
+    this.db.prepare(`
+      INSERT INTO content_search (
+        entity_type, entity_id, workspace_id, source_id, media_id, job_id,
+        start_seconds, end_seconds, content
+      )
+      SELECT 'transcript', ts.id,
+        COALESCE(j.workspace_id, m.workspace_id),
+        COALESCE(j.source_id, m.source_id),
+        ts.media_id, ts.job_id, ts.start_seconds, ts.end_seconds, ts.text
+      FROM transcript_segments ts
+      JOIN media m ON m.id = ts.media_id
+      LEFT JOIN jobs j ON j.id = ts.job_id
+      WHERE ts.media_id = ?
+    `).run(mediaId);
+    this.db.prepare(`
+      INSERT INTO content_search (
+        entity_type, entity_id, workspace_id, source_id, media_id, job_id,
+        start_seconds, end_seconds, content
+      )
+      SELECT 'output', oa.id,
+        j.workspace_id, j.source_id, j.media_id, oa.job_id,
+        NULL, NULL, oa.content_json
+      FROM output_artifacts oa
+      JOIN jobs j ON j.id = oa.job_id
+      WHERE j.media_id = ?
+    `).run(mediaId);
+  }
+
+  getSource(id: string): Source | undefined {
+    const row = this.db.prepare("SELECT * FROM sources WHERE id = ?").get(id) as any;
+    return row ? this.mapSource(row) : undefined;
+  }
+
+  listSources(workspaceId?: string): Source[] {
+    const rows = workspaceId
+      ? this.db.prepare(
+          "SELECT * FROM sources WHERE workspace_id = ? ORDER BY created_at DESC",
+        ).all(workspaceId) as Array<any>
+      : this.db.prepare(
+          "SELECT * FROM sources ORDER BY created_at DESC",
+        ).all() as Array<any>;
+    return rows.map((row) => this.mapSource(row));
+  }
+
+  searchContent(query: string, workspaceId?: string, sourceId?: string): SearchResult[] {
+    const trimmed = query.trim();
+    if (!trimmed) return [];
+    const match = `"${trimmed.replace(/"/g, '""')}"`;
+    const conditions: string[] = ["content_search MATCH @query"];
+    const values: Record<string, unknown> = { query: match };
+    if (workspaceId) {
+      conditions.push("workspace_id = @workspaceId");
+      values.workspaceId = workspaceId;
+    }
+    if (sourceId) {
+      conditions.push("source_id = @sourceId");
+      values.sourceId = sourceId;
+    }
+    const rows = this.db.prepare(`
+      SELECT entity_type, entity_id, workspace_id, source_id, media_id, job_id,
+        start_seconds, end_seconds, content, bm25(content_search) AS rank
+      FROM content_search
+      WHERE ${conditions.join(" AND ")}
+      ORDER BY rank ASC
+      LIMIT 100
+    `).all(values) as Array<any>;
+    return rows.map((row) => ({
+      entityType: row.entity_type,
+      entityId: row.entity_id,
+      workspaceId: row.workspace_id ?? undefined,
+      sourceId: row.source_id ?? undefined,
+      mediaId: row.media_id ?? undefined,
+      jobId: row.job_id ?? undefined,
+      startSeconds: row.start_seconds == null ? undefined : Number(row.start_seconds),
+      endSeconds: row.end_seconds == null ? undefined : Number(row.end_seconds),
+      excerpt: String(row.content).slice(0, 500),
+      rank: Number(row.rank),
+    }));
+  }
+
+  createSourceCollection(collection: SourceCollection): SourceCollection {
+    const now = collection.createdAt;
+    this.db.prepare(`
+      INSERT INTO source_collections (id, workspace_id, name, created_at, updated_at)
+      VALUES (@id, @workspaceId, @name, @createdAt, @updatedAt)
+    `).run({
+      id: collection.id,
+      workspaceId: collection.workspaceId,
+      name: collection.name,
+      createdAt: now,
+      updatedAt: collection.updatedAt,
+    });
+    const insert = this.db.prepare(`
+      INSERT OR IGNORE INTO source_collection_items (collection_id, source_id)
+      VALUES (?, ?)
+    `);
+    for (const sourceId of collection.sourceIds) insert.run(collection.id, sourceId);
+    return this.getSourceCollection(collection.id) ?? collection;
+  }
+
+  getSourceCollection(id: string): SourceCollection | undefined {
+    const row = this.db.prepare("SELECT * FROM source_collections WHERE id = ?").get(id) as any;
+    if (!row) return undefined;
+    const items = this.db.prepare(
+      "SELECT source_id FROM source_collection_items WHERE collection_id = ?",
+    ).all(id) as Array<{ source_id: string }>;
+    return {
+      id: row.id,
+      workspaceId: row.workspace_id,
+      name: row.name,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      sourceIds: items.map((item) => item.source_id),
+    };
+  }
+
+  listSourceCollections(workspaceId: string): SourceCollection[] {
+    const rows = this.db.prepare(
+      "SELECT * FROM source_collections WHERE workspace_id = ? ORDER BY created_at DESC",
+    ).all(workspaceId) as Array<any>;
+    return rows
+      .map((row) => this.getSourceCollection(row.id))
+      .filter((item): item is SourceCollection => Boolean(item));
+  }
+
+  createSourceTag(tag: SourceTag): SourceTag {
+    this.db.prepare(`
+      INSERT INTO source_tags (id, workspace_id, name, created_at)
+      VALUES (@id, @workspaceId, @name, @createdAt)
+    `).run({
+      id: tag.id,
+      workspaceId: tag.workspaceId,
+      name: tag.name,
+      createdAt: tag.createdAt,
+    });
+    return this.getSourceTag(tag.id) ?? tag;
+  }
+
+  getSourceTag(id: string): SourceTag | undefined {
+    const row = this.db.prepare("SELECT * FROM source_tags WHERE id = ?").get(id) as any;
+    return row ? {
+      id: row.id,
+      workspaceId: row.workspace_id,
+      name: row.name,
+      createdAt: row.created_at,
+    } : undefined;
+  }
+
+  listSourceTags(workspaceId: string): SourceTag[] {
+    const rows = this.db.prepare(
+      "SELECT * FROM source_tags WHERE workspace_id = ? ORDER BY name",
+    ).all(workspaceId) as Array<any>;
+    return rows.map((row) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      name: row.name,
+      createdAt: row.created_at,
+    }));
+  }
+
+  tagSource(sourceId: string, tagId: string): void {
+    this.db.prepare(`
+      INSERT OR IGNORE INTO source_tag_assignments (source_id, tag_id)
+      VALUES (?, ?)
+    `).run(sourceId, tagId);
+  }
+
+  private mapSource(row: any): Source {
+    return {
+      id: row.id,
+      workspaceId: row.workspace_id,
+      name: row.name,
+      sourceType: row.source_type,
+      mediaId: row.media_id ?? undefined,
+      externalUri: row.external_uri ?? undefined,
+      status: row.status,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
   private mapJob(row: any): Job {
     return {
       id: row.id,
+      workspaceId: row.workspace_id ?? undefined,
+      sourceId: row.source_id ?? undefined,
       mediaId: row.media_id,
       status: row.status,
       goal: row.goal,

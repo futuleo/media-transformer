@@ -1,8 +1,64 @@
 export type JobStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
 export type OutputFormat = "summary" | "presentation" | "checklist" | "training" | "research";
+export type WorkspaceId = string;
+export type SourceId = string;
+
+export interface Workspace {
+  id: WorkspaceId;
+  name: string;
+  description?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type SourceType = "media" | "url" | "text";
+export type SourceStatus = "ready" | "processing" | "failed";
+
+export interface Source {
+  id: SourceId;
+  workspaceId: WorkspaceId;
+  name: string;
+  sourceType: SourceType;
+  mediaId?: string;
+  externalUri?: string;
+  status: SourceStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SourceCollection {
+  id: string;
+  workspaceId: WorkspaceId;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+  sourceIds: SourceId[];
+}
+
+export interface SourceTag {
+  id: string;
+  workspaceId: WorkspaceId;
+  name: string;
+  createdAt: string;
+}
+
+export interface SearchResult {
+  entityType: "transcript" | "output";
+  entityId: string;
+  workspaceId?: WorkspaceId;
+  sourceId?: SourceId;
+  mediaId?: string;
+  jobId?: string;
+  startSeconds?: number;
+  endSeconds?: number;
+  excerpt: string;
+  rank: number;
+}
 
 export interface Media {
   id: string;
+  workspaceId?: WorkspaceId;
+  sourceId?: SourceId;
   originalName: string;
   path: string;
   sha256: string;
@@ -33,6 +89,8 @@ export interface Evidence {
 
 export interface Job {
   id: string;
+  workspaceId?: WorkspaceId;
+  sourceId?: SourceId;
   executionId?: string;
   mediaId: string;
   status: JobStatus;
