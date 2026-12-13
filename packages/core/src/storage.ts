@@ -835,8 +835,8 @@ export class SQLiteStore {
         id: result.entityId,
         kind,
         text: result.excerpt,
-        timestampUrl: result.mediaId && typeof startSeconds === "number"
-          ? `/media/${result.mediaId}/file?t=${Math.floor(startSeconds)}`
+        timestampUrl: result.mediaId && result.workspaceId && typeof startSeconds === "number"
+          ? `/media/${result.mediaId}/file?workspaceId=${encodeURIComponent(result.workspaceId)}&t=${Math.floor(startSeconds)}`
           : undefined,
       };
     });

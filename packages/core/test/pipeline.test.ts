@@ -195,7 +195,7 @@ test("workspace sources and timestamped FTS5 search persist", () => {
   assert.equal(results.length, 1);
   assert.equal(results[0].kind, "transcript");
   assert.equal(results[0].startSeconds, 42);
-  assert.equal(results[0].timestampUrl, "/media/media-workspace/file?t=42");
+  assert.equal(results[0].timestampUrl, `/media/media-workspace/file?workspaceId=${encodeURIComponent(workspace.id)}&t=42`);
   store.close();
   rmSync(directory, { recursive: true, force: true });
 });
