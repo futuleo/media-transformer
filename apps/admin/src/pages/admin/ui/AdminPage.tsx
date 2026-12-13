@@ -18,6 +18,7 @@ export function AdminPage() {
   const [provider, setProvider] = useState("ollama");
   const [providers, setProviders] = useState<Provider[]>([]);
   const [externalTrafficAcknowledged, setExternalTrafficAcknowledged] = useState(false);
+  const [retryExternalAcknowledged, setRetryExternalAcknowledged] = useState(false);
   const [loading, setLoading] = useState(true);
   const [actionBusy, setActionBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -197,7 +198,7 @@ export function AdminPage() {
           selectedJobId,
           selectedWorkspaceId ?? undefined,
           providers.find((item) => item.name === detail?.provider)?.external
-            ? true
+            ? retryExternalAcknowledged
             : undefined,
         );
       } else {
@@ -215,6 +216,7 @@ export function AdminPage() {
   function selectJob(job: Job) {
     setDetail(null);
     setSelectedJobId(job.id);
+    setRetryExternalAcknowledged(false);
   }
 
   return (
@@ -346,6 +348,9 @@ export function AdminPage() {
           <TranscriptViewer
             detail={detail}
             busy={actionBusy}
+            externalProvider={providers.find((item) => item.name === detail.provider)?.external === true}
+            externalTrafficAcknowledged={retryExternalAcknowledged}
+            onExternalTrafficAcknowledged={setRetryExternalAcknowledged}
             onCancel={() => void cancelOrRetry("cancel")}
             onRetry={() => void cancelOrRetry("retry")}
           />
