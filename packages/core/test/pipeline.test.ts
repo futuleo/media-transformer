@@ -480,3 +480,68 @@ test("rejects non-finite and empty transcript evidence", async () => {
   assert.equal(store.getJob("job-1")?.status, "failed");
   store.close();
 });
+
+test("workspace and source persistence supports migration and FTS search", () => {
+  const { store } = temporaryStore("workspace-search");
+  const now = new Date().toISOString();
+  const workspace = store.createWorkspace({
+    id: "workspace-1",
+    name: "Engineering",
+    description: "Product media",
+    createdAt: now,
+    updatedAt: now,
+  });
+  store.addMedia({
+    id: "media-workspace",
+    workspaceId: workspace.id,
+    originalName: "launch.mp4",
+    path: "/tmp/launch.mp4",
+    sha256: "workspace-sha",
+    createdAt: now,
+  });
+  const source = store.createSource({
+    id: "source-1",
+    workspaceId: workspace.id,
+    name: "Launch briefing",
+    sourceType: "media",
+    mediaId: "media-workspace",
+    status: "ready",
+    createdAt: now,
+    updatedAt: now,
+  });
+  store.replaceSegments([{
+    id: "segment-workspace",
+    mediaId: "media-workspace",
+    startSeconds: 42,
+    endSeconds: 48,
+    text: "The evidence-backed launch checklist.",
+  }]);
+  store.addJob({
+    id: "job-workspace",
+    workspaceId: workspace.id,
+    sourceId: source.id,
+    mediaId: "media-workspace",
+    status: "queued",
+    goal: "Create launch checklist",
+    outputFormat: "checklist",
+    provider: "fake",
+    progress: 0,
+    stages: {},
+    createdAt: now,
+    updatedAt: now,
+  });
+  store.addOutput({
+    id: "output-workspace",
+    jobId: "job-workspace",
+    format: "checklist",
+    contentJson: { title: "Launch checklist", claims: ["Verify migration health"] },
+    createdAt: now,
+  });
+
+  assert.equal(store.listWorkspaces()[0].name, "Engineering");
+  assert.equal(store.listSources(workspace.id)[0].name, "Launch briefing");
+  assert.ok(store.searchContent("launch checklist", workspace.id).length >= 1);
+  assert.ok(store.searchContent("migration health", workspace.id).length >= 1);
+  assert.equal(store.searchContent("launch", workspace.id, source.id)[0].sourceId, "source-1");
+  store.close();
+});

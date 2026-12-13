@@ -7,15 +7,23 @@ import type {
   OutputFormat,
   SearchResult,
   Source,
-  TranscriptSegment,
   Workspace,
+  TranscriptSegment,
 } from "@media-transformer/core";
-import { IsArray, IsIn, IsNotEmpty, IsOptional, IsString } from "class-validator";
+import { IsIn, IsNotEmpty, IsOptional, IsString } from "class-validator";
 
 export class CreateJobDto {
   @IsOptional()
   @IsString()
   mediaId?: string;
+
+  @IsOptional()
+  @IsString()
+  workspaceId?: string;
+
+  @IsOptional()
+  @IsString()
+  sourceId?: string;
 
   @IsString()
   @IsNotEmpty()
@@ -28,10 +36,12 @@ export class CreateJobDto {
   @IsOptional()
   @IsString()
   provider?: string;
+}
 
+export class CancelJobDto {
   @IsOptional()
   @IsString()
-  workspaceId?: string;
+  reason?: string;
 }
 
 export class CreateWorkspaceDto {
@@ -47,22 +57,19 @@ export class CreateWorkspaceDto {
 export class CreateSourceDto {
   @IsString()
   @IsNotEmpty()
-  mediaId!: string;
+  name!: string;
+
+  @IsOptional()
+  @IsIn(["media", "url", "text"])
+  sourceType?: Source["sourceType"];
 
   @IsOptional()
   @IsString()
-  name?: string;
+  mediaId?: string;
 
-  @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
-  tags?: string[];
-}
-
-export class CancelJobDto {
   @IsOptional()
   @IsString()
-  reason?: string;
+  externalUri?: string;
 }
 
 export interface MediaDto {
@@ -78,6 +85,10 @@ export interface ProviderDto {
   name: string;
   local: boolean;
 }
+
+export interface WorkspaceDto extends Workspace {}
+export interface SourceDto extends Source {}
+export interface SearchResultDto extends SearchResult {}
 
 export interface JobDto extends Job {}
 

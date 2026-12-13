@@ -1,10 +1,11 @@
 import {
   Controller,
   Get,
+  NotFoundException,
   Param,
   Post,
-  StreamableFile,
   UploadedFile,
+  StreamableFile,
   UseInterceptors,
 } from "@nestjs/common";
 import { createReadStream } from "node:fs";
@@ -31,6 +32,11 @@ export class MediaController {
 
   @Get(":id/file")
   file(@Param("id") id: string): StreamableFile {
-    return new StreamableFile(createReadStream(this.mediaService.requireFile(id)));
+    const media = this.mediaService.get(id);
+    if (!media) throw new NotFoundException("Media not found");
+    return new StreamableFile(createReadStream(media.path), {
+      type: media.contentType ?? "application/octet-stream",
+      disposition: `inline; filename="${media.originalName.replace(/["\\]/g, "_")}"`,
+    });
   }
 }

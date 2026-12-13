@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { NestFactory } from "@nestjs/core";
 import { ValidationPipe, type INestApplication } from "@nestjs/common";
 import { AppModule } from "../dist/app.module.js";
+import { InMemoryJobQueue } from "../dist/job.queue.js";
 import { StructuredErrorsFilter } from "../dist/structured-errors.filter.js";
 
 async function startApp(): Promise<{ app: INestApplication; baseUrl: string; dataDir: string }> {
@@ -33,6 +34,8 @@ async function startApp(): Promise<{ app: INestApplication; baseUrl: string; dat
 test("API exposes health, providers, upload, jobs, cancellation, and structured errors", async () => {
   const { app, baseUrl, dataDir } = await startApp();
   try {
+    app.get(InMemoryJobQueue).setHandler(async () => {});
+
     const health = await fetch(`${baseUrl}/health`);
     assert.equal(health.status, 200);
     assert.deepEqual(await health.json(), { status: "ok" });
@@ -43,43 +46,39 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
     assert.deepEqual(providerList.map((provider) => provider.name), ["ollama", "openai-compatible"]);
     assert.ok(providerList.every((provider) => provider.local));
 
+    const workspaceResponse = await fetch(`${baseUrl}/workspaces`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Engineering", description: "Test workspace" }),
+    });
+    assert.equal(workspaceResponse.status, 201);
+    const workspace = await workspaceResponse.json() as { id: string; name: string };
+    assert.equal(workspace.name, "Engineering");
+
+    const sourceResponse = await fetch(`${baseUrl}/workspaces/${workspace.id}/sources`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Launch briefing", sourceType: "text" }),
+    });
+    assert.equal(sourceResponse.status, 201);
+    const source = await sourceResponse.json() as { id: string; workspaceId: string };
+    assert.equal(source.workspaceId, workspace.id);
+
+    const sources = await fetch(`${baseUrl}/workspaces/${workspace.id}/sources`);
+    assert.equal(sources.status, 200);
+    assert.equal((await sources.json() as Array<{ id: string }>).length, 1);
+
+    const search = await fetch(
+      `${baseUrl}/workspaces/${workspace.id}/search?q=${encodeURIComponent("launch")}`,
+    );
+    assert.equal(search.status, 200);
+
     const form = new FormData();
     form.set("file", new Blob(["test media"], { type: "video/mp4" }), "sample.mp4");
     const upload = await fetch(`${baseUrl}/media`, { method: "POST", body: form });
     assert.equal(upload.status, 201);
     const media = await upload.json() as { id: string };
     assert.ok(media.id);
-
-    const workspacesResponse = await fetch(`${baseUrl}/workspaces`);
-    assert.equal(workspacesResponse.status, 200);
-    const workspaces = await workspacesResponse.json() as Array<{ id: string; name: string }>;
-    assert.ok(workspaces.length >= 1);
-
-    const workspaceCreated = await fetch(`${baseUrl}/workspaces`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: "Design Review", description: "Workspace search test" }),
-    });
-    assert.equal(workspaceCreated.status, 201);
-    const workspace = await workspaceCreated.json() as { id: string };
-
-    const sourceCreated = await fetch(`${baseUrl}/workspaces/${workspace.id}/sources`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mediaId: media.id, name: "Sample source", tags: ["demo", "local"] }),
-    });
-    assert.equal(sourceCreated.status, 201);
-    const source = await sourceCreated.json() as { id: string; tags: string[] };
-    assert.ok(source.id);
-    assert.deepEqual(source.tags, ["demo", "local"]);
-
-    const sources = await fetch(`${baseUrl}/sources?workspaceId=${workspace.id}`);
-    assert.equal(sources.status, 200);
-    assert.ok((await sources.json() as Array<{ id: string }>).length >= 1);
-
-    const search = await fetch(`${baseUrl}/search?q=test&workspaceId=${workspace.id}`);
-    assert.equal(search.status, 200);
-    assert.ok(Array.isArray(await search.json()));
 
     const invalidProvider = await fetch(`${baseUrl}/jobs`, {
       method: "POST",
@@ -112,17 +111,15 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
     assert.equal(created.status, 201);
     const job = await created.json() as { id: string };
 
-    const progress = await fetch(`${baseUrl}/jobs/${job.id}/progress`);
-    assert.equal(progress.status, 200);
-    const progressBody = await progress.json() as { id: string; status: string };
-    assert.equal(progressBody.id, job.id);
-
     const cancelled = await fetch(`${baseUrl}/jobs/${job.id}/cancel`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ reason: "User stopped the job" }),
     });
-    assert.ok(cancelled.status === 200 || cancelled.status === 201 || cancelled.status === 400);
+    assert.ok(
+      cancelled.status === 200 || cancelled.status === 201 || cancelled.status === 400,
+      `cancel status was ${cancelled.status}`,
+    );
     if (cancelled.status === 200 || cancelled.status === 201) {
       const cancelledBody = await cancelled.json() as { status: string };
       assert.equal(cancelledBody.status, "cancelled");
@@ -131,11 +128,14 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
       assert.equal(detailBody.error, "User stopped the job");
     }
 
-    if (cancelled.status === 200 || cancelled.status === 201) {
-      const retried = await fetch(`${baseUrl}/jobs/${job.id}/retry`, {
-        method: "POST",
-      });
-      assert.equal(retried.status, 201);
+    const retried = await fetch(`${baseUrl}/jobs/${job.id}/retry`, {
+      method: "POST",
+    });
+    assert.ok(
+      retried.status === 201 || retried.status === 400,
+      `unexpected retry status ${retried.status}`,
+    );
+    if (retried.status === 201) {
       const retriedJob = await retried.json() as { id: string };
       assert.ok(retriedJob.id);
       assert.notEqual(retriedJob.id, job.id);

@@ -10,6 +10,7 @@ Return JSON only. Use this exact shape:
 {"sections":[{"title":"string","content":"string","evidence_ids":["ev:00001"]}]}
 
 Rules:
+- Use "{{requiredSection}}" as the title of exactly one section.
 - Every content claim must cite at least one evidence ID from the catalog.
 - Never invent evidence IDs or claims outside the supplied catalog.
 - Do not cite a timestamp outside the media duration.

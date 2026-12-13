@@ -1,70 +1,72 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
-import type { SearchResult, Source, Workspace } from "@media-transformer/core";
+import type {
+  SearchResult,
+  Source,
+  Workspace,
+} from "@media-transformer/core";
 import type { CreateSourceDto, CreateWorkspaceDto } from "./dto.js";
 import { StorageService } from "./storage.service.js";
-import { MediaService } from "./media.service.js";
 
 @Injectable()
 export class WorkspaceService {
-  constructor(
-    private readonly storage: StorageService,
-    private readonly media: MediaService,
-  ) {
-    this.storage.store.ensureDefaultWorkspace();
+  constructor(private readonly storage: StorageService) {}
+
+  create(dto: CreateWorkspaceDto): Workspace {
+    if (!dto.name?.trim()) throw new BadRequestException("Name is required");
+    const now = new Date().toISOString();
+    return this.storage.store.createWorkspace({
+      id: randomUUID(),
+      name: dto.name.trim(),
+      description: dto.description?.trim() || undefined,
+      createdAt: now,
+      updatedAt: now,
+    });
   }
 
   list(): Workspace[] {
     return this.storage.store.listWorkspaces();
   }
 
-  create(dto: CreateWorkspaceDto): Workspace {
-    const now = new Date().toISOString();
-    const workspace: Workspace = {
-      id: randomUUID(),
-      name: dto.name.trim(),
-      description: dto.description?.trim() || undefined,
-      createdAt: now,
-      updatedAt: now,
-    };
-    this.storage.store.addWorkspace(workspace);
+  get(id: string): Workspace {
+    const workspace = this.storage.store.getWorkspace(id);
+    if (!workspace) throw new NotFoundException("Workspace not found");
     return workspace;
   }
 
-  listSources(workspaceId?: string): Source[] {
-    if (workspaceId && !this.storage.store.getWorkspace(workspaceId)) {
-      throw new NotFoundException("Workspace not found");
-    }
-    return this.storage.store.listSources(workspaceId);
+  search(id: string, query: string): SearchResult[] {
+    this.get(id);
+    return this.storage.store.searchContent(query ?? "", id);
   }
 
-  createSource(workspaceId: string, dto: CreateSourceDto): Source {
-    if (!this.storage.store.getWorkspace(workspaceId)) {
-      throw new NotFoundException("Workspace not found");
+  createSource(id: string, dto: CreateSourceDto): Source {
+    this.get(id);
+    if (!dto.name?.trim()) throw new BadRequestException("Name is required");
+    if (dto.mediaId) {
+      const media = this.storage.store.getMedia(dto.mediaId);
+      if (!media) {
+        throw new NotFoundException("Media not found");
+      }
+      if (media.workspaceId && media.workspaceId !== id) {
+        throw new BadRequestException("Media belongs to another workspace");
+      }
     }
-    const media = this.media.get(dto.mediaId);
-    if (!media) throw new NotFoundException("Media not found");
     const now = new Date().toISOString();
-    const source: Source = {
+    return this.storage.store.createSource({
       id: randomUUID(),
-      workspaceId,
-      mediaId: media.id,
-      name: dto.name?.trim() || media.originalName,
-      kind: "media",
-      tags: Array.isArray(dto.tags)
-        ? dto.tags.filter((tag) => typeof tag === "string").map((tag) => tag.trim()).filter(Boolean)
-        : [],
+      workspaceId: id,
+      name: dto.name.trim(),
+      sourceType: dto.sourceType ?? (dto.mediaId ? "media" : "text"),
+      mediaId: dto.mediaId,
+      externalUri: dto.externalUri?.trim() || undefined,
+      status: "ready",
       createdAt: now,
       updatedAt: now,
-    };
-    this.storage.store.addSource(source);
-    return source;
+    });
   }
 
-  search(query: string, workspaceId?: string): SearchResult[] {
-    if (workspaceId && !this.storage.store.getWorkspace(workspaceId)) {
-      throw new NotFoundException("Workspace not found");
-    }
-    return this.storage.store.search(query, workspaceId);
+  listSources(id: string): Source[] {
+    this.get(id);
+    return this.storage.store.listSources(id);
   }
 }

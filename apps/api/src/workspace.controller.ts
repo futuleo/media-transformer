@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
-import type { SearchResult, Source, Workspace } from "@media-transformer/core";
+import type { SearchResultDto, SourceDto, WorkspaceDto } from "./dto.js";
 import { CreateSourceDto, CreateWorkspaceDto } from "./dto.js";
 import { WorkspaceService } from "./workspace.service.js";
 
@@ -7,44 +7,39 @@ import { WorkspaceService } from "./workspace.service.js";
 export class WorkspaceController {
   constructor(private readonly workspaces: WorkspaceService) {}
 
-  @Get()
-  list(): Workspace[] {
-    return this.workspaces.list();
-  }
-
   @Post()
-  create(@Body() dto: CreateWorkspaceDto): Workspace {
+  create(@Body() dto: CreateWorkspaceDto): WorkspaceDto {
     return this.workspaces.create(dto);
   }
 
-  @Get(":id/sources")
-  listSources(@Param("id") id: string): Source[] {
-    return this.workspaces.listSources(id);
+  @Get()
+  list(): WorkspaceDto[] {
+    return this.workspaces.list();
+  }
+
+  @Get(":id")
+  get(@Param("id") id: string): WorkspaceDto {
+    return this.workspaces.get(id);
+  }
+
+  @Get(":id/search")
+  search(
+    @Param("id") id: string,
+    @Query("q") query: string,
+  ): SearchResultDto[] {
+    return this.workspaces.search(id, query);
   }
 
   @Post(":id/sources")
   createSource(
     @Param("id") id: string,
     @Body() dto: CreateSourceDto,
-  ): Source {
+  ): SourceDto {
     return this.workspaces.createSource(id, dto);
   }
-}
 
-@Controller()
-export class SearchController {
-  constructor(private readonly workspaces: WorkspaceService) {}
-
-  @Get("sources")
-  listSources(@Query("workspaceId") workspaceId?: string): Source[] {
-    return this.workspaces.listSources(workspaceId);
-  }
-
-  @Get("search")
-  search(
-    @Query("q") q = "",
-    @Query("workspaceId") workspaceId?: string,
-  ): SearchResult[] {
-    return this.workspaces.search(q, workspaceId);
+  @Get(":id/sources")
+  listSources(@Param("id") id: string): SourceDto[] {
+    return this.workspaces.listSources(id);
   }
 }

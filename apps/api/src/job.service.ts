@@ -64,6 +64,25 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
       : this.storage.store.listMedia()[0];
     if (!media) throw new NotFoundException("Media not found");
 
+    const workspaceId = dto.workspaceId ?? media.workspaceId;
+    if (workspaceId && !this.storage.store.getWorkspace(workspaceId)) {
+      throw new NotFoundException("Workspace not found");
+    }
+    if (workspaceId && media.workspaceId && media.workspaceId !== workspaceId) {
+      throw new BadRequestException("Media belongs to another workspace");
+    }
+    const sourceId = dto.sourceId ?? media.sourceId;
+    if (sourceId) {
+      const source = this.storage.store.getSource(sourceId);
+      if (!source) throw new NotFoundException("Source not found");
+      if (workspaceId && source.workspaceId !== workspaceId) {
+        throw new BadRequestException("Source belongs to another workspace");
+      }
+      if (source.mediaId && source.mediaId !== media.id) {
+        throw new BadRequestException("Source belongs to another media item");
+      }
+    }
+
     const provider = dto.provider ?? "ollama";
     try {
       this.providers.validate(provider);
@@ -82,6 +101,8 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
     }
     const job: Job = {
       id,
+      workspaceId,
+      sourceId,
       mediaId: media.id,
       workspaceId,
       status: "queued",
@@ -155,6 +176,8 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
     }
     return this.create({
       mediaId: job.mediaId,
+      workspaceId: job.workspaceId,
+      sourceId: job.sourceId,
       goal: job.goal,
       outputFormat: job.outputFormat,
       provider: job.provider,
