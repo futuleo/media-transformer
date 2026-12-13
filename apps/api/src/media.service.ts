@@ -2,7 +2,14 @@ import { BadRequestException, HttpException, Injectable, NotFoundException } fro
 import { randomUUID, createHash } from "node:crypto";
 import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { Media, Source } from "@media-transformer/core";
+import {
+  assertUploadWithinLimits,
+  resolveMediaLimits,
+  UploadLimitError,
+  type Media,
+  type MediaLimitsConfig,
+  type Source,
+} from "@media-transformer/core";
 import {
   createSourceExtractor,
   importYouTubeCaptions,
@@ -17,6 +24,7 @@ import { ImportUrlDto, MediaDto, toMediaDto } from "./dto.js";
 @Injectable()
 export class MediaService {
   private readonly mediaDir: string;
+  readonly limits: MediaLimitsConfig = resolveMediaLimits();
 
   constructor(private readonly storage: StorageService) {
     const dataDir = resolve(process.env.MEDIA_TRANSFORMER_DATA_DIR ?? "data");
@@ -38,15 +46,60 @@ export class MediaService {
   requireFile(id: string): string {
     const media = this.get(id);
     if (!media) throw new NotFoundException("Media not found");
+    if (media.fileStatus === "deleted") {
+      throw new HttpException(
+        { code: "MEDIA_FILE_DELETED", message: "Original media file was deleted after processing" },
+        410,
+      );
+    }
     return media.path;
   }
 
-  async upload(file: Express.Multer.File | undefined, workspaceId?: string): Promise<MediaDto> {
+  /** Rejects before any file is written when pending + incoming bytes exceed limits. */
+  checkLimits(files: Express.Multer.File[], workspaceId: string): void {
+    try {
+      assertUploadWithinLimits(
+        files.map((file) => file.size ?? file.buffer.length),
+        this.storage.store.pendingMediaBytes(workspaceId),
+        this.limits,
+      );
+    } catch (error) {
+      if (error instanceof UploadLimitError) {
+        throw new HttpException(
+          { code: error.code, message: error.message, details: error.details },
+          413,
+        );
+      }
+      throw error;
+    }
+  }
+
+  async uploadBatch(
+    files: Express.Multer.File[] | undefined,
+    workspaceId?: string,
+  ): Promise<MediaDto[]> {
+    if (!files?.length) throw new BadRequestException("Files are required");
+    const resolved = workspaceId ?? this.storage.store.ensureDefaultWorkspace().id;
+    if (!this.storage.store.getWorkspace(resolved)) {
+      throw new NotFoundException("Workspace not found");
+    }
+    this.checkLimits(files, resolved);
+    const results: MediaDto[] = [];
+    for (const file of files) results.push(await this.upload(file, resolved, true));
+    return results;
+  }
+
+  async upload(
+    file: Express.Multer.File | undefined,
+    workspaceId?: string,
+    limitsChecked = false,
+  ): Promise<MediaDto> {
     if (!file) throw new BadRequestException("File is required");
     const resolvedWorkspaceId = workspaceId ?? this.storage.store.ensureDefaultWorkspace().id;
     if (!this.storage.store.getWorkspace(resolvedWorkspaceId)) {
       throw new NotFoundException("Workspace not found");
     }
+    if (!limitsChecked) this.checkLimits([file], resolvedWorkspaceId);
     const id = randomUUID();
     const sourceId = `source-${id}`;
     const safeName = file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_");
@@ -69,6 +122,7 @@ export class MediaService {
       path,
       sha256: createHash("sha256").update(file.buffer).digest("hex"),
       contentType: file.mimetype,
+      sizeBytes: file.size ?? file.buffer.length,
       createdAt: new Date().toISOString(),
     };
     try {
@@ -157,6 +211,7 @@ export class MediaService {
       sha256: sha256CaptionVtt(imported.vtt),
       durationSeconds: imported.durationSeconds,
       contentType: "text/vtt",
+      sizeBytes: Buffer.byteLength(imported.vtt, "utf8"),
       createdAt: now,
     };
     try {

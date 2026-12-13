@@ -28,3 +28,17 @@ test("media controller delegates list and upload to media service", async () => 
   const uploaded = await controller.upload({ originalname: "other.mp4" } as Express.Multer.File);
   assert.equal(uploaded.originalName, "other.mp4");
 });
+
+test("media service rejects an over-limit batch with 413 before writing", () => {
+  const service = Object.create(MediaService.prototype) as MediaService;
+  Object.assign(service, {
+    limits: { maxBatchBytes: 100 },
+    storage: { store: { pendingMediaBytes: () => 40 } },
+  });
+  const file = (size: number) => ({ size }) as Express.Multer.File;
+  assert.doesNotThrow(() => service.checkLimits([file(30), file(30)], "w"));
+  assert.throws(
+    () => service.checkLimits([file(30), file(31)], "w"),
+    (error: { getStatus?: () => number }) => error.getStatus?.() === 413,
+  );
+});

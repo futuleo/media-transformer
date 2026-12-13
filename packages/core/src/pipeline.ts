@@ -10,6 +10,7 @@ import type {
   SectionSummary,
   Transcriber,
 } from "./types.js";
+import { unlinkSync } from "node:fs";
 import { SQLiteStore } from "./storage.js";
 import {
   createPromptPlan,
@@ -381,7 +382,7 @@ export async function runMediaJob(
   jobId: string,
   transcriber: Transcriber,
   provider: ChatProvider,
-  options?: { signal?: AbortSignal },
+  options?: { signal?: AbortSignal; deleteSourceOnComplete?: boolean },
 ): Promise<OutputArtifact> {
   const job = store.getJob(jobId);
   if (!job) throw new Error(`Unknown job: ${jobId}`);
@@ -699,6 +700,22 @@ export async function runMediaJob(
   if (!completed) {
     throwIfCancelled();
     throw new Error(`Job could not be completed: ${jobId}`);
+  }
+  if (options?.deleteSourceOnComplete !== false) {
+    try {
+      store.releaseMediaSource(media.id, (path) => unlinkSync(path));
+    } catch (error) {
+      // The job already succeeded; a failed cleanup must not undo it.
+      store.updateJob(jobId, {
+        stages: {
+          ...finalStages,
+          cleanup: {
+            status: "failed",
+            error: error instanceof Error ? error.message : String(error),
+          },
+        },
+      });
+    }
   }
   return completed;
 }

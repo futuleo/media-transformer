@@ -53,6 +53,16 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
       ? this.mediaService.get(dto.mediaId)
       : this.storage.store.listMedia()[0];
     if (!media) throw new NotFoundException("Media not found");
+    if (media.fileStatus === "deleted") {
+      throw new HttpException(
+        {
+          code: "MEDIA_FILE_DELETED",
+          message: "Original media file was deleted after a successful job; re-upload to run again",
+          details: { mediaId: media.id },
+        },
+        409,
+      );
+    }
 
     const workspaceId =
       dto.workspaceId ?? media.workspaceId ?? this.storage.store.ensureDefaultWorkspace().id;

@@ -27,6 +27,19 @@ import type {
 } from "./types.js";
 import { CORE_MIGRATIONS } from "./migrations.js";
 
+export type MediaReleaseResult =
+  | { released: true; deletedAt: string }
+  | {
+      released: false;
+      reason:
+        | "media_not_found"
+        | "already_deleted"
+        | "no_completed_job"
+        | "job_active"
+        | "job_retryable"
+        | "chunks_pending";
+    };
+
 export class SQLiteStore {
   private readonly db: Database.Database;
 
@@ -230,6 +243,13 @@ export class SQLiteStore {
       if (applied) continue;
 
       const migrate = this.db.transaction(() => {
+        if (migration.version === 8) {
+          this.ensureColumn("media", "size_bytes", "INTEGER");
+          this.ensureColumn("media", "file_status", "TEXT NOT NULL DEFAULT 'available'");
+          this.ensureColumn("media", "file_deleted_at", "TEXT");
+          this.ensureColumn("sources", "media_file_status", "TEXT NOT NULL DEFAULT 'available'");
+          this.ensureColumn("sources", "media_file_deleted_at", "TEXT");
+        }
         if (migration.version === 4) {
           this.ensureColumn("media", "workspace_id", "TEXT");
           this.ensureColumn("media", "source_id", "TEXT");
@@ -350,15 +370,16 @@ export class SQLiteStore {
         `
       INSERT INTO media (
         id, workspace_id, source_id, original_name, path, sha256,
-        duration_seconds, content_type, created_at
+        duration_seconds, content_type, size_bytes, created_at
       )
       VALUES (
         @id, @workspaceId, @sourceId, @originalName, @path, @sha256,
-        @durationSeconds, @contentType, @createdAt
+        @durationSeconds, @contentType, @sizeBytes, @createdAt
       )
     `,
       )
       .run({
+        sizeBytes: media.sizeBytes ?? null,
         id: media.id,
         workspaceId: media.workspaceId ?? null,
         sourceId: media.sourceId ?? null,
@@ -617,6 +638,9 @@ export class SQLiteStore {
       sha256: row.sha256,
       durationSeconds: row.duration_seconds ?? undefined,
       contentType: row.content_type ?? undefined,
+      sizeBytes: row.size_bytes ?? undefined,
+      fileStatus: row.file_status ?? "available",
+      fileDeletedAt: row.file_deleted_at ?? undefined,
       createdAt: row.created_at,
     }));
   }
@@ -633,8 +657,72 @@ export class SQLiteStore {
       sha256: row.sha256,
       durationSeconds: row.duration_seconds ?? undefined,
       contentType: row.content_type ?? undefined,
+      sizeBytes: row.size_bytes ?? undefined,
+      fileStatus: row.file_status ?? "available",
+      fileDeletedAt: row.file_deleted_at ?? undefined,
       createdAt: row.created_at,
     };
+  }
+
+  /** Bytes of source files still retained on disk for a workspace. */
+  pendingMediaBytes(workspaceId: string): number {
+    const row = this.db
+      .prepare(
+        `SELECT COALESCE(SUM(size_bytes), 0) AS total FROM media
+         WHERE workspace_id = ? AND file_status = 'available'`,
+      )
+      .get(workspaceId) as { total: number };
+    return row.total;
+  }
+
+  /**
+   * Deletes the original media file after a successful job. The DB update and file
+   * removal share one transaction; the file is kept while any job for the media is
+   * queued/running, a newer job failed/was cancelled, or chunk stages are unfinished.
+   */
+  releaseMediaSource(mediaId: string, removeFile: (path: string) => void): MediaReleaseResult {
+    const release = this.db.transaction((): MediaReleaseResult => {
+      const media = this.getMedia(mediaId);
+      if (!media) return { released: false, reason: "media_not_found" };
+      if (media.fileStatus === "deleted") return { released: false, reason: "already_deleted" };
+      const jobs = this.db
+        .prepare("SELECT status, created_at FROM jobs WHERE media_id = ?")
+        .all(mediaId) as Array<{ status: string; created_at: string }>;
+      const lastCompleted = jobs
+        .filter((job) => job.status === "completed")
+        .map((job) => job.created_at)
+        .sort()
+        .pop();
+      if (!lastCompleted) return { released: false, reason: "no_completed_job" };
+      if (jobs.some((job) => job.status === "queued" || job.status === "running")) {
+        return { released: false, reason: "job_active" };
+      }
+      if (jobs.some((job) => job.status !== "completed" && job.created_at >= lastCompleted)) {
+        return { released: false, reason: "job_retryable" };
+      }
+      const unfinished = this.db
+        .prepare("SELECT 1 FROM transcription_chunks WHERE media_id = ? AND status != 'completed'")
+        .get(mediaId);
+      if (unfinished) return { released: false, reason: "chunks_pending" };
+
+      const deletedAt = new Date().toISOString();
+      this.db
+        .prepare("UPDATE media SET file_status = 'deleted', file_deleted_at = ? WHERE id = ?")
+        .run(deletedAt, mediaId);
+      this.db
+        .prepare(
+          `UPDATE sources SET media_file_status = 'deleted', media_file_deleted_at = ?, updated_at = ?
+           WHERE media_id = ?`,
+        )
+        .run(deletedAt, deletedAt, mediaId);
+      try {
+        removeFile(media.path);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+      return { released: true, deletedAt };
+    });
+    return release();
   }
 
   addJob(job: Job): void {
@@ -2028,6 +2116,8 @@ export class SQLiteStore {
       externalUri: row.external_uri ?? undefined,
       status: row.status,
       kind: row.source_type === "media" ? "media" : "document",
+      mediaFileStatus: row.media_file_status ?? "available",
+      mediaFileDeletedAt: row.media_file_deleted_at ?? undefined,
       tags: tags.map((tag) => tag.name),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
