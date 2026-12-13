@@ -77,6 +77,15 @@ export class SQLiteStore {
         FOREIGN KEY(job_id) REFERENCES jobs(id)
       );
     `);
+    this.ensureColumn("transcript_segments", "job_id", "TEXT");
+    this.ensureColumn("evidence", "job_id", "TEXT");
+  }
+
+  private ensureColumn(table: string, column: string, type: string): void {
+    const columns = this.db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+    if (!columns.some((item) => item.name === column)) {
+      this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+    }
   }
 
   addMedia(media: Media): void {
@@ -168,6 +177,28 @@ export class SQLiteStore {
     this.db.prepare(`UPDATE jobs SET ${fields.join(", ")} WHERE id = @id`).run(values);
   }
 
+  claimJob(id: string): boolean {
+    const result = this.db.prepare(`
+      UPDATE jobs
+      SET status = 'running', progress = 0.05, updated_at = @updatedAt
+      WHERE id = @id AND status = 'queued'
+    `).run({ id, updatedAt: new Date().toISOString() });
+    return result.changes === 1;
+  }
+
+  cancelJob(id: string, reason: string): Job | undefined {
+    const result = this.db.prepare(`
+      UPDATE jobs
+      SET status = 'cancelled', error = @reason, updated_at = @updatedAt
+      WHERE id = @id AND status IN ('queued', 'running')
+    `).run({
+      id,
+      reason,
+      updatedAt: new Date().toISOString(),
+    });
+    return result.changes === 1 ? this.getJob(id) : undefined;
+  }
+
   getJob(id: string): Job | undefined {
     const row = this.db.prepare("SELECT * FROM jobs WHERE id = ?").get(id) as any;
     return row ? this.mapJob(row) : undefined;
@@ -178,20 +209,25 @@ export class SQLiteStore {
     return rows.map((row) => this.mapJob(row));
   }
 
-  replaceSegments(segments: TranscriptSegment[]): void {
-    if (segments.length === 0) return;
-    const mediaId = segments[0].mediaId;
+  replaceSegments(segments: TranscriptSegment[], jobId?: string): void {
+    const mediaId = segments[0]?.mediaId;
     const transaction = this.db.transaction(() => {
-      this.db.prepare("DELETE FROM transcript_segments WHERE media_id = ?").run(mediaId);
+      if (jobId) {
+        this.db.prepare("DELETE FROM transcript_segments WHERE job_id = ?").run(jobId);
+      } else if (mediaId) {
+        this.db.prepare("DELETE FROM transcript_segments WHERE media_id = ?").run(mediaId);
+      }
+      if (segments.length === 0) return;
       const insert = this.db.prepare(`
         INSERT INTO transcript_segments
-        (id, media_id, start_seconds, end_seconds, text, speaker)
-        VALUES (@id, @mediaId, @startSeconds, @endSeconds, @text, @speaker)
+        (id, media_id, job_id, start_seconds, end_seconds, text, speaker)
+        VALUES (@id, @mediaId, @jobId, @startSeconds, @endSeconds, @text, @speaker)
       `);
       for (const segment of segments) {
         insert.run({
           id: segment.id,
           mediaId: segment.mediaId,
+          jobId: segment.jobId ?? jobId ?? null,
           startSeconds: segment.startSeconds,
           endSeconds: segment.endSeconds,
           text: segment.text,
@@ -213,22 +249,43 @@ export class SQLiteStore {
       endSeconds: row.end_seconds,
       text: row.text,
       speaker: row.speaker ?? undefined,
+      jobId: row.job_id ?? undefined,
     }));
   }
 
-  replaceEvidence(items: Evidence[]): void {
-    if (items.length === 0) return;
-    const mediaId = items[0].mediaId;
+  listSegmentsForJob(jobId: string): TranscriptSegment[] {
+    const rows = this.db.prepare(
+      "SELECT * FROM transcript_segments WHERE job_id = ? ORDER BY start_seconds",
+    ).all(jobId) as Array<any>;
+    return rows.map((row) => ({
+      id: row.id,
+      mediaId: row.media_id,
+      jobId: row.job_id ?? undefined,
+      startSeconds: row.start_seconds,
+      endSeconds: row.end_seconds,
+      text: row.text,
+      speaker: row.speaker ?? undefined,
+    }));
+  }
+
+  replaceEvidence(items: Evidence[], jobId?: string): void {
+    const mediaId = items[0]?.mediaId;
     const transaction = this.db.transaction(() => {
-      this.db.prepare("DELETE FROM evidence WHERE media_id = ?").run(mediaId);
+      if (jobId) {
+        this.db.prepare("DELETE FROM evidence WHERE job_id = ?").run(jobId);
+      } else if (mediaId) {
+        this.db.prepare("DELETE FROM evidence WHERE media_id = ?").run(mediaId);
+      }
+      if (items.length === 0) return;
       const insert = this.db.prepare(`
         INSERT INTO evidence
-        (id, media_id, start_seconds, end_seconds, excerpt, confidence)
-        VALUES (@id, @mediaId, @startSeconds, @endSeconds, @excerpt, @confidence)
+        (id, media_id, job_id, start_seconds, end_seconds, excerpt, confidence)
+        VALUES (@id, @mediaId, @jobId, @startSeconds, @endSeconds, @excerpt, @confidence)
       `);
       for (const item of items) insert.run({
         id: item.id,
         mediaId: item.mediaId,
+        jobId: item.jobId ?? jobId ?? null,
         startSeconds: item.startSeconds,
         endSeconds: item.endSeconds,
         excerpt: item.excerpt,
@@ -249,6 +306,22 @@ export class SQLiteStore {
       endSeconds: row.end_seconds,
       excerpt: row.excerpt,
       confidence: row.confidence,
+      jobId: row.job_id ?? undefined,
+    }));
+  }
+
+  listEvidenceForJob(jobId: string): Evidence[] {
+    const rows = this.db.prepare(
+      "SELECT * FROM evidence WHERE job_id = ? ORDER BY start_seconds",
+    ).all(jobId) as Array<any>;
+    return rows.map((row) => ({
+      id: row.id,
+      mediaId: row.media_id,
+      jobId: row.job_id ?? undefined,
+      startSeconds: row.start_seconds,
+      endSeconds: row.end_seconds,
+      excerpt: row.excerpt,
+      confidence: row.confidence,
     }));
   }
 
@@ -263,6 +336,28 @@ export class SQLiteStore {
       contentJson: JSON.stringify(output.contentJson),
       createdAt: output.createdAt,
     });
+  }
+
+  completeJob(
+    id: string,
+    output: OutputArtifact,
+    stages: Job["stages"],
+  ): OutputArtifact | undefined {
+    const transaction = this.db.transaction(() => {
+      const update = this.db.prepare(`
+        UPDATE jobs
+        SET status = 'completed', progress = 1, stages = @stages, updated_at = @updatedAt
+        WHERE id = @id AND status = 'running'
+      `).run({
+        id,
+        stages: JSON.stringify(stages),
+        updatedAt: new Date().toISOString(),
+      });
+      if (update.changes !== 1) return undefined;
+      this.addOutput(output);
+      return output;
+    });
+    return transaction();
   }
 
   getOutput(jobId: string): OutputArtifact | undefined {

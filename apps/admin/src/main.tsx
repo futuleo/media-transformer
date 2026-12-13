@@ -3,16 +3,16 @@ import { createRoot } from "react-dom/client";
 
 type Media = {
   id: string;
-  original_name: string;
-  duration_seconds: number | null;
+  originalName: string;
+  durationSeconds?: number;
 };
 
 type Job = {
   id: string;
   status: string;
   progress: number;
-  output_format: string;
-  error: string | null;
+  outputFormat: string;
+  error?: string;
 };
 
 const api = "http://localhost:8000";
@@ -74,8 +74,8 @@ function App() {
         />
         {media.map((item) => (
           <p key={item.id}>
-            {item.original_name}
-            {item.duration_seconds ? ` — ${Math.round(item.duration_seconds)} sec` : ""}
+            {item.originalName}
+            {item.durationSeconds ? ` — ${Math.round(item.durationSeconds)} sec` : ""}
           </p>
         ))}
       </section>
@@ -104,7 +104,7 @@ function App() {
         <h2>Jobs</h2>
         {jobs.map((job) => (
           <article key={job.id} style={{ borderBottom: "1px solid #ddd", padding: "8px 0" }}>
-            <strong>{job.output_format}</strong> — {job.status} ({Math.round(job.progress * 100)}%)
+            <strong>{job.outputFormat}</strong> — {job.status} ({Math.round(job.progress * 100)}%)
             {job.error ? <p>{job.error}</p> : null}
           </article>
         ))}
