@@ -8,7 +8,18 @@ export interface Provider {
   endpointHost?: string;
 }
 
+export type MediaFileStatus = "available" | "deleted";
+
+/** Server-configured aggregate limit for retained (pending) original media. */
+export interface MediaLimits {
+  limitGb: number;
+  pendingGb: number;
+  remainingGb: number;
+}
+
 export interface Media {
+  /** "deleted" once the original file was removed after a successful job. */
+  fileStatus?: MediaFileStatus;
   id: string;
   originalName: string;
   path: string;
@@ -70,6 +81,7 @@ export interface IndexingStatus {
 }
 
 export interface Source {
+  mediaFileStatus?: MediaFileStatus;
   id: string;
   workspaceId: string;
   name: string;

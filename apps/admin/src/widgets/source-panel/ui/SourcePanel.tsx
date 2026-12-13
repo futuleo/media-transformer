@@ -1,7 +1,9 @@
 import type { Source } from "../../../shared/types/contracts";
 import { EmptyState, LoadingState, Notice } from "../../../shared/ui/feedback";
 import {
+  SOURCE_STATE_LABEL,
   isProcessable,
+  sourceState,
   processableReason,
   sourceTypeLabel,
 } from "../../../entities/source/model/source";
@@ -69,6 +71,7 @@ export function SourcePanel({
           <ul className="source-list">
             {sources.map((source) => {
               const selected = source.id === selectedId;
+              const state = sourceState(source);
               const reason = processableReason(source);
               return (
                 <li key={source.id} className={`source ${selected ? "is-selected" : ""}`}>
@@ -82,6 +85,11 @@ export function SourcePanel({
                     <span className="source__meta">
                       {sourceTypeLabel(source)}
                       <SourceStatusBadge status={source.status} />
+                      {state ? (
+                        <span className={`source-state source-state--${state}`}>
+                          {SOURCE_STATE_LABEL[state]}
+                        </span>
+                      ) : null}
                     </span>
                   </button>
                   {isProcessable(source) ? (

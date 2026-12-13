@@ -1,9 +1,10 @@
 import { useState } from "react";
-import type { Media, Source } from "../../../shared/types/contracts";
+import type { Media, MediaLimits, Source } from "../../../shared/types/contracts";
 import { mediaApi } from "../../../shared/api/mediaApi";
 import { formatBytes } from "../../../shared/lib/format";
 import { Dialog } from "../../../shared/ui/Dialog";
 import { Notice } from "../../../shared/ui/feedback";
+import { limitCopy } from "../../../entities/media/model/media";
 import {
   PDF_ACCEPT,
   UPLOAD_ACCEPT,
@@ -33,11 +34,15 @@ const SUBMIT_LABEL: Record<Choice, [idle: string, busy: string]> = {
 export function AddSourceDialog({
   workspaceId,
   workspaceName,
+  limits,
+  limitsError,
   onClose,
   onAdded,
 }: {
   workspaceId: string;
   workspaceName: string;
+  limits: MediaLimits | null;
+  limitsError: string | null;
   onClose: () => void;
   onAdded: (added: AddedSource) => void;
 }) {
@@ -173,6 +178,15 @@ export function AddSourceDialog({
               </p>
             ) : null}
           </div>
+          {choice === "file" ? (
+            limits ? (
+              <p className="hint capacity-note">{limitCopy(limits)}</p>
+            ) : limitsError ? (
+              <Notice tone="error" title="Retained media limit unavailable">
+                {limitsError}
+              </Notice>
+            ) : null
+          ) : null}
           {choice === "pdf" ? (
             <label className="check">
               <input

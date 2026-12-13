@@ -29,6 +29,10 @@ export function describeImportError(error: unknown, fallback: string): string {
         return "That link is not a valid YouTube video URL. Check it and try again.";
       case "RIGHTS_NOT_CONFIRMED":
         return "Confirm that you have the rights to process this content, then import again.";
+      case "UPLOAD_BATCH_TOO_LARGE":
+        return "This upload would exceed the workspace limit for retained original media. Wait for processing and cleanup to free space, or upload fewer files.";
+      case "UPLOAD_FILE_TOO_LARGE":
+        return "This file is larger than the server allows for a single upload.";
       case "YOUTUBE_API_ERROR":
         return "YouTube did not respond. Wait a moment and try again.";
     }

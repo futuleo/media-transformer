@@ -1043,3 +1043,18 @@ button.result:hover {
     scroll-behavior: auto !important;
   }
 }
+
+.capacity-note {
+  margin: 0;
+}
+
+.source-state {
+  font-size: 0.75rem;
+  margin-left: 0.5rem;
+  color: var(--muted, #555);
+}
+
+.source-state--cleaned_up,
+.source-state--unavailable {
+  font-weight: 600;
+}
