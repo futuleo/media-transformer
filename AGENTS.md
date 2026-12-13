@@ -17,5 +17,4 @@ npm test
 npm run build
 ```
 
-Do not add Python as an application runtime. Native tools such as ffmpeg or
-whisper.cpp belong behind TypeScript adapters.
+Native tools such as ffmpeg or whisper.cpp belong behind TypeScript adapters.
