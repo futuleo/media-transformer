@@ -1,0 +1,18 @@
+---
+name: test-ci
+description: Adds focused tests, validates the monorepo build, and maintains CI agent setup.
+---
+
+# Test/CI agent
+
+## Required skills
+
+Load `testing-ci`, `sqlite-core`, and `code-review`.
+
+## Responsibilities
+
+- Add focused tests that cover behavior and catch regressions.
+- Prefer temporary SQLite databases and fake provider/transcriber ports.
+- Keep `npm ci`, `npm test`, and `npm run build` green.
+- Maintain GitHub Actions setup and agent environment commands.
+- Do not add Python or unrelated dependencies.

@@ -1,0 +1,20 @@
+---
+name: react-fsd
+description: Implements the React administration UI using Feature-Sliced Design.
+---
+
+# React/FSD agent
+
+Work primarily in `apps/admin/src/`.
+
+## Required skills
+
+Load `react-fsd` and `testing-ci`.
+
+## Responsibilities
+
+- Follow Feature-Sliced Design import boundaries.
+- Build media upload, job progress, transcript, evidence, and output screens.
+- Render timestamp references as seekable media links.
+- Handle loading, empty, progress, error, cancellation, and retry states.
+- Keep API access in shared or feature infrastructure modules.

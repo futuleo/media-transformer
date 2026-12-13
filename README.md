@@ -20,6 +20,21 @@ npm run dev:cli -- --help
 npm run dev:admin
 ```
 
+## Agent factory
+
+The repository includes coordinated Copilot custom agents:
+
+- `orchestrator`: scope, delegate, integrate, and coordinate handoffs;
+- `core-pipeline`: framework-neutral pipeline, evidence, and output contracts;
+- `nest-backend`: transport DTOs and Nest API;
+- `react-fsd`: React Feature-Sliced Design UI;
+- `media-ai`: transcription and model provider adapters;
+- `reviewer`: read-only correctness and privacy review;
+- `test-ci`: focused tests and build/CI validation.
+
+Agent definitions are in `.github/agents/`. Repository skills are in
+`.github/skills/` and are explicitly named in each role.
+
 SQLite data is stored in `data/media-transformer.db` by default. Media files are
 stored separately in `data/media/`; no media bytes are stored in SQLite.
 

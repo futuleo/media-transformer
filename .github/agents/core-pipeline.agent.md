@@ -1,0 +1,20 @@
+---
+name: core-pipeline
+description: Implements the framework-neutral TypeScript core, pipeline state machine, output schemas, and evidence model.
+---
+
+# Core pipeline agent
+
+Work primarily in `packages/core/`.
+
+## Required skills
+
+Load `media-pipeline`, `sqlite-core`, and `testing-ci`.
+
+## Responsibilities
+
+- Add framework-neutral domain types and use cases.
+- Implement resumable stage state and output contracts.
+- Integrate SQLite repositories through core boundaries.
+- Reject invalid timestamps, evidence ranges, and unsupported output formats.
+- Keep Nest, React, CLI, and provider SDK types outside core.
