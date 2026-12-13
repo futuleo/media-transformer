@@ -1,0 +1,23 @@
+description: Explicitly opt-in external provider model case
+
+prompts:
+  - file://evals/prompts/grounded-output-v1.txt
+
+providers:
+  - id: openai:chat:{{env.MEDIA_TRANSFORMER_EVAL_MODEL}}
+    config:
+      apiBaseUrl: "{{env.MEDIA_TRANSFORMER_EVAL_API_BASE}}"
+      apiKey: "{{env.MEDIA_TRANSFORMER_EVAL_API_KEY}}"
+
+tests:
+  - vars:
+      format: summary
+      goal: Summarize the recorded setup instructions.
+      durationSeconds: 18.5
+      evidenceCatalog: "[ev:00001] 12.0-18.5s: Install the test dependency before running the suite."
+      requiredEvidenceIds: ["ev:00001"]
+      unsupportedClaimText: "A database migration is required."
+    assert:
+      - type: is-json
+      - type: javascript
+        value: file://evals/assertions.js
