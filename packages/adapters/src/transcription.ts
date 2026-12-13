@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import { readFile, rm } from "node:fs/promises";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import type {
   TranscriptSegment,
@@ -89,8 +90,20 @@ function isValidCachedSegment(
 export class WhisperCppTranscriber implements Transcriber {
   constructor(
     private readonly binary = process.env.WHISPER_CPP_BINARY ?? "whisper-cli",
-    private readonly model = process.env.WHISPER_MODEL ?? "models/ggml-base.en.bin",
-  ) {}
+    private model = process.env.WHISPER_MODEL ?? "models/ggml-base.en.bin",
+  ) {
+    this.model = this.resolveModelPath(model);
+  }
+
+  private resolveModelPath(model: string): string {
+    if (model.startsWith("/") || existsSync(model)) return resolve(model);
+    const candidates = [
+      resolve(process.cwd(), model),
+      resolve(process.cwd(), "..", model),
+      resolve(process.cwd(), "..", "..", model),
+    ];
+    return candidates.find((candidate) => existsSync(candidate)) ?? resolve(model);
+  }
 
   async transcribe(
     mediaPath: string,

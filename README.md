@@ -20,6 +20,30 @@ npm run dev:cli -- --help
 npm run dev:admin
 ```
 
+## Local environment
+
+Copy `.env.example` to `.env` at the repository root:
+
+```bash
+cp .env.example .env
+```
+
+Defaults already point at local Ollama and whisper.cpp:
+
+```text
+OLLAMA_URL=http://127.0.0.1:11434
+OLLAMA_MODEL=llama3.1
+WHISPER_CPP_BINARY=whisper-cli
+WHISPER_MODEL=models/ggml-base.en.bin
+```
+
+Start Ollama and pull the model:
+
+```bash
+ollama serve
+ollama pull llama3.1
+```
+
 ## Agent factory
 
 The repository includes coordinated Copilot custom agents:
