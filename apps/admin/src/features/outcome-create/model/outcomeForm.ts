@@ -1,27 +1,38 @@
 import type { OutputFormat, Provider, Source } from "../../../shared/types/contracts";
+import { isProcessable } from "../../../entities/source/model/source";
 import { findProvider } from "../../../entities/provider/model/provider";
 
 export interface JobDraft {
-  sourceId: string;
+  sourceIds: string[];
   goal: string;
   format: OutputFormat;
   provider: string;
   externalTrafficAcknowledged: boolean;
 }
 
+/** Selected sources that still exist and can be processed, in library order. */
+export function selectedSources(draft: JobDraft, sources: Source[]): Source[] {
+  return sources.filter((item) => draft.sourceIds.includes(item.id) && isProcessable(item));
+}
+
+/** Every selected id must resolve to a processable media source; there must be at least one. */
+export function hasValidSelection(draft: JobDraft, sources: Source[]): boolean {
+  const ids = new Set(draft.sourceIds);
+  return ids.size > 0 && selectedSources(draft, sources).length === ids.size;
+}
+
 export function canStartJob(draft: JobDraft, sources: Source[], providers: Provider[]): boolean {
-  const source = sources.find((item) => item.id === draft.sourceId);
   const provider = findProvider(providers, draft.provider);
-  if (!source?.mediaId || !provider || !draft.goal.trim()) return false;
+  if (!hasValidSelection(draft, sources) || !provider || !draft.goal.trim()) return false;
   return !provider.external || draft.externalTrafficAcknowledged;
 }
 
-/** Builds the create-job request; external acknowledgement is only sent for external providers. */
-export function toJobRequest(draft: JobDraft, source: Source, provider: Provider) {
+/** Builds the create-job request carrying every selected source; the acknowledgement is only sent for external providers. */
+export function toJobRequest(draft: JobDraft, sources: Source[], provider: Provider) {
+  const chosen = selectedSources(draft, sources);
   return {
-    mediaId: source.mediaId as string,
-    workspaceId: source.workspaceId,
-    sourceId: source.id,
+    workspaceId: chosen[0]?.workspaceId,
+    sourceIds: chosen.map((item) => item.id),
     goal: draft.goal.trim(),
     outputFormat: draft.format,
     provider: provider.name,
@@ -32,7 +43,7 @@ export function toJobRequest(draft: JobDraft, source: Source, provider: Provider
 export type WizardStep = 1 | 2 | 3;
 
 export const WIZARD_STEPS: Array<{ step: WizardStep; label: string }> = [
-  { step: 1, label: "Source" },
+  { step: 1, label: "Sources" },
   { step: 2, label: "Goal and format" },
   { step: 3, label: "Provider and review" },
 ];
@@ -44,8 +55,7 @@ export function canLeaveStep(
   sources: Source[],
   providers: Provider[],
 ): boolean {
-  if (step === 1)
-    return sources.some((item) => item.id === draft.sourceId && Boolean(item.mediaId));
+  if (step === 1) return hasValidSelection(draft, sources);
   if (step === 2) return Boolean(draft.goal.trim());
   return canStartJob(draft, sources, providers);
 }

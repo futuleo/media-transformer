@@ -7,8 +7,6 @@ export interface NavItem {
   id: string;
   label: string;
   count?: number;
-  /** Visually emphasised call to action (the primary creation flow). */
-  primary?: boolean;
 }
 
 /** Persistent navigation: workspace switcher, workspace sections, privacy status, and a footer slot. */
@@ -93,7 +91,7 @@ export function AppSidebar({
               <li key={item.id}>
                 <button
                   type="button"
-                  className={`nav__item ${item.primary ? "nav__item--primary" : ""}`}
+                  className="nav__item"
                   aria-current={active ? "page" : undefined}
                   disabled={!hasWorkspace}
                   onClick={() => onNavigate(item.id)}

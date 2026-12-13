@@ -32,6 +32,8 @@ export interface Media {
 export interface Job {
   id: string;
   workspaceId?: string;
+  /** All input sources of the outcome; absent on jobs created before multi-source outcomes. */
+  sourceIds?: string[];
   sourceId?: string;
   mediaId: string;
   status: JobStatus;

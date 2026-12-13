@@ -601,9 +601,6 @@ fieldset {
   background: #fff;
   color: var(--color-brand-dark);
 }
-.nav__item--primary:not([aria-current="page"]) {
-  border-color: rgba(255, 255, 255, 0.7);
-}
 .nav__item:disabled {
   opacity: 0.55;
 }

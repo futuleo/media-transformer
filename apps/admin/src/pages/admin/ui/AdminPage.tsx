@@ -14,7 +14,6 @@ import { WorkspaceView, type WorkspaceViewId } from "./WorkspaceView";
 const NAV_ITEMS: NavItem[] = [
   { id: "sources", label: "Sources" },
   { id: "outcomes", label: "Outcomes" },
-  { id: "new", label: "New outcome", primary: true },
   { id: "search", label: "Search" },
 ];
 
@@ -64,7 +63,7 @@ export function AdminPage() {
         state={workspaces.status === "error" && workspaces.data ? "ready" : workspaces.status}
         selectedId={current?.id ?? null}
         items={NAV_ITEMS}
-        activeItem={view}
+        activeItem={view === "new" ? "outcomes" : view}
         onSelect={setSelectedId}
         onNew={() => setDialog("create")}
         onManage={() => setDialog("manage")}

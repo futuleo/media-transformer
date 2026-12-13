@@ -21,10 +21,11 @@ import {
 } from "../src/features/outcome-create/model/outcomeForm";
 import {
   countJobsBySource,
+  jobSourceLabel,
+  sortJobsNewestFirst,
   hasActiveJobs,
   isRetryableStatus,
-  jobSourceId,
-  jobsForSource,
+  jobSourceIds,
 } from "../src/entities/job/model/job";
 import { defaultProviderName } from "../src/entities/provider/model/provider";
 import { isProcessable, processableReason } from "../src/entities/source/model/source";
@@ -97,7 +98,7 @@ test("import errors map API codes to actionable messages", () => {
 
 test("outcomes require a goal, a stored source, and acknowledgement for external providers", () => {
   const draft: JobDraft = {
-    sourceId: "source-1",
+    sourceIds: ["source-1"],
     goal: "Summarize",
     format: "summary",
     provider: "openai",
@@ -123,7 +124,7 @@ test("outcomes require a goal, a stored source, and acknowledgement for external
 
 test("wizard steps gate on the inputs they own", () => {
   const draft: JobDraft = {
-    sourceId: "source-1",
+    sourceIds: ["source-1"],
     goal: "Summarize",
     format: "summary",
     provider: "openai",
@@ -131,7 +132,7 @@ test("wizard steps gate on the inputs they own", () => {
   };
   const providers = [local, external];
   assert.equal(canLeaveStep(1, draft, [source()], providers), true);
-  assert.equal(canLeaveStep(1, { ...draft, sourceId: "" }, [source()], providers), false);
+  assert.equal(canLeaveStep(1, { ...draft, sourceIds: [] }, [source()], providers), false);
   assert.equal(canLeaveStep(1, draft, [source({ mediaId: undefined })], providers), false);
   assert.equal(canLeaveStep(2, { ...draft, goal: " " }, [source()], providers), false);
   assert.equal(canLeaveStep(2, draft, [source()], providers), true);
@@ -144,17 +145,17 @@ test("wizard steps gate on the inputs they own", () => {
 
 test("acknowledgement is only sent for external providers", () => {
   const draft: JobDraft = {
-    sourceId: "source-1",
+    sourceIds: ["source-1"],
     goal: " Summarize ",
     format: "summary",
     provider: "ollama",
     externalTrafficAcknowledged: true,
   };
-  const localRequest = toJobRequest(draft, source(), local);
+  const localRequest = toJobRequest(draft, [source()], local);
   assert.equal(localRequest.externalTrafficAcknowledged, undefined);
   assert.equal(localRequest.goal, "Summarize");
   assert.equal(localRequest.workspaceId, "ws-1");
-  assert.equal(toJobRequest(draft, source(), external).externalTrafficAcknowledged, true);
+  assert.equal(toJobRequest(draft, [source()], external).externalTrafficAcknowledged, true);
 });
 
 test("default provider prefers the local default and falls back sensibly", () => {
@@ -167,23 +168,65 @@ test("default provider prefers the local default and falls back sensibly", () =>
   assert.equal(defaultProviderName([]), "ollama");
 });
 
-test("jobs resolve to their source, newest first, with legacy media fallback", () => {
-  const sources = [source(), source({ id: "source-2", mediaId: "media-2" })];
+test("jobs resolve to every source, newest first, with legacy fallbacks", () => {
+  const sources = [
+    source(),
+    source({ id: "source-2", name: "Second", mediaId: "media-2" }),
+    source({ id: "source-3", name: "Third", mediaId: "media-3" }),
+  ];
   const jobs = [
     job({ id: "old", sourceId: "source-1", createdAt: "2026-01-01T00:00:00Z" }),
     job({ id: "new", mediaId: "media-1", createdAt: "2026-02-01T00:00:00Z" }),
-    job({ id: "other", mediaId: "media-2", sourceId: "source-2" }),
+    job({ id: "multi", sourceIds: ["source-1", "source-2", "source-3"] }),
   ];
-  assert.equal(jobSourceId(jobs[1], sources), "source-1");
-  assert.deepEqual(jobsForSource(jobs, sources, null).map((item) => item.id)[0], "new");
-  assert.deepEqual(
-    jobsForSource(jobs, sources, "source-1").map((item) => item.id),
-    ["new", "old"],
-  );
+  assert.deepEqual(jobSourceIds(jobs[1], sources), ["source-1"]);
+  assert.deepEqual(jobSourceIds(jobs[2], sources), ["source-1", "source-2", "source-3"]);
+  assert.equal(jobSourceLabel(jobs[2], sources), "Lecture + 2 more");
+  assert.equal(jobSourceLabel(jobs[0], sources), "Lecture");
+  assert.equal(sortJobsNewestFirst(jobs)[0].id, "new");
   assert.deepEqual([...countJobsBySource(jobs, sources)].sort(), [
-    ["source-1", 2],
+    ["source-1", 3],
     ["source-2", 1],
+    ["source-3", 1],
   ]);
+});
+
+test("a multi-source outcome carries every selected source id and rejects invalid picks", () => {
+  const sources = [
+    source(),
+    source({ id: "source-2", mediaId: "media-2" }),
+    source({ id: "source-3", mediaId: "media-3", status: "processing" }),
+    source({ id: "source-4", mediaId: undefined }),
+  ];
+  const draft: JobDraft = {
+    sourceIds: ["source-2", "source-1"],
+    goal: "Compare",
+    format: "summary",
+    provider: "ollama",
+    externalTrafficAcknowledged: false,
+  };
+  const providers = [local, external];
+  assert.equal(canStartJob(draft, sources, providers), true);
+  const request = toJobRequest(draft, sources, local);
+  assert.deepEqual(request.sourceIds, ["source-1", "source-2"]);
+  assert.equal("mediaId" in request, false);
+  assert.equal("sourceId" in request, false);
+  assert.equal(canLeaveStep(1, { ...draft, sourceIds: [] }, sources, providers), false);
+  assert.equal(
+    canLeaveStep(1, { ...draft, sourceIds: ["source-1", "source-3"] }, sources, providers),
+    false,
+  );
+  assert.equal(
+    canLeaveStep(1, { ...draft, sourceIds: ["source-1", "source-4"] }, sources, providers),
+    false,
+  );
+  assert.equal(canLeaveStep(1, { ...draft, sourceIds: ["gone"] }, sources, providers), false);
+  const many = Array.from({ length: 25 }, (_, i) => source({ id: `s${i}`, mediaId: `m${i}` }));
+  assert.equal(
+    toJobRequest({ ...draft, sourceIds: many.map((item) => item.id) }, many, local).sourceIds
+      .length,
+    25,
+  );
 });
 
 test("job status helpers classify active and retryable states", () => {

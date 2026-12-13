@@ -5,15 +5,18 @@ holds the **workspace switcher**, section navigation, a system check, and the
 local-processing badge. The main area shows exactly one of four views, so source
 management, outcome review, outcome creation, and search never share a screen.
 
-| View        | Purpose                                                             |
-| ----------- | ------------------------------------------------------------------- |
-| Sources     | The library: add, rename, remove, and start outcomes from sources.  |
-| Outcomes    | List and detail of generated results, with cancel, retry, delete.   |
-| New outcome | A three-step wizard that always works from a library source.        |
-| Search      | Evidence search across transcripts, documents, and generated output |
+| View        | Purpose                                                                            |
+| ----------- | ---------------------------------------------------------------------------------- |
+| Sources     | The library: add, rename, and remove sources. It never creates outcomes.           |
+| Outcomes    | List and detail of generated results; the **New outcome** button is in its header. |
+| New outcome | A three-step wizard (opened from Outcomes) that combines one or more sources.      |
+| Search      | Evidence search across transcripts, documents, and generated output                |
 
-An **outcome** is the result of running a goal and output format over one source
-with one provider (the API calls it a job).
+The sidebar has no **New outcome** item; while the wizard is open, **Outcomes**
+stays highlighted.
+
+An **outcome** is the result of running a goal and output format over one or more
+sources with one provider (the API calls it a job).
 
 ## Principles
 
@@ -34,7 +37,7 @@ flowchart TB
   App[App shell: skip link] --> Sidebar[Sidebar]
   App --> Main[One view at a time]
   Sidebar --> Switcher[Workspace switcher, New workspace, Manage]
-  Sidebar --> Nav[Sources, Outcomes, New outcome, Search]
+  Sidebar --> Nav[Sources, Outcomes, Search]
   Sidebar --> Status[System check, local-processing badge]
   Main --> Sources[Sources library]
   Main --> Outcomes[Outcome list + detail]
@@ -49,10 +52,9 @@ flowchart TB
 flowchart TD
   W[Create or select workspace] --> L[Sources library]
   L -->|Add source dialog| L
-  L -->|Create outcome on a source| S2[Wizard step 2: goal and format]
-  L -->|N outcomes| O[Outcomes filtered to that source]
-  N[New outcome] --> S1[Wizard step 1: choose a source]
-  S1 -->|Import a source: Add source dialog| S2
+  W --> O[Outcomes list]
+  O -->|New outcome button| S1[Wizard step 1: choose one or more sources]
+  S1 -->|Import a source: Add source dialog| S1
   S1 --> S2 --> S3[Step 3: provider and review]
   S3 -->|Create outcome| O2[Outcomes: new outcome selected, polling]
   O2 -->|Cancel / Retry / Delete dialogs| O2
@@ -85,9 +87,8 @@ hidden menus.
 ## Sources
 
 - The library lists each source with type, status, and retention badges.
-- Per row: **Create outcome** (only for ready sources with stored media; other
-  sources explain why not), **N outcomes** (opens Outcomes filtered to that
-  source; hidden when there are none), **Rename**, and **Remove**.
+- Per row: **Rename** and **Remove**, plus a read-only "Used in N outcomes"
+  note. Source cards never start an outcome; sources that are not ready explain why.
 - **Remove** explains that outcomes made from the source stay in Outcomes but
   are no longer linked to it, and that the stored file is deleted unless an
   outcome still uses it (it is reclaimed with the last such outcome). The API refuses with `RESOURCE_IN_USE` (409)
@@ -97,7 +98,7 @@ hidden menus.
   a rights confirmation before the submit button enables; YouTube also validates
   the URL. Server error codes (no captions, missing credentials, invalid URL,
   YouTube error) map to a plain message plus a next action. After a media
-  import a notice offers **Create outcome**; text and PDF sources are indexed
+  import a notice points to **New outcome** on the Outcomes page; text and PDF sources are indexed
   as searchable documents (no outcome needed) and the notice offers **Search
   sources**.
 - Document sources have no player; their timestamps are shown as text, and
@@ -110,40 +111,41 @@ hidden menus.
 An ordered list shows progress (`aria-current="step"`); each step moves focus to
 its heading. **Back**, **Next**, and **Create outcome** are the only navigation.
 
-1. **Source.** Radio list of library media sources. Sources that cannot be
-   processed are disabled with the reason. Text and PDF sources are search-only
-   and summarised in a note. **Import a source** opens the Add source dialog;
-   a finished media import is selected and the wizard advances to step 2. The
-   wizard starts on step 2 when opened from a source row.
+1. **Sources.** Checkbox list of library media sources; any number may be
+   selected, with a live "N of M selected" count, **Select all**, and **Clear**.
+   Sources that cannot be processed are disabled with the reason. Text and PDF
+   sources are search-only and summarised in a note. **Import a source** opens
+   the Add source dialog; a finished media import is added to the selection.
+   **Next** requires at least one source. The create request carries every
+   selected id as `sourceIds`; the UI never falls back to a single source.
 2. **Goal and format.** Goal text plus output format choices. **Next** requires
    a goal.
 3. **Provider and review.** Provider radios show a Local/External badge and a
    traffic notice. External providers require an acknowledgement that is never
    remembered between outcomes. A summary lists source, goal, format, and
-   provider. A provider load failure shows a retry state.
+   provider; all selected sources are listed. A provider load failure shows a retry state.
 
 ## Outcomes
 
 - The list shows newest first with status badge, progress while active,
-  provider, and time. A chip shows an active source filter with **Show all
-  outcomes**.
+  provider, time, and the source names ("Lecture + 2 more" for several).
 - Selecting an outcome moves focus to the detail heading.
 - Detail actions: **Cancel outcome** (while active), **Retry outcome** (failed
   or cancelled), **Delete** (not offered while active; the API also refuses with `RESOURCE_IN_USE`; removes the outcome, its output,
   and its transcript evidence, but not the source).
 
-| State                | Guidance                                                        | Controls                |
-| -------------------- | --------------------------------------------------------------- | ----------------------- |
-| Loading              | Names the resource being loaded.                                |                         |
-| Empty                | Explains the next step (use New outcome / add a source).        | New outcome             |
-| Load error           | Message from the API and a retry.                               | Retry                   |
-| Polling error        | "Live updates paused", last known data kept.                    | Retry                   |
-| Queued / running     | Progress bar, percent, stage list.                              | Cancel (confirm dialog) |
-| Completed            | Output, transcript, evidence tabs.                              | Seek timestamps, Delete |
-| Failed               | Error text and recovery guidance.                               | Retry, Delete (dialogs) |
-| Cancelled            | Partial results are not kept.                                   | Retry, Delete (dialogs) |
-| Malformed output     | Output without valid evidence references is hidden with a note. | Retry                   |
-| No output / no media | Distinct from loading; says what to do.                         | Retry                   |
+| State                | Guidance                                                              | Controls                |
+| -------------------- | --------------------------------------------------------------------- | ----------------------- |
+| Loading              | Names the resource being loaded.                                      |                         |
+| Empty                | Explains the next step (use New outcome on this page / add a source). | New outcome             |
+| Load error           | Message from the API and a retry.                                     | Retry                   |
+| Polling error        | "Live updates paused", last known data kept.                          | Retry                   |
+| Queued / running     | Progress bar, percent, stage list.                                    | Cancel (confirm dialog) |
+| Completed            | Output, transcript, evidence tabs.                                    | Seek timestamps, Delete |
+| Failed               | Error text and recovery guidance.                                     | Retry, Delete (dialogs) |
+| Cancelled            | Partial results are not kept.                                         | Retry, Delete (dialogs) |
+| Malformed output     | Output without valid evidence references is hidden with a note.       | Retry                   |
+| No output / no media | Distinct from loading; says what to do.                               | Retry                   |
 
 Cancel focuses **Keep running**; Delete focuses **Keep outcome**. Retry creates
 a new outcome with the same settings and, for external providers, asks for

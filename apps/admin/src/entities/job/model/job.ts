@@ -32,22 +32,32 @@ export function hasActiveJobs(jobs: Job[]): boolean {
   return jobs.some((job) => isActiveStatus(job.status));
 }
 
-/** Resolves the owning source for a job, falling back to the media link for older jobs. */
-export function jobSourceId(job: Job, sources: Source[]): string | undefined {
-  if (job.sourceId) return job.sourceId;
-  return sources.find((source) => source.mediaId === job.mediaId)?.id;
+/** Every source feeding a job, falling back to the single-source and media links of older jobs. */
+export function jobSourceIds(job: Job, sources: Source[]): string[] {
+  if (job.sourceIds?.length) return [...new Set(job.sourceIds)];
+  if (job.sourceId) return [job.sourceId];
+  const legacy = sources.find((source) => source.mediaId === job.mediaId);
+  return legacy ? [legacy.id] : [];
 }
 
+/** Compact label such as "Lecture" or "Lecture + 2 more"; undefined when no source is known. */
+export function jobSourceLabel(job: Job, sources: Source[]): string | undefined {
+  const names = jobSourceIds(job, sources)
+    .map((id) => sources.find((source) => source.id === id)?.name)
+    .filter((name): name is string => Boolean(name));
+  if (names.length === 0) return undefined;
+  return names.length === 1 ? names[0] : `${names[0]} + ${names.length - 1} more`;
+}
+
+/** Number of outcomes that use each source; shown read-only in the source library. */
 export function countJobsBySource(jobs: Job[], sources: Source[]): Map<string, number> {
   const counts = new Map<string, number>();
   for (const job of jobs) {
-    const id = jobSourceId(job, sources);
-    if (id) counts.set(id, (counts.get(id) ?? 0) + 1);
+    for (const id of jobSourceIds(job, sources)) counts.set(id, (counts.get(id) ?? 0) + 1);
   }
   return counts;
 }
 
-export function jobsForSource(jobs: Job[], sources: Source[], sourceId: string | null): Job[] {
-  const sorted = [...jobs].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  return sourceId ? sorted.filter((job) => jobSourceId(job, sources) === sourceId) : sorted;
+export function sortJobsNewestFirst(jobs: Job[]): Job[] {
+  return [...jobs].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
