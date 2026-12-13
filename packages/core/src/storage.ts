@@ -299,6 +299,70 @@ export class SQLiteStore {
     });
   }
 
+  addUrlImport(
+    media: Media,
+    source: Source,
+    segments: TranscriptSegment[],
+  ): void {
+    const transaction = this.db.transaction(() => {
+      this.db.prepare(`
+        INSERT INTO media (
+          id, workspace_id, source_id, original_name, path, sha256,
+          duration_seconds, content_type, created_at
+        )
+        VALUES (
+          @id, @workspaceId, @sourceId, @originalName, @path, @sha256,
+          @durationSeconds, @contentType, @createdAt
+        )
+      `).run({
+        id: media.id,
+        workspaceId: media.workspaceId ?? null,
+        sourceId: source.id,
+        originalName: media.originalName,
+        path: media.path,
+        sha256: media.sha256,
+        durationSeconds: media.durationSeconds ?? null,
+        contentType: media.contentType ?? null,
+        createdAt: media.createdAt,
+      });
+      this.db.prepare(`
+        INSERT INTO sources (
+          id, workspace_id, name, source_type, media_id, external_uri,
+          status, created_at, updated_at
+        )
+        VALUES (
+          @id, @workspaceId, @name, @sourceType, @mediaId, @externalUri,
+          @status, @createdAt, @updatedAt
+        )
+      `).run({
+        id: source.id,
+        workspaceId: source.workspaceId,
+        name: source.name,
+        sourceType: source.sourceType,
+        mediaId: media.id,
+        externalUri: source.externalUri ?? null,
+        status: source.status,
+        createdAt: source.createdAt,
+        updatedAt: source.updatedAt,
+      });
+      const insertSegment = this.db.prepare(`
+        INSERT INTO transcript_segments
+        (id, media_id, job_id, start_seconds, end_seconds, text, speaker)
+        VALUES (?, ?, NULL, ?, ?, ?, NULL)
+      `);
+      for (const segment of segments) {
+        insertSegment.run(
+          segment.id,
+          segment.mediaId,
+          segment.startSeconds,
+          segment.endSeconds,
+          segment.text,
+        );
+      }
+    });
+    transaction();
+  }
+
   listMedia(): Media[] {
     const rows = this.db.prepare("SELECT * FROM media ORDER BY created_at DESC").all() as Array<any>;
     return rows.map((row) => ({

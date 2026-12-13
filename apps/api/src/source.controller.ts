@@ -23,7 +23,7 @@ export class SourceController {
     @Query("workspaceId") workspaceId?: string,
   ): SearchResultDto[] {
     if (workspaceId) this.workspaces.get(workspaceId);
-    return this.storage.store.searchContent(query ?? "", workspaceId);
+    return this.storage.store.search(query ?? "", workspaceId);
   }
 
   @Get(":id")

@@ -36,7 +36,7 @@ export class WorkspaceService {
 
   search(id: string, query: string): SearchResult[] {
     this.get(id);
-    return this.storage.store.searchContent(query ?? "", id);
+    return this.storage.store.search(query ?? "", id);
   }
 
   createSource(id: string, dto: CreateSourceDto): Source {

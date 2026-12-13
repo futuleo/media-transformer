@@ -124,20 +124,19 @@ export class MediaService {
       createdAt: now,
     };
     try {
-      this.storage.store.addMedia(media);
-      this.storage.store.createSource({
+      const source = {
         id: sourceId,
         workspaceId,
         name: imported.title,
-        sourceType: "url",
+        sourceType: "url" as const,
         mediaId: id,
         externalUri: dto.url.trim(),
-        status: "ready",
+        status: "ready" as const,
         createdAt: now,
         updatedAt: now,
-      });
+      };
       const segments = parseVtt(imported.vtt, id);
-      this.storage.store.replaceSegments(segments);
+      this.storage.store.addUrlImport(media, source, segments);
     } catch (error) {
       unlinkSync(path);
       throw error;

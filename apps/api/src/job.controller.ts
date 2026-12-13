@@ -8,6 +8,7 @@ import {
   Post,
   Sse,
   MessageEvent,
+  Query,
 } from "@nestjs/common";
 import { map, takeWhile, timer } from "rxjs";
 import type {
@@ -27,18 +28,24 @@ export class JobController {
   }
 
   @Get()
-  list() {
-    return this.jobs.list();
+  list(@Query("workspaceId") workspaceId?: string) {
+    return this.jobs.list(workspaceId);
   }
 
   @Get(":id")
-  get(@Param("id") id: string): JobDetailDto {
-    return this.jobs.get(id);
+  get(
+    @Param("id") id: string,
+    @Query("workspaceId") workspaceId?: string,
+  ): JobDetailDto {
+    return this.jobs.get(id, workspaceId);
   }
 
   @Get(":id/progress")
-  progress(@Param("id") id: string): JobProgressDto {
-    return this.jobs.progress(id);
+  progress(
+    @Param("id") id: string,
+    @Query("workspaceId") workspaceId?: string,
+  ): JobProgressDto {
+    return this.jobs.progress(id, workspaceId);
   }
 
   @Post(":id/cancel")

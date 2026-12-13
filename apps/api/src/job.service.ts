@@ -116,12 +116,14 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
     return this.storage.store.getJob(id) ?? job;
   }
 
-  list(): Job[] {
-    return this.storage.store.listJobs();
+  list(workspaceId?: string): Job[] {
+    return this.storage.store.listJobs().filter(
+      (job) => !workspaceId || job.workspaceId === workspaceId,
+    );
   }
 
-  get(id: string): JobDetailDto {
-    const job = this.requireJob(id);
+  get(id: string, workspaceId?: string): JobDetailDto {
+    const job = this.requireJob(id, workspaceId);
     const output = this.storage.store.getOutput(id);
     return {
       ...job,
@@ -132,8 +134,8 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  progress(id: string): JobProgressDto {
-    const job = this.requireJob(id);
+  progress(id: string, workspaceId?: string): JobProgressDto {
+    const job = this.requireJob(id, workspaceId);
     return {
       id: job.id,
       status: job.status,
@@ -181,9 +183,12 @@ export class JobService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  private requireJob(id: string): Job {
+  private requireJob(id: string, workspaceId?: string): Job {
     const job = this.storage.store.getJob(id);
     if (!job) throw new NotFoundException("Job not found");
+    if (workspaceId && job.workspaceId !== workspaceId) {
+      throw new NotFoundException("Job not found");
+    }
     return job;
   }
 

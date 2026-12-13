@@ -136,6 +136,8 @@ export function AdminPage() {
 
   function selectMedia(item: Media) {
     setSelectedMediaId(item.id);
+    const source = sources.find((candidate) => candidate.mediaId === item.id);
+    setSelectedSourceId(source?.id ?? null);
   }
 
   function handleUploaded(item: Media) {
