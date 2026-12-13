@@ -1,0 +1,30 @@
+import type { SearchResult, Source } from "../../../shared/types/contracts";
+import { formatSeconds } from "../../../shared/lib/format";
+
+export type SearchTarget =
+  | { kind: "job"; jobId: string; seconds?: number; label: string }
+  | { kind: "source"; sourceId: string; label: string }
+  | null;
+
+export const RESULT_TYPE_LABEL: Record<SearchResult["entityType"], string> = {
+  transcript: "Transcript",
+  output: "Output",
+  document: "Document",
+};
+
+/** Decides where a search hit opens: its job (with timestamp) or, failing that, its source. */
+export function resolveSearchTarget(result: SearchResult, sources: Source[]): SearchTarget {
+  if (result.jobId) {
+    const seconds = typeof result.startSeconds === "number" ? result.startSeconds : undefined;
+    return {
+      kind: "job",
+      jobId: result.jobId,
+      seconds,
+      label: seconds === undefined ? "Open job" : `Open job at ${formatSeconds(seconds)}`,
+    };
+  }
+  const sourceId =
+    result.sourceId ?? sources.find((source) => source.mediaId === result.mediaId)?.id;
+  if (sourceId) return { kind: "source", sourceId, label: "Show source jobs" };
+  return null;
+}

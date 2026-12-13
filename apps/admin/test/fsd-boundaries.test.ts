@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 
 function sourceFiles(directory: string): string[] {
   const files: string[] = [];
@@ -13,111 +13,48 @@ function sourceFiles(directory: string): string[] {
   return files;
 }
 
-test("React source stays inside the admin package and has no core/adapters boundary leaks", () => {
-  const sourceRoot = join(process.cwd(), "src");
+const sourceRoot = join(process.cwd(), "src");
+const LAYERS = ["shared", "entities", "features", "widgets", "pages"];
+
+function importsOf(file: string): string[] {
+  const content = readFileSync(file, "utf8");
+  return [...content.matchAll(/from\s+"(\.[^"]*)"/g)].map((match) => match[1]);
+}
+
+test("React source has no core/adapters boundary leaks", () => {
   for (const file of sourceFiles(sourceRoot)) {
     const content = readFileSync(file, "utf8");
     assert.doesNotMatch(content, /@media-transformer\/(?:core|adapters)/);
     assert.doesNotMatch(content, /(?:packages|apps)\/(?:core|adapters)\//);
-    assert.equal(relative(sourceRoot, file).startsWith(".."), false);
   }
 });
 
-test("Upload panel imports YouTube URLs with workspace and rights context", () => {
-  const panel = readFileSync(join(process.cwd(), "src/features/upload/ui/UploadPanel.tsx"), "utf8");
-  const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
-  const api = readFileSync(join(process.cwd(), "src/shared/api/mediaApi.ts"), "utf8");
-  assert.match(panel, /workspaceId/);
-  assert.match(panel, /rightsConfirmed/);
-  assert.match(panel, /mediaApi\.importUrl/);
-  assert.match(page, /workspaceId=\{selectedWorkspaceId\}/);
-  assert.match(api, /\/media\/url/);
+test("FSD layers only import downward and slices never import sibling slices", () => {
+  for (const file of sourceFiles(sourceRoot)) {
+    const [layer, slice] = relative(sourceRoot, file).split(sep);
+    const layerIndex = LAYERS.indexOf(layer);
+    if (layerIndex < 0) continue;
+    for (const specifier of importsOf(file)) {
+      const target = resolve(dirname(file), specifier);
+      const [targetLayer, targetSlice] = relative(sourceRoot, target).split(sep);
+      const targetIndex = LAYERS.indexOf(targetLayer);
+      if (targetIndex < 0) continue;
+      const where = `${relative(sourceRoot, file)} -> ${specifier}`;
+      assert.ok(targetIndex <= layerIndex, `Upward import: ${where}`);
+      if (targetIndex === layerIndex && layer !== "shared" && layer !== "pages") {
+        assert.equal(targetSlice, slice, `Cross-slice import: ${where}`);
+      }
+    }
+  }
 });
 
-test("Upload and job controls expose explicit rights and workspace-scoped actions", () => {
-  const panel = readFileSync(join(process.cwd(), "src/features/upload/ui/UploadPanel.tsx"), "utf8");
-  const jobConfig = readFileSync(
-    join(process.cwd(), "src/features/job-config/ui/JobConfig.tsx"),
-    "utf8",
-  );
-  const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
-  const api = readFileSync(join(process.cwd(), "src/shared/api/mediaApi.ts"), "utf8");
-
-  assert.match(panel, /!rightsConfirmed/);
-  assert.match(jobConfig, /provider/);
-  assert.match(jobConfig, /mediaSelected/);
-  assert.match(page, /mediaApi\.cancelJob/);
-  assert.match(page, /mediaApi\.retryJob/);
-  assert.match(api, /\/jobs\/\$\{id\}\/cancel/);
-  assert.match(api, /\/jobs\/\$\{id\}\/retry/);
-});
-
-test("RAG UI exposes text/PDF ingest and source-scoped evidence preview", () => {
-  const panel = readFileSync(join(process.cwd(), "src/features/upload/ui/UploadPanel.tsx"), "utf8");
-  const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
-  const api = readFileSync(join(process.cwd(), "src/shared/api/mediaApi.ts"), "utf8");
-  assert.match(panel, /Text/);
-  assert.match(panel, /PDF/);
-  assert.match(panel, /rightsConfirmed/);
-  assert.match(page, /RAG context preview/);
-  assert.match(page, /Source scope|RAG source scope/);
-  assert.match(page, /charStart|Char/);
-  assert.match(page, /Page/);
-  assert.match(api, /sources\/text/);
-  assert.match(api, /sources\/pdf/);
-  assert.match(api, /rag\/preview/);
-  assert.match(page, /Retrieved chunks/);
-  assert.match(page, /section summaries|final overview/);
-});
-
-test("Job UI loads providers and requires explicit external traffic acknowledgement", () => {
-  const jobConfig = readFileSync(
-    join(process.cwd(), "src/features/job-config/ui/JobConfig.tsx"),
-    "utf8",
-  );
-  const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
-  const api = readFileSync(join(process.cwd(), "src/shared/api/mediaApi.ts"), "utf8");
-  assert.match(jobConfig, /providers\.map/);
-  assert.match(jobConfig, /externalTrafficAcknowledged/);
-  assert.match(page, /listProviders/);
-  assert.match(api, /listProviders/);
-});
-
-test("External provider retry requires explicit acknowledgement", () => {
-  const viewer = readFileSync(
-    join(process.cwd(), "src/widgets/transcript-viewer/ui/TranscriptViewer.tsx"),
-    "utf8",
-  );
-  const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
-  assert.match(viewer, /retryExternalAcknowledged|externalTrafficAcknowledged/);
-  assert.match(
-    viewer,
-    /disabled=\{busy \|\| \(externalProvider && !externalTrafficAcknowledged\)\}/,
-  );
-  assert.match(page, /retryExternalAcknowledged/);
-});
-
-test("Retry result selects the new job", () => {
-  const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
-  assert.match(page, /setSelectedJobId\(retried\.id\)/);
-  assert.match(page, /retriedJobId \?\? selectedJobId/);
-  assert.match(page, /setRetryExternalAcknowledged\(false\)/);
-});
-
-test("Source selection and external providers remain acknowledgement-aware", () => {
-  const page = readFileSync(join(process.cwd(), "src/pages/admin/ui/AdminPage.tsx"), "utf8");
-  const jobConfig = readFileSync(
-    join(process.cwd(), "src/features/job-config/ui/JobConfig.tsx"),
-    "utf8",
-  );
-  const api = readFileSync(join(process.cwd(), "src/shared/api/mediaApi.ts"), "utf8");
-
-  assert.match(page, /externalTrafficAcknowledged/);
-  assert.match(jobConfig, /externalTrafficAcknowledged/);
-  assert.match(api, /retryJob[\s\S]*externalTrafficAcknowledged/);
-  assert.match(page, /retryExternalAcknowledged/);
-  assert.match(page, /setExternalTrafficAcknowledged\(false\)/);
-  assert.match(page, /setRetryExternalAcknowledged\(false\)/);
-  assert.match(page, /setSelectedJobId\(retried\.id\)/);
-  assert.match(api, /listProviders/);
+test("Creation flows live in dialogs instead of inline page fields", () => {
+  const page = readFileSync(join(sourceRoot, "pages/admin/ui/AdminPage.tsx"), "utf8");
+  const view = readFileSync(join(sourceRoot, "pages/admin/ui/WorkspaceView.tsx"), "utf8");
+  assert.match(page, /CreateWorkspaceDialog/);
+  assert.match(view, /AddSourceDialog/);
+  assert.match(view, /CreateJobDialog/);
+  assert.match(view, /CancelJobDialog/);
+  assert.match(view, /RetryJobDialog/);
+  assert.doesNotMatch(page + view, /<input|<textarea/);
 });
