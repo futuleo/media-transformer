@@ -75,8 +75,8 @@ Sources: `packages/core/`, `packages/adapters/`, `apps/api/`, `apps/cli/`,
 Prompt profiles and evaluation suites are application or quality assets:
 
 - prompt pack and format profiles in `packages/core/src/prompts.ts`;
-- grounded prompt text in `evals/prompts/grounded-output-v1.txt`;
-- synthetic fixtures in `evals/fixtures/dataset-v2.json`;
+- grounded prompt text in `evals/prompts/grounded-output-v2.txt`;
+- synthetic fixtures in `evals/fixtures/dataset-v3.json`;
 - provider and threshold metadata in `evals/config/`;
 - Promptfoo assertions and quality gate in `evals/`.
 
