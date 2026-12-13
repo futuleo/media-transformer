@@ -62,3 +62,33 @@ export interface ChatProvider {
   name: string;
   complete(prompt: string, signal?: AbortSignal): Promise<string>;
 }
+
+export interface EvidenceCitation {
+  evidenceId: string;
+  startSeconds: number;
+  endSeconds: number;
+}
+
+export interface EvidenceClaim {
+  statement: string;
+  citations: EvidenceCitation[];
+}
+
+export interface TypedAnalysisPlan {
+  goal: string;
+  outputFormat: OutputFormat;
+  constraints: string[];
+  evidencePolicy: {
+    requireEvidenceForAllClaims: true;
+    rejectOutOfRangeCitations: true;
+  };
+  thresholdPolicy: PromptThresholdPolicy;
+}
+
+export interface PromptThresholdPolicy {
+  validJsonRate: number;
+  evidenceCoverage: number;
+  maxInvalidCitationRate: number;
+  sectionCompleteness: number;
+  maxUnsupportedClaimRate: number;
+}
