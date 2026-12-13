@@ -11,7 +11,8 @@
     "test": "npm test --workspaces --if-present",
     "test:e2e": "npm run test:e2e --workspace @media-transformer/api",
     "eval": "promptfoo eval -c evals/promptfoo.yaml",
-    "eval:gate": "mkdir -p evals/results && promptfoo eval -c evals/promptfoo.ci.yaml --no-cache --no-share --no-progress-bar --no-table -o evals/results/promptfoo-ci.json && node evals/gate.mjs",
+    "test:eval-provider": "node --test evals/providers/*.test.mjs",
+    "eval:gate": "npm run test:eval-provider && mkdir -p evals/results && promptfoo eval -c evals/promptfoo.ci.yaml --no-cache --no-share --no-progress-bar --no-table -o evals/results/promptfoo-ci.json && node evals/gate.mjs",
     "eval:external": "test \"$MEDIA_TRANSFORMER_EVAL_EXTERNAL\" = 1 && promptfoo eval -c evals/promptfoo.external.yaml",
     "dev:api": "cd apps/api && npm run start:dev",
     "dev:cli": "cd apps/cli && npm run dev",
@@ -21,6 +22,7 @@
     "node": ">=22"
   },
   "devDependencies": {
+    "cli-width": "^4.1.0",
     "drizzle-orm": "0.45.3",
     "promptfoo": "0.128.0"
   },
@@ -37,6 +39,7 @@
     }
   },
   "dependencies": {
+    "dotenv": "^18.0.10",
     "drizzle-orm": "0.45.3"
   }
 }

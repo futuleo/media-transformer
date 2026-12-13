@@ -16,6 +16,7 @@ single general agent.
 | test-ci | Tests and GitHub Actions | testing-ci, sqlite-core, code-review |
 | ai-engineer | Prompt packs and AI pipeline behavior | prompt-engineering, media-pipeline, local-ai-providers |
 | eval-engineer | Prompt/model evaluation and quality gates | model-evaluation, prompt-engineering, testing-ci |
+| senior-ai-engineer | Architecture, contracts, diagrams, standards, and run/eval/privacy guidance | prompt-engineering, media-pipeline, local-ai-providers, testing-ci, pr-lifecycle |
 
 ## Pull request lifecycle
 

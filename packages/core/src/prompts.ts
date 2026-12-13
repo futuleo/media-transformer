@@ -225,6 +225,8 @@ export class PromptOutputValidationError extends Error {
   }
 }
 
+const CITATION_ROUNDING_TOLERANCE_SECONDS = 0.1;
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -288,8 +290,8 @@ function validateClaim(
       throw new PromptOutputValidationError(`Unknown evidence ID: ${evidenceId}`);
     }
     if (
-      startSeconds < evidence.startSeconds
-      || endSeconds > evidence.endSeconds
+      startSeconds < evidence.startSeconds - CITATION_ROUNDING_TOLERANCE_SECONDS
+      || endSeconds > evidence.endSeconds + CITATION_ROUNDING_TOLERANCE_SECONDS
     ) {
       throw new PromptOutputValidationError(
         `Citation ${evidenceId} exceeds its persisted evidence range`,

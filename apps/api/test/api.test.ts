@@ -9,6 +9,8 @@ import { AppModule } from "../dist/app.module.js";
 import { InMemoryJobQueue } from "../dist/job.queue.js";
 import { StructuredErrorsFilter } from "../dist/structured-errors.filter.js";
 
+const originalDataDir = process.env.MEDIA_TRANSFORMER_DATA_DIR;
+
 async function startApp(): Promise<{ app: INestApplication; baseUrl: string; dataDir: string }> {
   const dataDir = await mkdtemp(join(tmpdir(), "media-transformer-api-"));
   process.env.MEDIA_TRANSFORMER_DATA_DIR = dataDir;
@@ -81,6 +83,8 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
     const deniedRightsBody = await deniedRights.json() as { error: { code: string } };
     assert.equal(deniedRightsBody.error.code, "RIGHTS_NOT_CONFIRMED");
 
+    const originalYouTubeApiKey = process.env.YOUTUBE_API_KEY;
+    const originalYouTubeAccessToken = process.env.YOUTUBE_ACCESS_TOKEN;
     delete process.env.YOUTUBE_API_KEY;
     delete process.env.YOUTUBE_ACCESS_TOKEN;
     const missingCredentials = await fetch(`${baseUrl}/media/url`, {
@@ -96,6 +100,81 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
     const missingCredentialsBody = await missingCredentials.json() as { error: { code: string } };
     assert.equal(missingCredentialsBody.error.code, "MISSING_YOUTUBE_CREDENTIALS");
 
+    process.env.YOUTUBE_API_KEY = "test-api-key";
+    process.env.YOUTUBE_ACCESS_TOKEN = "test-access-token";
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      if (url.startsWith(baseUrl)) {
+        return originalFetch(input, init);
+      }
+      if (url.includes("/videos?")) {
+        assert.match(url, /[?&]key=test-api-key(?:&|$)/);
+        return new Response(JSON.stringify({
+          items: [{
+            snippet: { title: "Synthetic YouTube briefing" },
+            contentDetails: { duration: "PT1M5S" },
+          }],
+        }), { status: 200 });
+      }
+      if (url.includes("/captions?")) {
+        assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer test-access-token");
+        return new Response(JSON.stringify({
+          items: [{ id: "caption-1", snippet: { trackKind: "standard", language: "en" } }],
+        }), { status: 200 });
+      }
+      if (url.includes("/captions/caption-1")) {
+        assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer test-access-token");
+        return new Response(
+          "WEBVTT\n\n00:12.000 --> 00:18.500\nSynthetic caption evidence.",
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ unexpected: true }), { status: 500 });
+    }) as typeof fetch;
+    try {
+      const successfulUrl = await fetch(`${baseUrl}/media/url`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          url: "https://youtu.be/dQw4w9WgXcQ",
+          workspaceId: workspace.id,
+          rightsConfirmed: true,
+        }),
+      });
+      assert.equal(successfulUrl.status, 201);
+      const imported = await successfulUrl.json() as {
+        id: string;
+        workspaceId: string;
+        sourceId: string;
+        contentType: string;
+        durationSeconds: number;
+      };
+      assert.equal(imported.workspaceId, workspace.id);
+      assert.ok(imported.sourceId);
+      assert.equal(imported.contentType, "text/vtt");
+      assert.equal(imported.durationSeconds, 65);
+
+      const importedSources = await fetch(
+        `${baseUrl}/workspaces/${workspace.id}/sources`,
+      );
+      assert.equal(importedSources.status, 200);
+      const importedSourceList = await importedSources.json() as Array<{
+        id: string;
+        workspaceId: string;
+        sourceType: string;
+      }>;
+      const youtubeSource = importedSourceList.find((source) => source.id === imported.sourceId);
+      assert.equal(youtubeSource?.workspaceId, workspace.id);
+      assert.equal(youtubeSource?.sourceType, "url");
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (originalYouTubeApiKey === undefined) delete process.env.YOUTUBE_API_KEY;
+      else process.env.YOUTUBE_API_KEY = originalYouTubeApiKey;
+      if (originalYouTubeAccessToken === undefined) delete process.env.YOUTUBE_ACCESS_TOKEN;
+      else process.env.YOUTUBE_ACCESS_TOKEN = originalYouTubeAccessToken;
+    }
+
     const sourceResponse = await fetch(`${baseUrl}/workspaces/${workspace.id}/sources`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -107,7 +186,8 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
 
     const sources = await fetch(`${baseUrl}/workspaces/${workspace.id}/sources`);
     assert.equal(sources.status, 200);
-    assert.equal((await sources.json() as Array<{ id: string }>).length, 1);
+    const sourceList = await sources.json() as Array<{ id: string }>;
+    assert.ok(sourceList.length >= 1);
 
     const search = await fetch(
       `${baseUrl}/workspaces/${workspace.id}/search?q=${encodeURIComponent("launch")}`,
@@ -207,7 +287,8 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
     throw error;
   } finally {
     await app.close();
-    delete process.env.MEDIA_TRANSFORMER_DATA_DIR;
+    if (originalDataDir === undefined) delete process.env.MEDIA_TRANSFORMER_DATA_DIR;
+    else process.env.MEDIA_TRANSFORMER_DATA_DIR = originalDataDir;
     await rm(dataDir, { recursive: true, force: true });
   }
 });

@@ -124,13 +124,18 @@ fi
 
 test("Ollama provider validates typed responses", async () => {
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = (async () => new Response(
+  let ollamaRequestBody: Record<string, unknown> | undefined;
+  globalThis.fetch = (async (_input, init) => {
+    ollamaRequestBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    return new Response(
     JSON.stringify({ response: '{"sections":[]}' }),
     { status: 200, headers: { "Content-Type": "application/json" } },
-  )) as typeof fetch;
+    );
+  }) as typeof fetch;
   try {
     const provider = new OllamaProvider("test-model", "http://127.0.0.1:11434");
     assert.equal(await provider.complete("test"), '{"sections":[]}');
+    assert.equal(ollamaRequestBody?.format, "json");
   } finally {
     globalThis.fetch = originalFetch;
   }
