@@ -42,3 +42,17 @@ test("media service rejects an over-limit batch with 413 before writing", () => 
     (error: { getStatus?: () => number }) => error.getStatus?.() === 413,
   );
 });
+
+test("media limits report effective GB limit, pending and remaining", () => {
+  const service = Object.create(MediaService.prototype) as MediaService;
+  Object.assign(service, {
+    limits: { maxBatchBytes: 100_000_000_000 },
+    storage: {
+      store: {
+        getWorkspace: () => ({ id: "w" }),
+        pendingMediaBytes: () => 40_000_000_000,
+      },
+    },
+  });
+  assert.deepEqual(service.limitsFor("w"), { limitGb: 100, pendingGb: 40, remainingGb: 60 });
+});

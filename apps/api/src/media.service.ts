@@ -4,6 +4,7 @@ import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   assertUploadWithinLimits,
+  BYTES_PER_GB,
   resolveMediaLimits,
   UploadLimitError,
   type Media,
@@ -53,6 +54,18 @@ export class MediaService {
       );
     }
     return media.path;
+  }
+
+  limitsFor(workspaceId?: string): { limitGb: number; pendingGb: number; remainingGb: number } {
+    const id = workspaceId ?? this.storage.store.ensureDefaultWorkspace().id;
+    if (!this.storage.store.getWorkspace(id)) throw new NotFoundException("Workspace not found");
+    const pending = this.storage.store.pendingMediaBytes(id);
+    const limit = this.limits.maxBatchBytes;
+    return {
+      limitGb: limit / BYTES_PER_GB,
+      pendingGb: pending / BYTES_PER_GB,
+      remainingGb: Math.max(0, limit - pending) / BYTES_PER_GB,
+    };
   }
 
   /** Rejects before any file is written when pending + incoming bytes exceed limits. */

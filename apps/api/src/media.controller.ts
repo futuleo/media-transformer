@@ -33,6 +33,11 @@ export class MediaController {
     return this.mediaService.list(workspaceId);
   }
 
+  @Get("limits")
+  limits(@Query("workspaceId") workspaceId?: string) {
+    return this.mediaService.limitsFor(workspaceId);
+  }
+
   @Post()
   @UseInterceptors(
     FileInterceptor("file", {
