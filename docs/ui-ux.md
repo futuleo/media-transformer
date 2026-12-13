@@ -130,6 +130,14 @@ its heading. **Back**, **Next**, and **Create outcome** are the only navigation.
 - The list shows newest first with status badge, progress while active,
   provider, time, and the source names ("Lecture + 2 more" for several).
 - Selecting an outcome moves focus to the detail heading.
+- **Output is never hidden.** Sections whose evidence ids all resolve render as
+  verified, with seek buttons. If evidence is missing or unknown, the sections
+  still render under a separate "Evidence not fully verified" warning and the
+  affected sections say what is missing. An artifact that is not in the sections
+  format is shown as pretty-printed JSON. **Download JSON** is always offered
+  while an output exists (also for failed or cancelled outcomes that kept one);
+  **Download Markdown** is offered when the artifact has readable sections.
+  The Transcript and Evidence tabs stay available.
 - Detail actions: **Cancel outcome** (while active), **Retry outcome** (failed
   or cancelled), **Delete** (not offered while active; the API also refuses with `RESOURCE_IN_USE`; removes the outcome, its output,
   and its transcript evidence, but not the source).

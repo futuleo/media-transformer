@@ -288,6 +288,52 @@ test("job detail exposes Cancel only while active and Retry only when failed or 
   assert.match(render("completed"), /timestamps are shown as text/);
 });
 
+test("completed outcomes always show their output and download actions", () => {
+  const evidence = [
+    { id: "e1", startSeconds: 5, endSeconds: 9, text: "quote", mediaId: "media-1" },
+  ] as unknown as JobDetailData["evidence"];
+  function render(output: JobDetailData["output"]) {
+    return renderToStaticMarkup(
+      createElement(JobDetail, {
+        jobId: "job-1",
+        detail: { ...runningJob, status: "completed", output, segments: [], evidence },
+        status: "ready",
+        error: null,
+        workspaceId: "ws",
+        media: undefined,
+        provider: undefined,
+        seekRequest: null,
+        onSeekHandled: noop,
+        headingRef: createRef<HTMLHeadingElement>(),
+        onReload: noop,
+        onCancel: noop,
+        onRetry: noop,
+        onDelete: noop,
+      }),
+    );
+  }
+  const verified = render({
+    sections: [{ title: "Plan", content: "Do it", evidence_ids: ["e1"] }],
+  });
+  assert.match(verified, /Plan/);
+  assert.match(verified, />Download JSON</);
+  assert.match(verified, />Download Markdown</);
+  assert.doesNotMatch(verified, /not fully verified/);
+
+  const missing = render({ sections: [{ title: "Plan", content: "Do it", evidence_ids: ["zz"] }] });
+  assert.match(missing, /Evidence not fully verified/);
+  assert.match(missing, /Do it/);
+  assert.match(missing, /1 reference not found/);
+  assert.match(missing, />Download JSON</);
+  assert.doesNotMatch(missing, /could not be displayed/);
+
+  const raw = render({ weird: ["shape"] });
+  assert.match(raw, /Showing the raw output/);
+  assert.match(raw, /&quot;weird&quot;/);
+  assert.match(raw, />Download JSON</);
+  assert.doesNotMatch(raw, />Download Markdown</);
+});
+
 test("search covers idle, loading, empty, error, and result states", () => {
   const render = (state: Parameters<typeof WorkspaceSearch>[0]["state"]) =>
     renderToStaticMarkup(

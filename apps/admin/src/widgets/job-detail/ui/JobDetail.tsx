@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import type { JobDetail as JobDetailData, Media, Provider } from "../../../shared/types/contracts";
 import { mediaFileUrl } from "../../../shared/api/mediaApi";
 import { formatDateTime, formatSeconds } from "../../../shared/lib/format";
-import { parseOutputSections } from "../../../shared/lib/output";
+import { downloadTextFile } from "../../../shared/lib/download";
+import { describeOutput, outputDownloads, type OutputView } from "../../../shared/lib/output";
 import { EmptyState, LoadingState, Notice, ProgressBar } from "../../../shared/ui/feedback";
 import { panelId, tabId } from "../../../shared/lib/tabIds";
 import { Tabs } from "../../../shared/ui/Tabs";
@@ -170,7 +171,13 @@ function JobDetailContent({
   const active = isActiveStatus(detail.status);
   const percent = Math.round(detail.progress * 100);
   const evidenceIds = new Set(detail.evidence.map((item) => item.id));
-  const sections = parseOutputSections(detail.output, evidenceIds);
+  const outputView = describeOutput(detail.output, evidenceIds);
+  const downloads = outputDownloads(
+    detail.id,
+    `${formatLabel(detail.outputFormat)}${sourceName ? ` · ${sourceName}` : ""}`,
+    detail.output,
+    evidenceIds,
+  );
 
   function seek(seconds: number, play: boolean) {
     const player = playerRef.current;
@@ -314,7 +321,8 @@ function JobDetailContent({
         {tab === "output" ? (
           <OutputPanel
             detail={detail}
-            sections={sections}
+            view={outputView}
+            downloads={downloads}
             active={active}
             canSeek={canSeek}
             onSeek={(seconds) => seek(seconds, true)}
@@ -385,50 +393,84 @@ function JobDetailContent({
 
 function OutputPanel({
   detail,
-  sections,
+  view,
+  downloads,
   active,
   canSeek,
   onSeek,
 }: {
   detail: JobDetailData;
-  sections: ReturnType<typeof parseOutputSections>;
+  view: OutputView | null;
+  downloads: ReturnType<typeof outputDownloads>;
   active: boolean;
   canSeek: boolean;
   onSeek: (seconds: number) => void;
 }) {
-  if (sections.length > 0) {
+  if (view) {
     return (
       <div className="output">
-        {sections.map((section) => (
-          <article key={section.title} className="output__section">
-            <h3>{section.title}</h3>
-            <p>{section.content}</p>
-            <p className="output__evidence">
-              <span>Evidence</span>
-              {section.evidence_ids.map((id) => {
-                const item = detail.evidence.find((entry) => entry.id === id);
-                return item ? (
-                  <SeekButton
-                    key={id}
-                    seconds={item.startSeconds}
-                    canSeek={canSeek}
-                    onSeek={onSeek}
-                    label={`Play evidence from ${formatSeconds(item.startSeconds)}`}
-                  />
-                ) : null;
-              })}
-            </p>
-          </article>
-        ))}
+        <div className="output__toolbar" role="group" aria-label="Download output">
+          {downloads.map((item) => (
+            <button
+              key={item.filename}
+              type="button"
+              className="button button--secondary button--small"
+              onClick={() => downloadTextFile(item.filename, item.mimeType, item.content)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+        {view.kind === "unverified" ? (
+          <Notice tone="warning" title="Evidence not fully verified">
+            {view.unverifiedCount === 1 ? "1 section has" : `${view.unverifiedCount} sections have`}{" "}
+            missing or unknown evidence references. The generated output is shown below, but treat
+            those sections as unverified.
+          </Notice>
+        ) : null}
+        {view.kind === "raw" ? (
+          <>
+            <Notice tone="info" title="Showing the raw output">
+              This output is not in the standard sections format, so it is shown as received.
+            </Notice>
+            <pre className="output__raw" tabIndex={0} aria-label="Raw output (JSON)">
+              {view.text}
+            </pre>
+          </>
+        ) : (
+          view.sections.map((section) => {
+            const missing = "missing_evidence_ids" in section ? section.missing_evidence_ids : [];
+            return (
+              <article key={section.title} className="output__section">
+                <h3>{section.title}</h3>
+                <p>{section.content}</p>
+                <p className="output__evidence">
+                  <span>Evidence</span>
+                  {section.evidence_ids.map((id) => {
+                    const item = detail.evidence.find((entry) => entry.id === id);
+                    return item ? (
+                      <SeekButton
+                        key={id}
+                        seconds={item.startSeconds}
+                        canSeek={canSeek}
+                        onSeek={onSeek}
+                        label={`Play evidence from ${formatSeconds(item.startSeconds)}`}
+                      />
+                    ) : null;
+                  })}
+                  {missing.length > 0 || section.evidence_ids.length === 0 ? (
+                    <span className="output__unverified">
+                      {missing.length > 0
+                        ? `${missing.length} reference${missing.length === 1 ? "" : "s"} not found`
+                        : "No evidence references"}
+                    </span>
+                  ) : null}
+                </p>
+              </article>
+            );
+          })
+        )}
       </div>
-    );
-  }
-  if (detail.output) {
-    return (
-      <Notice tone="warning" title="Output could not be displayed">
-        The generated output is missing valid evidence references, so it is hidden rather than shown
-        unsupported.
-      </Notice>
     );
   }
   if (active) {

@@ -8,7 +8,7 @@ import type {
   TranscriptSegment,
 } from "../src/shared/types/contracts";
 import { ApiError } from "../src/shared/api/mediaApi";
-import { parseOutputSections } from "../src/shared/lib/output";
+import { describeOutput, outputDownloads, parseOutputSections } from "../src/shared/lib/output";
 import {
   describeImportError,
   validateYouTubeUrl,
@@ -265,6 +265,50 @@ test("output sections require known evidence ids", () => {
     [],
   );
   assert.deepEqual(parseOutputSections(null, known), []);
+});
+
+test("output view never hides an artifact: verified, unverified, or raw", () => {
+  const known = new Set(["e1"]);
+  const valid = { sections: [{ title: "T", content: "C", evidence_ids: ["e1"] }] };
+  assert.equal(describeOutput(valid, known)?.kind, "verified");
+
+  const missing = {
+    sections: [
+      { title: "A", content: "a", evidence_ids: ["e1"] },
+      { title: "B", content: "b", evidence_ids: ["nope"] },
+      { title: "C", content: "c" },
+    ],
+  };
+  const unverified = describeOutput(missing, known);
+  assert.equal(unverified?.kind, "unverified");
+  if (unverified?.kind === "unverified") {
+    assert.equal(unverified.sections.length, 3);
+    assert.equal(unverified.unverifiedCount, 2);
+    assert.deepEqual(unverified.sections[1].missing_evidence_ids, ["nope"]);
+  }
+
+  const raw = describeOutput({ summary: "free form" }, known);
+  assert.equal(raw?.kind, "raw");
+  if (raw?.kind === "raw") assert.match(raw.text, /"summary": "free form"/);
+  assert.equal(describeOutput(null, known), null);
+});
+
+test("downloads always include JSON and add Markdown for readable sections", () => {
+  const known = new Set(["e1"]);
+  const value = { sections: [{ title: "Intro", content: "Hello", evidence_ids: ["gone"] }] };
+  const [json, markdown] = outputDownloads("job:1/x", "Checklist · Lecture", value, known);
+  assert.equal(json.filename, "outcome-job-1-x.json");
+  assert.equal(json.mimeType, "application/json");
+  assert.deepEqual(JSON.parse(json.content), value);
+  assert.equal(markdown.filename, "outcome-job-1-x.md");
+  assert.equal(markdown.content, "# Checklist · Lecture\n\n## Intro\n\nHello\n");
+
+  const rawOnly = outputDownloads("job-2", "T", { other: true }, known);
+  assert.deepEqual(
+    rawOnly.map((item) => item.filename),
+    ["outcome-job-2.json"],
+  );
+  assert.deepEqual(outputDownloads("job-3", "T", null, known), []);
 });
 
 test("transcript lookup finds the containing or closest preceding segment", () => {
