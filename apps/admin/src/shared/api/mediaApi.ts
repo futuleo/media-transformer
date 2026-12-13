@@ -3,6 +3,7 @@ import type {
   Job,
   JobDetail,
   Media,
+  MediaLimits,
   Provider,
   SearchResult,
   Source,
@@ -64,6 +65,10 @@ export const mediaApi = {
   listMedia: (workspaceId?: string) =>
     request<Media[]>(
       `/media${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ""}`,
+    ),
+  getMediaLimits: (workspaceId?: string) =>
+    request<MediaLimits>(
+      `/media/limits${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ""}`,
     ),
   uploadMedia: (file: File, workspaceId?: string) => {
     const body = new FormData();

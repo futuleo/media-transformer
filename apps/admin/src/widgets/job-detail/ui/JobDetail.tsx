@@ -8,6 +8,7 @@ import { panelId, tabId } from "../../../shared/lib/tabIds";
 import { Tabs } from "../../../shared/ui/Tabs";
 import { formatLabel, isActiveStatus, isRetryableStatus } from "../../../entities/job/model/job";
 import { JobStatusBadge } from "../../../entities/job/ui/JobStatusBadge";
+import { CLEANED_UP_NOTICE } from "../../../entities/source/model/source";
 import { playerKind } from "../../../entities/media/model/media";
 import { ProviderBadge } from "../../../entities/provider/ui/ProviderBadge";
 import { segmentAt, type SeekRequest } from "../model/transcript";
@@ -86,7 +87,7 @@ export function JobDetail({
   }
   return (
     <JobDetailContent
-      key={detail.id}
+      key={`${detail.id}:${detail.mediaId}`}
       detail={detail}
       refreshFailed={status === "error" ? error : null}
       workspaceId={workspaceId}
@@ -160,7 +161,7 @@ function JobDetailContent({
   const playerRef = useRef<HTMLMediaElement | null>(null);
   const handledSeek = useRef<number | null>(null);
   const kind = playerKind(media);
-  const canSeek = kind !== null;
+  const canSeek = kind !== null && media?.fileStatus !== "deleted";
   const active = isActiveStatus(detail.status);
   const percent = Math.round(detail.progress * 100);
   const evidenceIds = new Set(detail.evidence.map((item) => item.id));
@@ -260,9 +261,14 @@ function JobDetailContent({
         </Notice>
       ) : null}
 
-      {media && kind ? (
+      {media?.fileStatus === "deleted" ? (
+        <Notice tone="info" title="Original media cleaned up">
+          {CLEANED_UP_NOTICE}
+        </Notice>
+      ) : media && kind ? (
         <div className="player-wrap">
           <MediaPlayer
+            key={media.id}
             kind={kind}
             src={mediaFileUrl(media.id, workspaceId)}
             label={`Playback: ${media.originalName}`}

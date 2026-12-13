@@ -118,6 +118,7 @@ export function WorkspaceView({
         isActiveStatus(before) &&
         !isActiveStatus(job.status)
       ) {
+        void data.refresh();
         setAnnouncement(
           `${formatLabel(job.outputFormat)} job ${STATUS_LABEL[job.status].toLowerCase()}.`,
         );
@@ -294,6 +295,8 @@ export function WorkspaceView({
         <AddSourceDialog
           workspaceId={workspaceId}
           workspaceName={workspace.name}
+          limits={data.limits}
+          limitsError={data.limitsError}
           onClose={() => setDialog(null)}
           onAdded={(item) => {
             setDialog(null);

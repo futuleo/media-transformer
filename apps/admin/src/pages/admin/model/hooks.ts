@@ -53,6 +53,11 @@ export function useWorkspaceData(workspaceId: string) {
     workspaceId,
     "Indexing status could not be loaded.",
   );
+  const limits = useResource(
+    () => mediaApi.getMediaLimits(workspaceId),
+    workspaceId,
+    "The retained media limit could not be loaded.",
+  );
   const processing = (indexing.data?.processingSourceCount ?? 0) > 0;
   useInterval(
     () => void Promise.all([sources.reload(true), indexing.reload(true)]),
@@ -70,11 +75,18 @@ export function useWorkspaceData(workspaceId: string) {
     sources: sources.data ?? EMPTY_SOURCES,
     media: media.data ?? EMPTY_MEDIA,
     indexing: indexing.data ?? null,
+    limits: limits.data,
+    limitsError: limits.status === "error" ? limits.error : null,
     reload: async () => {
-      await Promise.all([sources.reload(), media.reload(), indexing.reload(true)]);
+      await Promise.all([sources.reload(), media.reload(), indexing.reload(true), limits.reload()]);
     },
     refresh: async () => {
-      await Promise.all([sources.reload(true), media.reload(true), indexing.reload(true)]);
+      await Promise.all([
+        sources.reload(true),
+        media.reload(true),
+        indexing.reload(true),
+        limits.reload(true),
+      ]);
     },
   };
 }
