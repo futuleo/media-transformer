@@ -4,6 +4,8 @@ This section documents the implementation contracts behind Media Transformer.
 The source files linked below are authoritative when documentation and behavior
 appear to differ.
 
+- [Concept boundaries](concept-boundaries.md) separates development-time agents
+  from runtime components and application assets.
 - [User-centered application flow](user-flow.md) describes source selection,
   rights acknowledgement, prompt profile choice, processing, evidence, and result
   review from the user's perspective.

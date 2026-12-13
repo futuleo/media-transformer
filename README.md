@@ -99,6 +99,7 @@ and `evals/README.md`.
 ## Technical documentation
 
 - [Prompt, pipeline, and evaluation architecture](docs/architecture/README.md)
+- [Concept boundaries](docs/architecture/concept-boundaries.md)
 - [User-centered application flow](docs/architecture/user-flow.md)
 - [Prompt architecture](docs/architecture/prompting.md)
 - [Resumable media pipeline](docs/architecture/resumable-pipeline.md)
