@@ -327,3 +327,88 @@ test("cancellation wins over provider completion", async () => {
   assert.equal(store.getOutput("job-cancel"), undefined);
   store.close();
 });
+
+test("running jobs can be resumed after restart", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "media-transformer-restart-"));
+  const store = new SQLiteStore(join(directory, "restart.db"));
+  const now = new Date().toISOString();
+  store.addMedia({
+    id: "media-restart",
+    originalName: "recording.mp4",
+    path: "/tmp/recording.mp4",
+    sha256: "hash-restart",
+    durationSeconds: 10,
+    createdAt: now,
+  });
+  store.addJob({
+    id: "job-restart",
+    mediaId: "media-restart",
+    status: "running",
+    goal: "Resume after restart",
+    outputFormat: "summary",
+    provider: "fake",
+    progress: 0.2,
+    stages: {},
+    createdAt: now,
+    updatedAt: now,
+  });
+  const transcriber: Transcriber = {
+    async transcribe() {
+      return [{
+        id: "segment-restart",
+        mediaId: "media-restart",
+        startSeconds: 0,
+        endSeconds: 3,
+        text: "Resume transcript.",
+      }];
+    },
+  };
+  const provider: ChatProvider = {
+    name: "fake",
+    async complete() {
+      return JSON.stringify({
+        sections: [{ title: "Summary", content: "Restarted result.", evidence_ids: ["ev:00001"] }],
+      });
+    },
+  };
+
+  const output = await runMediaJob(store, "job-restart", transcriber, provider);
+  assert.equal(output.format, "summary");
+  assert.equal(store.getJob("job-restart")?.status, "completed");
+  assert.ok(store.getJob("job-restart")?.executionToken);
+  store.close();
+});
+
+test("migration 3 deterministically deduplicates legacy job outputs", () => {
+  const directory = mkdtempSync(join(tmpdir(), "media-transformer-migration-"));
+  const dbPath = join(directory, "legacy.db");
+  const legacy = new Database(dbPath);
+  legacy.exec(`
+    CREATE TABLE output_artifacts (
+      id TEXT PRIMARY KEY,
+      job_id TEXT NOT NULL,
+      format TEXT NOT NULL,
+      content_json TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    INSERT INTO output_artifacts VALUES
+      ('output-old', 'job-legacy', 'summary', '{"sections":[]}', '2026-01-01T00:00:00.000Z');
+    INSERT INTO output_artifacts VALUES
+      ('output-new', 'job-legacy', 'summary', '{"sections":[{"title":"kept","content":"latest","evidence_ids":["ev-1"]}]}',
+       '2026-01-02T00:00:00.000Z');
+  `);
+  legacy.close();
+
+  const store = new SQLiteStore(dbPath);
+  const db = new Database(dbPath);
+  const count = db.prepare(
+    "SELECT COUNT(*) AS count FROM output_artifacts WHERE job_id = 'job-legacy'",
+  ).get() as { count: number };
+  assert.equal(count.count, 1);
+  const kept = db.prepare(
+    "SELECT id FROM output_artifacts WHERE job_id = 'job-legacy'",
+  ).get() as { id: string };
+  assert.equal(kept.id, "output-new");
+  db.close();
+  store.close();
+});

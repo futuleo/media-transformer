@@ -65,6 +65,12 @@ export class SQLiteStore {
           if (!columns.has("execution_token")) {
             this.db.exec("ALTER TABLE jobs ADD COLUMN execution_token TEXT");
           }
+          this.db.exec(`
+            DELETE FROM output_artifacts
+            WHERE rowid NOT IN (
+              SELECT MAX(rowid) FROM output_artifacts GROUP BY job_id
+            )
+          `);
           this.db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_output_job_unique ON output_artifacts(job_id)");
         } else {
           this.db.exec(migration.sql);
@@ -275,7 +281,14 @@ export class SQLiteStore {
       SET status = 'running', execution_token = @executionToken,
           progress = 0.05, updated_at = @now
       WHERE id = @id
-        AND status IN ('queued', 'failed')
+        AND (
+          status = 'queued'
+          OR status = 'running'
+          OR (
+            status = 'failed'
+            AND retry_attempt < max_retry_attempts
+          )
+        )
     `).run({ id, executionToken, now });
     return result.changes === 1;
   }
@@ -368,19 +381,8 @@ export class SQLiteStore {
       if (!row || row.status === "cancelled" || row.execution_token !== executionToken) {
         return false;
       }
-      this.db.prepare(`
-        INSERT OR IGNORE INTO output_artifacts
-        (id, job_id, format, content_json, created_at)
-        VALUES (@id, @jobId, @format, @contentJson, @createdAt)
-      `).run({
-        id: output.id,
-        jobId: output.jobId,
-        format: output.format,
-        contentJson: JSON.stringify(output.contentJson),
-        createdAt: output.createdAt,
-      });
       const now = new Date().toISOString();
-      this.db.prepare(`
+      const completed = this.db.prepare(`
         UPDATE jobs
         SET status = 'completed', progress = 1, output_hash = @outputHash,
             stages = @stages, updated_at = @now
@@ -392,6 +394,18 @@ export class SQLiteStore {
         outputHash,
         stages: JSON.stringify(stages),
         now,
+      });
+      if (completed.changes !== 1) return false;
+      this.db.prepare(`
+        INSERT OR IGNORE INTO output_artifacts
+        (id, job_id, format, content_json, created_at)
+        VALUES (@id, @jobId, @format, @contentJson, @createdAt)
+      `).run({
+        id: output.id,
+        jobId: output.jobId,
+        format: output.format,
+        contentJson: JSON.stringify(output.contentJson),
+        createdAt: output.createdAt,
       });
       return true;
     });

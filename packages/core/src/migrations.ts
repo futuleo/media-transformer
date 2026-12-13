@@ -33,6 +33,10 @@ export const CORE_MIGRATIONS: Migration[] = [
     name: "atomic_execution_and_unique_output",
     sql: `
       ALTER TABLE jobs ADD COLUMN execution_token TEXT;
+      DELETE FROM output_artifacts
+      WHERE rowid NOT IN (
+        SELECT MAX(rowid) FROM output_artifacts GROUP BY job_id
+      );
       CREATE UNIQUE INDEX IF NOT EXISTS idx_output_job_unique ON output_artifacts(job_id);
     `,
   },

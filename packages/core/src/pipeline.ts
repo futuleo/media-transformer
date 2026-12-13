@@ -126,7 +126,7 @@ export function createInitialStages(
   modelVersion?: string,
   now = new Date().toISOString(),
 ): Record<string, StageState> {
-  const names = ["ingest", "transcribe", "analyze", "generate", "render"];
+  const names = ["ingest", "transcribe", "evidence", "analyze", "generate", "render"];
   return Object.fromEntries(names.map((name, index) => [name, {
     name,
     status: index === 0 ? "completed" : "queued",
@@ -222,6 +222,11 @@ export async function runMediaJob(
   if (job.status === "cancelled") {
     throw new PipelineError("JOB_CANCELLED", "Job has been cancelled.", false);
   }
+  const maxAttempts = job.maxRetryAttempts ?? 3;
+  const currentAttempt = job.retryAttempt ?? 0;
+  if (job.status === "failed" && currentAttempt >= maxAttempts) {
+    throw new PipelineError("RETRY_EXHAUSTED", "Job retry attempts are exhausted.", false);
+  }
 
   const executionToken = randomUUID();
   if (!store.claimJob(jobId, executionToken)) {
@@ -234,9 +239,10 @@ export async function runMediaJob(
   let stages = job.stages && Object.keys(job.stages).length > 0
     ? job.stages
     : createInitialStages(job.provider, job.modelVersion);
+  if (!stages.evidence) {
+    stages = { ...stages, evidence: createInitialStages(job.provider, job.modelVersion).evidence };
+  }
   let activeStage = "generate";
-  const maxAttempts = job.maxRetryAttempts ?? 3;
-  const currentAttempt = job.retryAttempt ?? 0;
   const mediaInputHash = media.sha256;
   const jobInputHash = sha256Text(JSON.stringify({
     mediaId: media.id,
@@ -287,6 +293,9 @@ export async function runMediaJob(
       store.updateJobIfExecution(jobId, executionToken, { progress: 0.45, stages });
     }
 
+    activeStage = "evidence";
+    stages = transitionStage(stages, "evidence", { status: "running", progress: 0 });
+    store.updateJobIfExecution(jobId, executionToken, { progress: 0.48, stages });
     let evidence = store.listEvidence(media.id);
     validateEvidence(evidence, media.durationSeconds);
     if (evidence.length === 0) {
@@ -301,6 +310,8 @@ export async function runMediaJob(
       validateEvidence(evidence, media.durationSeconds);
       store.replaceEvidence(evidence);
     }
+    stages = transitionStage(stages, "evidence", { status: "completed", progress: 1 });
+    store.updateJobIfExecution(jobId, executionToken, { progress: 0.52, stages });
 
     let contentJson: Record<string, unknown> | undefined;
     const resumedOutput = store.getOutput(jobId);
@@ -316,6 +327,7 @@ export async function runMediaJob(
         inputHash: sha256Text(JSON.stringify(segments)),
       });
       store.updateJobIfExecution(jobId, executionToken, { progress: 0.55, stages });
+      if (!store.isExecutionCurrent(jobId, executionToken)) throw new PipelineError("JOB_CANCELLED", "Job has been cancelled.", false);
       const chunks = evidence.map((item) =>
         `[${item.id}] ${item.startSeconds.toFixed(1)}-${item.endSeconds.toFixed(1)}s: ${item.excerpt}`,
       );
