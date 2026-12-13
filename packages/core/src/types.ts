@@ -295,8 +295,6 @@ export interface Job {
   goal: string;
   outputFormat: OutputFormat;
   provider: string;
-  ragMode?: boolean;
-  ragTopK?: number;
   progress: number;
   error?: string;
   stages: Record<string, { status: string; [key: string]: unknown }>;
