@@ -98,7 +98,9 @@ automatically raises the size threshold. The duration trigger keeps long but
 sparse media navigable and bounds latency even with 128k windows. Values must be
 positive integers, and the output reserve must be smaller than the window.
 Invalid values, or a window that leaves fewer than 512 evidence tokens, fail
-the job at the `context` stage with `LongContextConfigError`.
+the job at the `context` stage with `LongContextConfigError`. The Ollama
+adapter reads the same variable when it sends a request, so its `num_ctx`
+matches the core budget.
 
 The duration is the stored media duration, or the latest transcript segment end
 when the duration is unknown.
@@ -169,16 +171,20 @@ Provenance rules:
   with citation ranges inside the evidence range and media duration. Citing an
   unseen entry fails the job.
 - All transcript evidence for a job is persisted before selection, and RAG
-  evidence is persisted per job, so every cited ID resolves to stored source
-  text and timestamps.
+  evidence is persisted per job, so cited IDs resolve to stored source text and
+  timestamps. RAG evidence rows reference normalized chunks with
+  `ON DELETE CASCADE`; when a re-transcription changes the chunks, earlier
+  jobs' RAG evidence for that document is removed. Unchanged chunks are never
+  rewritten, so re-runs keep it.
 
 ## Resumability and storage
 
 - Completed transcription chunks are reused by input and output hashes.
-- Normalized chunks are rewritten only when their content-and-timestamp hash
-  changes, so chunk summaries survive re-runs.
+- Normalized chunks are rewritten only when the stored chunks differ in ID,
+  content hash, or timestamps, so chunk summaries survive re-runs.
 - The `summarize` ingest stage stores the chunk hash and summary version.
-  Matching stored section summaries are reused instead of rebuilt.
+  Matching stored section summaries are reused instead of rebuilt. A chunk
+  rewrite always rebuilds summaries, because it cascades to chunk summaries.
 - Workspace jobs persist summaries and the document overview. Jobs without a
   workspace, such as CLI jobs, build the hierarchy in memory and persist none of
   it.

@@ -10,7 +10,8 @@ import type {
   SectionSummary,
   Transcriber,
 } from "./types.js";
-import { SQLiteStore } from "./storage.js";
+import { unlinkSync } from "node:fs";
+import { MediaCleanupError, SQLiteStore } from "./storage.js";
 import {
   createPromptPlan,
   createPromptTemplate,
@@ -363,10 +364,10 @@ export function transcriptChunksHash(chunks: NormalizedChunk[]): string {
 export function summarizeTranscriptChunks(
   store: SQLiteStore,
   chunks: NormalizedChunk[],
-  persist?: { documentId: string; workspaceId: string; sourceId: string },
+  persist?: { documentId: string; workspaceId: string; sourceId: string; reuse?: boolean },
 ): { sections: SectionSummary[]; reused: boolean } {
   const inputHash = transcriptChunksHash(chunks);
-  if (persist) {
+  if (persist && persist.reuse !== false) {
     const prior = store.getIngestStage(persist.documentId, "summarize");
     if (
       prior?.status === "completed" &&
@@ -385,7 +386,9 @@ export function summarizeTranscriptChunks(
     store.replaceChunkSummaries(chunkSummaries);
     store.replaceSectionSummaries(sections);
     store.saveDocumentOverview({
-      ...persist,
+      documentId: persist.documentId,
+      workspaceId: persist.workspaceId,
+      sourceId: persist.sourceId,
       overview,
       contentHash: sha256Text(overview),
       provider: "local",
@@ -487,7 +490,11 @@ export async function runMediaJob(
   jobId: string,
   transcriber: Transcriber,
   provider: ChatProvider,
-  options?: { signal?: AbortSignal; contextPolicy?: LongContextPolicy },
+  options?: {
+    signal?: AbortSignal;
+    deleteSourceOnComplete?: boolean;
+    contextPolicy?: LongContextPolicy;
+  },
 ): Promise<OutputArtifact> {
   const job = store.getJob(jobId);
   if (!job) throw new Error(`Unknown job: ${jobId}`);
@@ -563,6 +570,7 @@ export async function runMediaJob(
     documentId,
   });
   let persistSummaries = false;
+  let chunksRewritten = false;
   if (job.workspaceId && workspaceSourceId) {
     const source = store.getSource(workspaceSourceId);
     if (!source) throw new Error(`Unknown source: ${workspaceSourceId}`);
@@ -603,9 +611,15 @@ export async function runMediaJob(
     }
     if (transcriptChunks.length > 0) {
       const chunksHash = transcriptChunksHash(transcriptChunks);
-      const priorNormalize = store.getIngestStage(documentId, "normalize");
-      if (priorNormalize?.status !== "completed" || priorNormalize.outputHash !== chunksHash) {
+      const storedChunks = store.listNormalizedChunks(documentId);
+      const unchanged =
+        storedChunks.length === transcriptChunks.length &&
+        storedChunks.every((chunk, index) => chunk.id === transcriptChunks[index].id) &&
+        transcriptChunksHash(storedChunks) === chunksHash;
+      if (!unchanged) {
+        // Rewriting chunks cascades to chunk summaries, so summaries must be rebuilt.
         store.replaceNormalizedChunks(transcriptChunks);
+        chunksRewritten = true;
         store.saveIngestStage({
           id: `stage:${documentId}:normalize`,
           documentId,
@@ -676,7 +690,12 @@ export async function runMediaJob(
       store,
       transcriptChunks,
       persistSummaries && job.workspaceId
-        ? { documentId, workspaceId: job.workspaceId, sourceId: transcriptChunks[0].sourceId }
+        ? {
+            documentId,
+            workspaceId: job.workspaceId,
+            sourceId: transcriptChunks[0].sourceId,
+            reuse: !chunksRewritten,
+          }
         : undefined,
     );
     overview = createOverviewContext(hierarchy.sections, decision.overviewBudgetChars);
@@ -837,6 +856,22 @@ export async function runMediaJob(
   if (!completed) {
     throwIfCancelled();
     throw new Error(`Job could not be completed: ${jobId}`);
+  }
+  if (options?.deleteSourceOnComplete !== false) {
+    try {
+      store.releaseMediaSource(media.id, (path) => unlinkSync(path));
+    } catch (error) {
+      // The job already succeeded; report a sanitized cleanup failure without fs paths.
+      store.updateJob(jobId, {
+        stages: {
+          ...finalStages,
+          cleanup: {
+            status: "failed",
+            code: error instanceof MediaCleanupError ? error.code : "MEDIA_CLEANUP_FAILED",
+          },
+        },
+      });
+    }
   }
   return completed;
 }

@@ -13,6 +13,7 @@ export interface Workspace {
 
 export type SourceType =
   "media" | "url" | "text" | "pdf" | "youtube" | "audio" | "video" | "document";
+export type MediaFileStatus = "available" | "deleted";
 export type SourceStatus = "ready" | "processing" | "failed";
 
 export type ChunkSourceType = "text" | "pdf" | "youtube" | "audio" | "video";
@@ -73,6 +74,8 @@ export interface Source {
   status: SourceStatus;
   kind?: "media" | "document";
   tags?: string[];
+  mediaFileStatus?: MediaFileStatus;
+  mediaFileDeletedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -134,6 +137,10 @@ export interface Media {
   sha256: string;
   durationSeconds?: number;
   contentType?: string;
+  sizeBytes?: number;
+  /** "deleted" once the original file was removed after a successful job. */
+  fileStatus?: MediaFileStatus;
+  fileDeletedAt?: string;
   createdAt: string;
 }
 

@@ -241,7 +241,7 @@ test("30-hour job keeps the full transcript out of the prompt and reuses persist
     createdAt: now,
     updatedAt: now,
   });
-  for (const id of ["job-long-1", "job-long-2"]) {
+  for (const id of ["job-long-1", "job-long-2", "job-long-3", "job-long-4"]) {
     store.addJob({
       id,
       workspaceId: "workspace-long",
@@ -305,6 +305,32 @@ test("30-hour job keeps the full transcript out of the prompt and reuses persist
   const retry = store.getJob("job-long-2");
   assert.equal(retry?.status, "failed");
   assert.equal(retry?.stages.summarize.reused, true);
+  const chunkCount = store.listNormalizedChunks("document:media-long").length;
+  assert.equal(store.listChunkSummaries("document:media-long").length, chunkCount);
+
+  await assert.rejects(
+    runMediaJob(
+      store,
+      "job-long-3",
+      { transcribe: async () => [] },
+      citingProvider(
+        () => "",
+        () => undefined,
+      ),
+      { contextPolicy: policy },
+    ),
+  );
+  assert.equal(store.listNormalizedChunks("document:media-long").length, 0);
+  await runMediaJob(
+    store,
+    "job-long-4",
+    denseThirtyHourTranscriber("media-long"),
+    citingProvider(relevantLine, () => undefined),
+    { contextPolicy: policy },
+  );
+  assert.equal(store.getJob("job-long-4")?.stages.summarize.reused, false);
+  assert.equal(store.listNormalizedChunks("document:media-long").length, chunkCount);
+  assert.equal(store.listChunkSummaries("document:media-long").length, chunkCount);
 });
 
 test("short media skips summaries and sends the complete evidence catalog", async (t) => {

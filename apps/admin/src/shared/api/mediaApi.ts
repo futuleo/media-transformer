@@ -1,29 +1,56 @@
 import type {
+  IndexingStatus,
   Job,
   JobDetail,
   Media,
+  MediaLimits,
   Provider,
   SearchResult,
   Source,
   Workspace,
 } from "../types/contracts";
 
-export const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
+export const API_URL = import.meta.env?.VITE_API_URL ?? "http://localhost:8000";
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code?: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_URL}${path}`, init);
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, init);
+  } catch {
+    throw new ApiError(`Could not reach the API at ${API_URL}. Check that it is running.`, 0);
+  }
   if (!response.ok) {
     let message = `Request failed (${response.status})`;
+    let code: string | undefined;
     try {
-      const body = (await response.json()) as { message?: string; error?: { message?: string } };
+      const body = (await response.json()) as {
+        message?: string;
+        error?: { message?: string; code?: string };
+      };
       if (body.error?.message) message = body.error.message;
       else if (body.message) message = body.message;
+      code = body.error?.code;
     } catch {
       // Keep the status-based fallback.
     }
-    throw new Error(message);
+    throw new ApiError(message, response.status, code);
   }
   return (await response.json()) as T;
+}
+
+export function mediaFileUrl(mediaId: string, workspaceId: string): string {
+  return `${API_URL}/media/${encodeURIComponent(mediaId)}/file?workspaceId=${encodeURIComponent(workspaceId)}`;
 }
 
 export const mediaApi = {
@@ -38,6 +65,10 @@ export const mediaApi = {
   listMedia: (workspaceId?: string) =>
     request<Media[]>(
       `/media${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ""}`,
+    ),
+  getMediaLimits: (workspaceId?: string) =>
+    request<MediaLimits>(
+      `/media/limits${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ""}`,
     ),
   uploadMedia: (file: File, workspaceId?: string) => {
     const body = new FormData();
@@ -127,10 +158,5 @@ export const mediaApi = {
     );
   },
   indexingStatus: (workspaceId: string) =>
-    request<{
-      workspaceId: string;
-      sourceCount: number;
-      documentChunkCount: number;
-      processingSourceCount: number;
-    }>(`/workspaces/${workspaceId}/indexing-status`),
+    request<IndexingStatus>(`/workspaces/${workspaceId}/indexing-status`),
 };

@@ -22,7 +22,7 @@ export class OllamaProvider implements ChatProvider {
       "",
     ),
     private readonly timeoutMs = 300_000,
-    private readonly contextTokens = resolveLongContextPolicy().contextTokens,
+    private readonly contextTokens?: number,
   ) {}
 
   async complete(prompt: string, signal?: AbortSignal): Promise<string> {
@@ -39,7 +39,7 @@ export class OllamaProvider implements ChatProvider {
           prompt,
           stream: false,
           format: "json",
-          options: { num_ctx: this.contextTokens },
+          options: { num_ctx: this.contextTokens ?? resolveLongContextPolicy().contextTokens },
         }),
         signal: requestSignal,
       });

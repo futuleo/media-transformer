@@ -61,19 +61,21 @@ provider endpoints are adapter configuration, not application dependencies.
 
 Provider and storage environment variables:
 
-| Variable                     | Default                    | Purpose                              |
-| ---------------------------- | -------------------------- | ------------------------------------ |
-| `PORT`                       | `8000`                     | API port                             |
-| `MEDIA_TRANSFORMER_DATA_DIR` | `data`                     | API SQLite and local media directory |
-| `OLLAMA_URL`                 | `http://127.0.0.1:11434`   | Ollama endpoint                      |
-| `OLLAMA_MODEL`               | `llama3.1`                 | Ollama model                         |
-| `OPENAI_COMPATIBLE_URL`      | `http://127.0.0.1:1234/v1` | OpenAI-compatible endpoint           |
-| `OPENAI_COMPATIBLE_MODEL`    | `local-model`              | OpenAI-compatible model              |
-| `OPENAI_COMPATIBLE_API_KEY`  | empty                      | Optional explicit bearer token       |
-| `WHISPER_CPP_BINARY`         | `whisper-cli`              | whisper.cpp executable               |
-| `WHISPER_MODEL`              | `models/ggml-base.en.bin`  | whisper.cpp model                    |
-| `YOUTUBE_API_KEY`            | empty                      | YouTube metadata and validation      |
-| `YOUTUBE_ACCESS_TOKEN`       | empty                      | Authorized YouTube captions          |
+| Variable                                   | Default                    | Purpose                                                                                                                                            |
+| ------------------------------------------ | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PORT`                                     | `8000`                     | API port                                                                                                                                           |
+| `MEDIA_TRANSFORMER_DATA_DIR`               | `data`                     | API SQLite and local media directory                                                                                                               |
+| `MEDIA_TRANSFORMER_PENDING_MEDIA_LIMIT_GB` | `100`                      | Aggregate retained-source limit per workspace; pending bytes plus an upload batch must be ≤ limit (1 GB = 10^9 bytes). Invalid values fail startup |
+| `MEDIA_TRANSFORMER_MAX_FILE_BYTES`         | unset                      | Optional per-file cap in bytes (no per-file limit by default)                                                                                      |
+| `OLLAMA_URL`                               | `http://127.0.0.1:11434`   | Ollama endpoint                                                                                                                                    |
+| `OLLAMA_MODEL`                             | `llama3.1`                 | Ollama model                                                                                                                                       |
+| `OPENAI_COMPATIBLE_URL`                    | `http://127.0.0.1:1234/v1` | OpenAI-compatible endpoint                                                                                                                         |
+| `OPENAI_COMPATIBLE_MODEL`                  | `local-model`              | OpenAI-compatible model                                                                                                                            |
+| `OPENAI_COMPATIBLE_API_KEY`                | empty                      | Optional explicit bearer token                                                                                                                     |
+| `WHISPER_CPP_BINARY`                       | `whisper-cli`              | whisper.cpp executable                                                                                                                             |
+| `WHISPER_MODEL`                            | `models/ggml-base.en.bin`  | whisper.cpp model                                                                                                                                  |
+| `YOUTUBE_API_KEY`                          | empty                      | YouTube metadata and validation                                                                                                                    |
+| `YOUTUBE_ACCESS_TOKEN`                     | empty                      | Authorized YouTube captions                                                                                                                        |
 
 Long-media context policy (see
 [RAG and bounded long-context processing](docs/architecture/rag-and-long-context.md)):
@@ -104,6 +106,9 @@ npm run eval:gate
 `npm run eval` runs the broader local suite. External live-provider evaluation
 requires explicit opt-in environment variables; see `docs/provider-adapters.md`
 and `evals/README.md`.
+
+To track offline gate results locally, see
+[optional MLflow tracking](evals/README.md#optional-local-mlflow-tracking).
 
 ## Technical documentation
 
@@ -156,3 +161,13 @@ Agent definitions are in `.github/agents/`. Repository skills are in
 
 SQLite data is stored in `data/media-transformer.db` by default. Media files are
 stored separately in `data/media/`; no media bytes are stored in SQLite.
+
+## Media retention and upload limits
+
+- Limit unit: per workspace. `POST /media` (one file) and `POST /media/batch` (field `files`) reject with HTTP 413 (`UPLOAD_BATCH_TOO_LARGE`) before writing anything when `retained pending bytes + batch bytes > limit`.
+- After a job completes successfully, the original media file is deleted. Transcripts, evidence, chunks, outputs, metadata and the hash are kept; `media.fileStatus` and `source.mediaFileStatus` become `deleted` (with timestamps) and the bytes stop counting as pending.
+- Queued, running, failed and cancelled jobs, or unfinished chunk stages, keep the file so retry/resume works. Creating a job on deleted media returns 409 `MEDIA_FILE_DELETED`; downloading it returns 410.
+
+### Upload streaming and recovery
+
+Uploads stream to `data/media/.incoming-*` temp files with a running SHA-256 (no memory buffering). Requests whose `Content-Length` exceeds remaining capacity are rejected with 413 before writing; in-flight bytes are reserved per workspace so concurrent uploads cannot over-admit. Batches are atomic: on any failure every temp file is removed and nothing is persisted. URL and text/PDF imports count toward pending bytes (migration 8 backfills existing media sizes). On startup, orphaned temp files are deleted and completed jobs whose source release was interrupted are reconciled. `DELETE /media/:id?workspaceId=` discards the original of a failed/cancelled job (409 `MEDIA_IN_USE` while a job is queued/running). Downloads return 410 `MEDIA_FILE_DELETED` or 404 `MEDIA_FILE_MISSING`; cleanup errors never expose filesystem paths (`MEDIA_CLEANUP_FAILED`).
