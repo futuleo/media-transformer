@@ -357,6 +357,32 @@ export function transcriptChunksHash(chunks: NormalizedChunk[]): string {
 }
 
 /**
+ * Rewriting or clearing normalized chunks cascades to chunk summaries, so the
+ * summarize stage must not match on a later run even if the chunks reappear.
+ */
+function invalidateSummaries(
+  store: SQLiteStore,
+  documentId: string,
+  workspaceId: string,
+  now: string,
+): void {
+  store.saveIngestStage({
+    id: `stage:${documentId}:summarize`,
+    documentId,
+    workspaceId,
+    stageName: "summarize",
+    status: "queued",
+    inputHash: "",
+    provider: "local",
+    modelVersion: SUMMARY_MODEL_VERSION,
+    progress: 0,
+    retryable: true,
+    createdAt: now,
+    updatedAt: now,
+  });
+}
+
+/**
  * Builds the bounded chunk -> section hierarchy. With a persistence target, stored
  * sections are reused when the summarize stage matches the chunk hash and summary
  * version; otherwise summaries are rebuilt and persisted with a document overview.
@@ -364,10 +390,10 @@ export function transcriptChunksHash(chunks: NormalizedChunk[]): string {
 export function summarizeTranscriptChunks(
   store: SQLiteStore,
   chunks: NormalizedChunk[],
-  persist?: { documentId: string; workspaceId: string; sourceId: string; reuse?: boolean },
+  persist?: { documentId: string; workspaceId: string; sourceId: string },
 ): { sections: SectionSummary[]; reused: boolean } {
   const inputHash = transcriptChunksHash(chunks);
-  if (persist && persist.reuse !== false) {
+  if (persist) {
     const prior = store.getIngestStage(persist.documentId, "summarize");
     if (
       prior?.status === "completed" &&
@@ -570,7 +596,6 @@ export async function runMediaJob(
     documentId,
   });
   let persistSummaries = false;
-  let chunksRewritten = false;
   if (job.workspaceId && workspaceSourceId) {
     const source = store.getSource(workspaceSourceId);
     if (!source) throw new Error(`Unknown source: ${workspaceSourceId}`);
@@ -617,9 +642,8 @@ export async function runMediaJob(
         storedChunks.every((chunk, index) => chunk.id === transcriptChunks[index].id) &&
         transcriptChunksHash(storedChunks) === chunksHash;
       if (!unchanged) {
-        // Rewriting chunks cascades to chunk summaries, so summaries must be rebuilt.
         store.replaceNormalizedChunks(transcriptChunks);
-        chunksRewritten = true;
+        invalidateSummaries(store, documentId, job.workspaceId, now);
         store.saveIngestStage({
           id: `stage:${documentId}:normalize`,
           documentId,
@@ -639,6 +663,7 @@ export async function runMediaJob(
       persistSummaries = true;
     } else {
       store.replaceNormalizedChunks([], documentId);
+      invalidateSummaries(store, documentId, job.workspaceId, now);
     }
   }
   stages = {
@@ -694,7 +719,6 @@ export async function runMediaJob(
             documentId,
             workspaceId: job.workspaceId,
             sourceId: transcriptChunks[0].sourceId,
-            reuse: !chunksRewritten,
           }
         : undefined,
     );

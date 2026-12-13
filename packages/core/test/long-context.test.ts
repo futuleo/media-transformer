@@ -241,7 +241,7 @@ test("30-hour job keeps the full transcript out of the prompt and reuses persist
     createdAt: now,
     updatedAt: now,
   });
-  for (const id of ["job-long-1", "job-long-2", "job-long-3", "job-long-4"]) {
+  for (const id of ["job-long-1", "job-long-2", "job-long-3", "job-long-4", "job-long-5"]) {
     store.addJob({
       id,
       workspaceId: "workspace-long",
@@ -326,10 +326,18 @@ test("30-hour job keeps the full transcript out of the prompt and reuses persist
     "job-long-4",
     denseThirtyHourTranscriber("media-long"),
     citingProvider(relevantLine, () => undefined),
+    { contextPolicy: { contextTokens: 2_000_000, outputTokens: 2048, longMediaSeconds: 200_000 } },
+  );
+  assert.equal(store.getJob("job-long-4")?.stages.summarize.status, "skipped");
+  assert.equal(store.listNormalizedChunks("document:media-long").length, chunkCount);
+  await runMediaJob(
+    store,
+    "job-long-5",
+    denseThirtyHourTranscriber("media-long"),
+    citingProvider(relevantLine, () => undefined),
     { contextPolicy: policy },
   );
-  assert.equal(store.getJob("job-long-4")?.stages.summarize.reused, false);
-  assert.equal(store.listNormalizedChunks("document:media-long").length, chunkCount);
+  assert.equal(store.getJob("job-long-5")?.stages.summarize.reused, false);
   assert.equal(store.listChunkSummaries("document:media-long").length, chunkCount);
 });
 
