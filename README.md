@@ -96,6 +96,14 @@ npm run eval:gate
 requires explicit opt-in environment variables; see `docs/provider-adapters.md`
 and `evals/README.md`.
 
+## Technical documentation
+
+- [Prompt, pipeline, and evaluation architecture](docs/architecture/README.md)
+- [User-centered application flow](docs/architecture/user-flow.md)
+- [Prompt architecture](docs/architecture/prompting.md)
+- [Resumable media pipeline](docs/architecture/resumable-pipeline.md)
+- [Evaluation workflow](docs/architecture/evaluation.md)
+
 ```mermaid
 flowchart LR
   UI[apps/admin React UI] --> API[apps/api Nest API]
