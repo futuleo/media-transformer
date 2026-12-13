@@ -77,22 +77,22 @@ function assertGroundedOutput(output, context) {
     }
   }
 
-  if (vars.expectedOutputJson) {
+  if (vars.matchType === "exact" && vars.expectedOutputJson) {
     const expected = JSON.parse(String(vars.expectedOutputJson));
     const canonical = (value) => JSON.stringify(value);
-    if (vars.matchType === "exact" && canonical(data) !== canonical(expected)) {
+    if (canonical(data) !== canonical(expected)) {
       throw new Error("Output does not exactly match the fixture expected output");
     }
-    if (vars.matchType === "semantic") {
-      const labels = String(vars.semanticLabels ?? "")
-        .split(/,/)
-        .map((label) => label.trim().toLowerCase())
-        .filter(Boolean);
-      const outputText = JSON.stringify(data).toLowerCase();
-      for (const label of labels) {
-        if (!outputText.includes(label)) {
-          throw new Error(`Output missing semantic label: ${label}`);
-        }
+  }
+  if (vars.matchType === "semantic") {
+    const labels = String(vars.semanticLabels ?? "")
+      .split(/,/)
+      .map((label) => label.trim().toLowerCase())
+      .filter(Boolean);
+    const outputText = JSON.stringify(data).toLowerCase();
+    for (const label of labels) {
+      if (!outputText.includes(label)) {
+        throw new Error(`Output missing semantic label: ${label}`);
       }
     }
   }
