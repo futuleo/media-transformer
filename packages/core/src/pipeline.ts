@@ -31,7 +31,9 @@ export class JobCancelledError extends Error {
   }
 }
 
-export type PipelineErrorCode = "INVALID_PROVIDER_OUTPUT" | "INVALID_OUTPUT_SCHEMA";
+export type PipelineErrorCode =
+  | "INVALID_PROVIDER_OUTPUT"
+  | "INVALID_OUTPUT_SCHEMA";
 
 export class PipelineError extends Error {
   constructor(
@@ -53,7 +55,8 @@ export function validateTimestampRange(
     !Number.isFinite(endSeconds) ||
     startSeconds < 0 ||
     endSeconds <= startSeconds ||
-    (mediaDurationSeconds !== undefined && endSeconds > mediaDurationSeconds)
+    (mediaDurationSeconds !== undefined &&
+      endSeconds > mediaDurationSeconds)
   ) {
     throw new PipelineError(
       "INVALID_OUTPUT_SCHEMA",
@@ -62,15 +65,25 @@ export function validateTimestampRange(
   }
 }
 
-export function validateEvidence(evidence: Evidence, mediaDurationSeconds?: number): void {
-  validateTimestampRange(evidence.startSeconds, evidence.endSeconds, mediaDurationSeconds);
+export function validateEvidence(
+  evidence: Evidence,
+  mediaDurationSeconds?: number,
+): void {
+  validateTimestampRange(
+    evidence.startSeconds,
+    evidence.endSeconds,
+    mediaDurationSeconds,
+  );
   if (
     evidence.mediaId.length === 0 ||
     evidence.excerpt.trim().length === 0 ||
     evidence.confidence < 0 ||
     evidence.confidence > 1
   ) {
-    throw new PipelineError("INVALID_OUTPUT_SCHEMA", "Evidence contains invalid required fields");
+    throw new PipelineError(
+      "INVALID_OUTPUT_SCHEMA",
+      "Evidence contains invalid required fields",
+    );
   }
 }
 
@@ -106,10 +119,7 @@ export function parseTypedOutput(
   let hasEvidenceLinkedContent = false;
   for (const section of sections) {
     if (typeof section !== "object" || section === null) {
-      throw new PipelineError(
-        "INVALID_OUTPUT_SCHEMA",
-        "Provider output contains an invalid section",
-      );
+      throw new PipelineError("INVALID_OUTPUT_SCHEMA", "Provider output contains an invalid section");
     }
     const candidate = section as {
       title?: unknown;
@@ -133,10 +143,7 @@ export function parseTypedOutput(
       validEvidenceIds &&
       !candidate.evidence_ids.every((id) => validEvidenceIds.has(id as string))
     ) {
-      throw new PipelineError(
-        "INVALID_OUTPUT_SCHEMA",
-        "Provider output references unknown evidence",
-      );
+      throw new PipelineError("INVALID_OUTPUT_SCHEMA", "Provider output references unknown evidence");
     }
     if (candidate.evidence_ids.length > 0) hasEvidenceLinkedContent = true;
   }
@@ -189,14 +196,15 @@ export async function runMediaJob(
   throwIfCancelled();
   for (const segment of segments) {
     if (
-      !Number.isFinite(segment.startSeconds) ||
-      !Number.isFinite(segment.endSeconds) ||
-      segment.startSeconds < 0 ||
-      segment.endSeconds < segment.startSeconds ||
-      typeof segment.text !== "string" ||
-      !segment.text.trim() ||
-      (media.durationSeconds !== undefined &&
-        (!Number.isFinite(media.durationSeconds) || segment.endSeconds > media.durationSeconds))
+      !Number.isFinite(segment.startSeconds)
+      || !Number.isFinite(segment.endSeconds)
+      || segment.startSeconds < 0
+      || segment.endSeconds < segment.startSeconds
+      || typeof segment.text !== "string"
+      || !segment.text.trim()
+      || (media.durationSeconds !== undefined
+        && (!Number.isFinite(media.durationSeconds)
+          || segment.endSeconds > media.durationSeconds))
     ) {
       const message = `Transcript segment ${segment.id} is empty or has an invalid, non-finite, or out-of-duration range`;
       stages = {
@@ -261,12 +269,11 @@ export async function runMediaJob(
     );
   } catch (error) {
     throwIfCancelled();
-    const message =
-      error instanceof PromptOutputValidationError
-        ? `invalid artifact schema: ${error.message}`
-        : error instanceof Error
-          ? error.message
-          : "Provider analysis failed";
+    const message = error instanceof PromptOutputValidationError
+      ? `invalid artifact schema: ${error.message}`
+      : error instanceof Error
+        ? error.message
+        : "Provider analysis failed";
     stages = {
       ...stages,
       analyze: { status: "failed", error: message },

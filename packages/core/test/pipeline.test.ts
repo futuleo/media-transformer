@@ -13,7 +13,7 @@ import {
   parseAndValidatePromptOutput,
   runMediaJob,
 } from "../src/index.js";
-import type { ChatProvider, Job, Media, TranscriptSegment, Transcriber } from "../src/types.js";
+import type { ChatProvider, Evidence, Job, Media, TranscriptSegment, Transcriber } from "../src/types.js";
 
 function temporaryStore(testName: string): { store: SQLiteStore; directory: string } {
   const directory = mkdtempSync(join(tmpdir(), `media-transformer-${testName}-`));
@@ -47,15 +47,13 @@ test("job generates a timestamp-linked checklist", async () => {
 
   const transcriber: Transcriber = {
     async transcribe(): Promise<TranscriptSegment[]> {
-      return [
-        {
-          id: "segment-1",
-          mediaId: "media-1",
-          startSeconds: 12,
-          endSeconds: 18.5,
-          text: "Install the test dependency.",
-        },
-      ];
+      return [{
+        id: "segment-1",
+        mediaId: "media-1",
+        startSeconds: 12,
+        endSeconds: 18.5,
+        text: "Install the test dependency.",
+      }];
     },
   };
   const provider: ChatProvider = {
@@ -65,54 +63,38 @@ test("job generates a timestamp-linked checklist", async () => {
         schemaVersion: "1.0",
         format: "checklist",
         title: "Test setup",
-        claims: [
-          {
-            statement: "Install the test dependency.",
-            citations: [
-              {
-                evidenceId: "ev:job-1:00001",
-                startSeconds: 12,
-                endSeconds: 18.5,
-              },
-            ],
-          },
-        ],
-        prerequisites: [
-          {
-            statement: "Install the test dependency.",
-            citations: [
-              {
-                evidenceId: "ev:job-1:00001",
-                startSeconds: 12,
-                endSeconds: 18,
-              },
-            ],
-          },
-        ],
-        steps: [
-          {
-            statement: "Install the test dependency.",
-            citations: [
-              {
-                evidenceId: "ev:job-1:00001",
-                startSeconds: 12,
-                endSeconds: 18,
-              },
-            ],
-          },
-        ],
-        verification: [
-          {
-            statement: "Confirm the test dependency is installed.",
-            citations: [
-              {
-                evidenceId: "ev:job-1:00001",
-                startSeconds: 12,
-                endSeconds: 18,
-              },
-            ],
-          },
-        ],
+        claims: [{
+          statement: "Install the test dependency.",
+          citations: [{
+            evidenceId: "ev:job-1:00001",
+            startSeconds: 12,
+            endSeconds: 18.5,
+          }],
+        }],
+        prerequisites: [{
+          statement: "Install the test dependency.",
+          citations: [{
+            evidenceId: "ev:job-1:00001",
+            startSeconds: 12,
+            endSeconds: 18,
+          }],
+        }],
+        steps: [{
+          statement: "Install the test dependency.",
+          citations: [{
+            evidenceId: "ev:job-1:00001",
+            startSeconds: 12,
+            endSeconds: 18,
+          }],
+        }],
+        verification: [{
+          statement: "Confirm the test dependency is installed.",
+          citations: [{
+            evidenceId: "ev:job-1:00001",
+            startSeconds: 12,
+            endSeconds: 18,
+          }],
+        }],
         mistakes: [],
       });
     },
@@ -152,15 +134,13 @@ test("malformed provider output fails instead of creating an artifact", async ()
   });
   const transcriber: Transcriber = {
     async transcribe(): Promise<TranscriptSegment[]> {
-      return [
-        {
-          id: "segment-schema",
-          mediaId: "media-schema",
-          startSeconds: 0,
-          endSeconds: 1,
-          text: "Test",
-        },
-      ];
+      return [{
+        id: "segment-schema",
+        mediaId: "media-schema",
+        startSeconds: 0,
+        endSeconds: 1,
+        text: "Test",
+      }];
     },
   };
   const provider: ChatProvider = {
@@ -199,15 +179,13 @@ test("workspace sources and timestamped FTS5 search persist", () => {
     createdAt: now,
     updatedAt: now,
   });
-  store.replaceSegments([
-    {
-      id: "segment-workspace",
-      mediaId: "media-workspace",
-      startSeconds: 42,
-      endSeconds: 48,
-      text: "The migration will preserve timestamp evidence.",
-    },
-  ]);
+  store.replaceSegments([{
+    id: "segment-workspace",
+    mediaId: "media-workspace",
+    startSeconds: 42,
+    endSeconds: 48,
+    text: "The migration will preserve timestamp evidence.",
+  }]);
 
   assert.deepEqual(
     store.listSources(workspace.id).map((source) => source.tags),
@@ -217,10 +195,7 @@ test("workspace sources and timestamped FTS5 search persist", () => {
   assert.equal(results.length, 1);
   assert.equal(results[0].kind, "transcript");
   assert.equal(results[0].startSeconds, 42);
-  assert.equal(
-    results[0].timestampUrl,
-    `/media/media-workspace/file?workspaceId=${encodeURIComponent(workspace.id)}&t=42`,
-  );
+  assert.equal(results[0].timestampUrl, `/media/media-workspace/file?workspaceId=${encodeURIComponent(workspace.id)}&t=42`);
   store.close();
   rmSync(directory, { recursive: true, force: true });
 });
@@ -248,20 +223,15 @@ test("cancellation is a persisted compare-and-set", () => {
     createdAt: now,
     updatedAt: now,
   });
-  store.replaceEvidence(
-    [
-      {
-        id: "ev-cancel",
-        mediaId: "media-cancel",
-        jobId: "job-cancel",
-        startSeconds: 0,
-        endSeconds: 1,
-        excerpt: "stale",
-        confidence: 1,
-      },
-    ],
-    "job-cancel",
-  );
+  store.replaceEvidence([{
+    id: "ev-cancel",
+    mediaId: "media-cancel",
+    jobId: "job-cancel",
+    startSeconds: 0,
+    endSeconds: 1,
+    excerpt: "stale",
+    confidence: 1,
+  }], "job-cancel");
   assert.equal(store.listEvidenceForJob("job-cancel").length, 1);
   store.replaceEvidence([], "job-cancel");
   assert.equal(store.listEvidenceForJob("job-cancel").length, 0);
@@ -325,34 +295,30 @@ test("segment and evidence replacements are timestamped and transaction-safe", (
     sha256: "sha-sqlite",
     createdAt: now,
   });
-  store.replaceSegments([
-    {
-      id: "segment-original",
-      mediaId: "media-sqlite",
-      startSeconds: 1,
-      endSeconds: 2,
-      text: "Original",
-    },
-  ]);
+  store.replaceSegments([{
+    id: "segment-original",
+    mediaId: "media-sqlite",
+    startSeconds: 1,
+    endSeconds: 2,
+    text: "Original",
+  }]);
 
-  assert.throws(() =>
-    store.replaceSegments([
-      {
-        id: "segment-new-1",
-        mediaId: "media-sqlite",
-        startSeconds: 3,
-        endSeconds: 4,
-        text: "New",
-      },
-      {
-        id: "segment-new-1",
-        mediaId: "media-sqlite",
-        startSeconds: 5,
-        endSeconds: 6,
-        text: "Duplicate",
-      },
-    ]),
-  );
+  assert.throws(() => store.replaceSegments([
+    {
+      id: "segment-new-1",
+      mediaId: "media-sqlite",
+      startSeconds: 3,
+      endSeconds: 4,
+      text: "New",
+    },
+    {
+      id: "segment-new-1",
+      mediaId: "media-sqlite",
+      startSeconds: 5,
+      endSeconds: 6,
+      text: "Duplicate",
+    },
+  ]));
 
   const retained = store.listSegments("media-sqlite");
   assert.equal(retained.length, 1);
@@ -391,15 +357,13 @@ test("provider failure rejects and leaves job status available for API failure h
       "job-failure",
       {
         async transcribe(): Promise<TranscriptSegment[]> {
-          return [
-            {
-              id: "segment-failure",
-              mediaId: "media-failure",
-              startSeconds: 0,
-              endSeconds: 1,
-              text: "Evidence",
-            },
-          ];
+          return [{
+            id: "segment-failure",
+            mediaId: "media-failure",
+            startSeconds: 0,
+            endSeconds: 1,
+            text: "Evidence",
+          }];
         },
       },
       {
@@ -434,17 +398,15 @@ test("prompt profiles are typed, versioned, and provider-neutral", () => {
 });
 
 test("validates citations against persisted job-scoped evidence", () => {
-  const evidence = [
-    {
-      id: "ev:job-1:00001",
-      mediaId: "media-1",
-      jobId: "job-1",
-      startSeconds: 10,
-      endSeconds: 20,
-      excerpt: "Persisted excerpt",
-      confidence: 1,
-    },
-  ];
+  const evidence = [{
+    id: "ev:job-1:00001",
+    mediaId: "media-1",
+    jobId: "job-1",
+    startSeconds: 10,
+    endSeconds: 20,
+    excerpt: "Persisted excerpt",
+    confidence: 1,
+  }];
   const valid = JSON.stringify({
     schemaVersion: "1.0",
     format: "summary",
@@ -453,17 +415,17 @@ test("validates citations against persisted job-scoped evidence", () => {
       statement: "A supported summary.",
       citations: [{ evidenceId: "ev:job-1:00001", startSeconds: 10, endSeconds: 15 }],
     },
-    claims: [
-      {
-        statement: "A supported claim.",
-        citations: [{ evidenceId: "ev:job-1:00001", startSeconds: 10, endSeconds: 15 }],
-      },
-    ],
+    claims: [{
+      statement: "A supported claim.",
+      citations: [{ evidenceId: "ev:job-1:00001", startSeconds: 10, endSeconds: 15 }],
+    }],
     decisions: [],
     openQuestions: [],
     timeline: [],
   });
-  assert.doesNotThrow(() => parseAndValidatePromptOutput(valid, "summary", evidence, 30));
+  assert.doesNotThrow(() =>
+    parseAndValidatePromptOutput(valid, "summary", evidence, 30),
+  );
 
   const outOfRange = valid.replace('"startSeconds":10', '"startSeconds":21');
   assert.throws(
@@ -497,29 +459,22 @@ test("rejects non-finite and empty transcript evidence", async () => {
   });
 
   await assert.rejects(
-    runMediaJob(
-      store,
-      "job-1",
-      {
-        async transcribe(): Promise<TranscriptSegment[]> {
-          return [
-            {
-              id: "segment-1",
-              mediaId: "media-1",
-              startSeconds: Number.NaN,
-              endSeconds: 10,
-              text: "",
-            },
-          ];
-        },
+    runMediaJob(store, "job-1", {
+      async transcribe(): Promise<TranscriptSegment[]> {
+        return [{
+          id: "segment-1",
+          mediaId: "media-1",
+          startSeconds: Number.NaN,
+          endSeconds: 10,
+          text: "",
+        }];
       },
-      {
-        name: "fake",
-        async complete(): Promise<string> {
-          throw new Error("Provider should not run");
-        },
+    }, {
+      name: "fake",
+      async complete(): Promise<string> {
+        throw new Error("Provider should not run");
       },
-    ),
+    }),
     PromptOutputValidationError,
   );
   assert.equal(store.getJob("job-1")?.status, "failed");
@@ -554,15 +509,13 @@ test("workspace and source persistence supports migration and FTS search", () =>
     createdAt: now,
     updatedAt: now,
   });
-  store.replaceSegments([
-    {
-      id: "segment-workspace",
-      mediaId: "media-workspace",
-      startSeconds: 42,
-      endSeconds: 48,
-      text: "The evidence-backed launch checklist.",
-    },
-  ]);
+  store.replaceSegments([{
+    id: "segment-workspace",
+    mediaId: "media-workspace",
+    startSeconds: 42,
+    endSeconds: 48,
+    text: "The evidence-backed launch checklist.",
+  }]);
   store.addJob({
     id: "job-workspace",
     workspaceId: workspace.id,
@@ -590,6 +543,36 @@ test("workspace and source persistence supports migration and FTS search", () =>
   assert.ok(store.searchContent("launch checklist", workspace.id).length >= 1);
   assert.ok(store.searchContent("migration health", workspace.id).length >= 1);
   assert.equal(store.searchContent("launch", workspace.id, source.id)[0].sourceId, "source-1");
+  store.close();
+});
+
+test("document chunks preserve exact character offsets and workspace/source isolation", () => {
+  const { store } = temporaryStore("document-rag");
+  const now = new Date().toISOString();
+  const workspace = store.createWorkspace({
+    id: "rag-workspace",
+    name: "RAG",
+    createdAt: now,
+    updatedAt: now,
+  });
+  const source = {
+    id: "rag-source",
+    workspaceId: workspace.id,
+    name: "Notes",
+    sourceType: "text" as const,
+    status: "ready" as const,
+    createdAt: now,
+    updatedAt: now,
+  };
+  const text = "  alpha  beta  ";
+  store.addDocumentImport(source, text);
+
+  const result = store.search("alpha", workspace.id, source.id)[0];
+  assert.equal(result.entityType, "document");
+  assert.equal(result.sourceId, source.id);
+  assert.equal(result.charStart, 0);
+  assert.equal(result.charEnd, text.length);
+  assert.equal(store.search("alpha", "other-workspace", source.id).length, 0);
   store.close();
 });
 
@@ -625,17 +608,15 @@ test("document imports persist chunks and support workspace-scoped FTS search", 
       updatedAt: now,
     },
     {
-      chunks: [
-        {
-          sourceId: "source-doc",
-          workspaceId: workspace.id,
-          text: "Upload text sources locally.",
-          sourceType: "text",
-          startOffset: 0,
-          endOffset: 26,
-          sha256: "chunk-sha",
-        },
-      ],
+      chunks: [{
+        sourceId: "source-doc",
+        workspaceId: workspace.id,
+        text: "Upload text sources locally.",
+        sourceType: "text",
+        startOffset: 0,
+        endOffset: 26,
+        sha256: "chunk-sha",
+      }],
       unavailable: [],
     },
   );

@@ -121,4 +121,110 @@ export const CORE_MIGRATIONS: Migration[] = [
       );
     `,
   },
+  {
+    version: 5,
+    name: "workspace_normalized_documents_chunks_retrieval",
+    sql: `
+      ALTER TABLE jobs ADD COLUMN rag_mode INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE jobs ADD COLUMN rag_top_k INTEGER NOT NULL DEFAULT 8;
+
+      CREATE TABLE IF NOT EXISTS normalized_documents (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL,
+        source_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        source_type TEXT NOT NULL,
+        sha256 TEXT NOT NULL,
+        path TEXT,
+        mime_type TEXT,
+        char_length INTEGER,
+        page_count INTEGER,
+        duration_seconds REAL,
+        status TEXT NOT NULL DEFAULT 'queued',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY(workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
+        FOREIGN KEY(source_id) REFERENCES sources(id) ON DELETE CASCADE
+      );
+      CREATE TABLE IF NOT EXISTS normalized_chunks (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL,
+        source_id TEXT NOT NULL,
+        document_id TEXT NOT NULL,
+        chunk_index INTEGER NOT NULL,
+        content TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        offset_start INTEGER NOT NULL,
+        offset_end INTEGER NOT NULL,
+        page_start INTEGER,
+        page_end INTEGER,
+        start_seconds REAL,
+        end_seconds REAL,
+        created_at TEXT NOT NULL,
+        UNIQUE(document_id, chunk_index),
+        FOREIGN KEY(workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
+        FOREIGN KEY(source_id) REFERENCES sources(id) ON DELETE CASCADE,
+        FOREIGN KEY(document_id) REFERENCES normalized_documents(id) ON DELETE CASCADE
+      );
+      CREATE TABLE IF NOT EXISTS ingest_stages (
+        id TEXT PRIMARY KEY,
+        document_id TEXT NOT NULL,
+        workspace_id TEXT NOT NULL,
+        stage_name TEXT NOT NULL,
+        status TEXT NOT NULL,
+        input_hash TEXT NOT NULL,
+        output_hash TEXT,
+        provider TEXT NOT NULL,
+        model_version TEXT NOT NULL,
+        progress REAL NOT NULL DEFAULT 0,
+        error_json TEXT,
+        retryable INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(document_id, stage_name),
+        FOREIGN KEY(document_id) REFERENCES normalized_documents(id) ON DELETE CASCADE,
+        FOREIGN KEY(workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
+      );
+      CREATE TABLE IF NOT EXISTS rag_evidence (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL,
+        source_id TEXT NOT NULL,
+        document_id TEXT NOT NULL,
+        chunk_id TEXT NOT NULL,
+        job_id TEXT,
+        offset_start INTEGER NOT NULL,
+        offset_end INTEGER NOT NULL,
+        page_start INTEGER,
+        page_end INTEGER,
+        start_seconds REAL,
+        end_seconds REAL,
+        excerpt TEXT NOT NULL,
+        confidence REAL NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY(workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
+        FOREIGN KEY(source_id) REFERENCES sources(id) ON DELETE CASCADE,
+        FOREIGN KEY(document_id) REFERENCES normalized_documents(id) ON DELETE CASCADE,
+        FOREIGN KEY(chunk_id) REFERENCES normalized_chunks(id) ON DELETE CASCADE,
+        FOREIGN KEY(job_id) REFERENCES jobs(id) ON DELETE CASCADE
+      );
+      CREATE INDEX IF NOT EXISTS idx_normalized_documents_workspace ON normalized_documents(workspace_id);
+      CREATE INDEX IF NOT EXISTS idx_normalized_documents_source ON normalized_documents(source_id);
+      CREATE INDEX IF NOT EXISTS idx_normalized_chunks_workspace ON normalized_chunks(workspace_id);
+      CREATE INDEX IF NOT EXISTS idx_normalized_chunks_source ON normalized_chunks(source_id);
+      CREATE INDEX IF NOT EXISTS idx_normalized_chunks_document ON normalized_chunks(document_id, chunk_index);
+      CREATE INDEX IF NOT EXISTS idx_ingest_stages_document ON ingest_stages(document_id, stage_name);
+      CREATE INDEX IF NOT EXISTS idx_ingest_stages_workspace ON ingest_stages(workspace_id);
+      CREATE INDEX IF NOT EXISTS idx_rag_evidence_job ON rag_evidence(job_id);
+      CREATE INDEX IF NOT EXISTS idx_rag_evidence_workspace ON rag_evidence(workspace_id);
+      CREATE INDEX IF NOT EXISTS idx_rag_evidence_source ON rag_evidence(source_id);
+
+      CREATE VIRTUAL TABLE IF NOT EXISTS chunk_search USING fts5(
+        content,
+        workspace_id UNINDEXED,
+        source_id UNINDEXED,
+        document_id UNINDEXED,
+        chunk_id UNINDEXED
+      );
+    `,
+  },
 ];
