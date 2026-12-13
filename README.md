@@ -142,22 +142,25 @@ npm run dev:cli -- run --file /absolute/path/media.mp4 --goal "Summarize" --form
 
 ## Agent factory
 
-The repository includes coordinated Copilot custom agents:
+The Agent Factory is not the application architecture and is not a prompt/eval
+catalog. It has three distinct concepts:
 
-- `orchestrator`: scope, delegate, integrate, and coordinate handoffs;
-- `core-pipeline`: framework-neutral pipeline, evidence, and output contracts;
-- `nest-backend`: transport DTOs and Nest API;
-- `react-fsd`: React Feature-Sliced Design UI;
-- `media-ai`: transcription and model provider adapters;
-- `reviewer`: read-only correctness and privacy review;
-- `test-ci`: focused tests and build/CI validation.
-- `ai-engineer`: prompt packs, format profiles, and evidence-grounded generation;
-- `eval-engineer`: prompt/model evaluation suites and quality gates.
-- `senior-ai-engineer`: architecture, contracts, diagrams, standards, run/eval guidance, and privacy/evidence direction.
-- `documentation-maintainer`: source-backed, narrow documentation drift updates.
+| Concept              | Meaning                                                                                            | Source                                                          |
+| -------------------- | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| Repository agents    | Development-time Copilot roles for repository work, reviews, tests and PR coordination             | `.github/agents/*.agent.md`                                     |
+| Runtime architecture | Source/adapters, core pipeline, SQLite/RAG, provider adapters, evidence, retention, API and UI     | `packages/core/`, `packages/adapters/`, `apps/*`, `data/media/` |
+| AI assets            | Prompt packs/profiles, Promptfoo suites, fixtures, threshold policies and optional MLflow metadata | `packages/core/src/prompts.ts`, `evals/`                        |
 
-Agent definitions are in `.github/agents/`. Repository skills are in
-`.github/skills/` and are explicitly named in each role.
+Repository agents include `orchestrator`, `core-pipeline`, `nest-backend`,
+`react-fsd`, `ui-ux-designer`, `media-ai`, `reviewer`, `test-ci`,
+`ai-engineer`, `eval-engineer`, `senior-ai-engineer`, and
+`documentation-maintainer`. Sources, outcomes, RAG, provider adapters,
+retention, evidence validation, prompts and evaluation suites are runtime or
+AI-asset concepts, not agent names.
+
+Full glossary and separate diagrams: [Agent Factory](docs/agent-factory.md)
+and [Concept boundaries](docs/architecture/concept-boundaries.md). Repository
+skills are in `.github/skills/` and are explicitly named by role definitions.
 
 SQLite data is stored in `data/media-transformer.db` by default. Media files are
 stored separately in `data/media/`; no media bytes are stored in SQLite.
