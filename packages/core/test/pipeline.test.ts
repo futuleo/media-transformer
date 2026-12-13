@@ -208,3 +208,90 @@ test("rejects invalid JSON and unsupported claim formats", () => {
     PromptOutputValidationError,
   );
 });
+
+test("rejects non-finite and empty transcript evidence", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "media-transformer-"));
+  const store = new SQLiteStore(join(directory, "test.db"));
+  const now = new Date().toISOString();
+  store.addMedia({
+    id: "media-1",
+    originalName: "lesson.mp4",
+    path: "/tmp/lesson.mp4",
+    sha256: "sha",
+    durationSeconds: 30,
+    createdAt: now,
+  });
+  store.addJob({
+    id: "job-1",
+    mediaId: "media-1",
+    status: "queued",
+    goal: "Create a checklist",
+    outputFormat: "checklist",
+    provider: "fake",
+    progress: 0,
+    stages: {},
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  const transcriber: Transcriber = {
+    async transcribe(): Promise<TranscriptSegment[]> {
+      return [{
+        id: "segment-1",
+        mediaId: "media-1",
+        startSeconds: Number.NaN,
+        endSeconds: 10,
+        text: "",
+      }];
+    },
+  };
+  const provider: ChatProvider = {
+    name: "fake",
+    async complete(): Promise<string> {
+      throw new Error("Provider should not run");
+    },
+  };
+
+  await assert.rejects(
+    () => runMediaJob(store, "job-1", transcriber, provider),
+    PromptOutputValidationError,
+  );
+  assert.equal(store.getJob("job-1")?.status, "failed");
+  assert.match(store.getJob("job-1")?.error ?? "", /invalid, non-finite/);
+  store.close();
+});
+
+test("clearing transcript evidence removes stale persisted evidence", () => {
+  const directory = mkdtempSync(join(tmpdir(), "media-transformer-"));
+  const store = new SQLiteStore(join(directory, "test.db"));
+  const now = new Date().toISOString();
+  store.addMedia({
+    id: "media-1",
+    originalName: "lesson.mp4",
+    path: "/tmp/lesson.mp4",
+    sha256: "sha",
+    createdAt: now,
+  });
+  store.replaceSegments([{
+    id: "segment-1",
+    mediaId: "media-1",
+    startSeconds: 0,
+    endSeconds: 10,
+    text: "Stale transcript",
+  }]);
+  store.replaceEvidence([{
+    id: "ev:00001",
+    mediaId: "media-1",
+    startSeconds: 0,
+    endSeconds: 10,
+    excerpt: "Stale transcript",
+    confidence: 1,
+  }]);
+
+  store.replaceSegments([], "media-1");
+  store.replaceEvidence([], "media-1");
+
+  assert.deepEqual(store.listSegments("media-1"), []);
+  assert.deepEqual(store.listEvidence("media-1"), []);
+  store.close();
+});

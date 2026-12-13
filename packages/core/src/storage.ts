@@ -178,11 +178,11 @@ export class SQLiteStore {
     return rows.map((row) => this.mapJob(row));
   }
 
-  replaceSegments(segments: TranscriptSegment[]): void {
-    if (segments.length === 0) return;
-    const mediaId = segments[0].mediaId;
+  replaceSegments(segments: TranscriptSegment[], mediaId?: string): void {
+    const targetMediaId = segments[0]?.mediaId ?? mediaId;
+    if (!targetMediaId) return;
     const transaction = this.db.transaction(() => {
-      this.db.prepare("DELETE FROM transcript_segments WHERE media_id = ?").run(mediaId);
+      this.db.prepare("DELETE FROM transcript_segments WHERE media_id = ?").run(targetMediaId);
       const insert = this.db.prepare(`
         INSERT INTO transcript_segments
         (id, media_id, start_seconds, end_seconds, text, speaker)
@@ -216,11 +216,11 @@ export class SQLiteStore {
     }));
   }
 
-  replaceEvidence(items: Evidence[]): void {
-    if (items.length === 0) return;
-    const mediaId = items[0].mediaId;
+  replaceEvidence(items: Evidence[], mediaId?: string): void {
+    const targetMediaId = items[0]?.mediaId ?? mediaId;
+    if (!targetMediaId) return;
     const transaction = this.db.transaction(() => {
-      this.db.prepare("DELETE FROM evidence WHERE media_id = ?").run(mediaId);
+      this.db.prepare("DELETE FROM evidence WHERE media_id = ?").run(targetMediaId);
       const insert = this.db.prepare(`
         INSERT INTO evidence
         (id, media_id, start_seconds, end_seconds, excerpt, confidence)

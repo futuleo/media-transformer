@@ -60,12 +60,17 @@ export async function runMediaJob(
   const segments = await transcriber.transcribe(media.path, media.id);
   for (const segment of segments) {
     if (
-      segment.startSeconds < 0
+      !Number.isFinite(segment.startSeconds)
+      || !Number.isFinite(segment.endSeconds)
+      || segment.startSeconds < 0
       || segment.endSeconds < segment.startSeconds
+      || typeof segment.text !== "string"
+      || !segment.text.trim()
       || (media.durationSeconds !== undefined
-        && segment.endSeconds > media.durationSeconds)
+        && (!Number.isFinite(media.durationSeconds)
+          || segment.endSeconds > media.durationSeconds))
     ) {
-      const message = `Transcript segment ${segment.id} exceeds the media duration or has an invalid range`;
+      const message = `Transcript segment ${segment.id} is empty or has an invalid, non-finite, or out-of-duration range`;
       stages = {
         ...stages,
         transcribe: { status: "failed", error: message },
@@ -79,7 +84,7 @@ export async function runMediaJob(
       throw new PromptOutputValidationError(message);
     }
   }
-  store.replaceSegments(segments);
+  store.replaceSegments(segments, media.id);
   stages = {
     ...stages,
     transcribe: { status: "completed", segments: segments.length },
@@ -93,7 +98,7 @@ export async function runMediaJob(
     excerpt: segment.text,
     confidence: 1,
   }));
-  store.replaceEvidence(evidence);
+  store.replaceEvidence(evidence, media.id);
 
   stages = {
     ...stages,

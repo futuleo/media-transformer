@@ -30,3 +30,26 @@ tests:
         value: "JSON.parse(output).format === 'checklist'"
       - type: javascript
         value: "['claims','prerequisites','steps','verification','mistakes'].every((field) => Array.isArray(JSON.parse(output)[field]))"
+      - type: javascript
+        value: "typeof JSON.parse(output).title === 'string' && JSON.parse(output).title.trim().length > 0"
+      - type: javascript
+        value: |
+          (() => {
+            const parsed = JSON.parse(output);
+            const claimArrays = ['claims','prerequisites','steps','verification','mistakes'];
+            const claims = claimArrays.flatMap((field) => parsed[field] ?? []).filter((item) => item && typeof item === 'object');
+            return claims.length > 0 && claims.every((claim) =>
+              typeof claim.statement === 'string' &&
+              claim.statement.trim().length > 0 &&
+              Array.isArray(claim.citations) &&
+              claim.citations.length > 0 &&
+              claim.citations.every((citation) =>
+                citation.evidenceId === 'ev:00001' &&
+                Number.isFinite(citation.startSeconds) &&
+                Number.isFinite(citation.endSeconds) &&
+                citation.startSeconds >= 12 &&
+                citation.endSeconds <= 18.5 &&
+                citation.endSeconds >= citation.startSeconds
+              )
+            );
+          })()
