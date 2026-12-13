@@ -18,5 +18,8 @@
   },
   "devDependencies": {
     "promptfoo": "^0.128.0"
+  },
+  "optionalDependencies": {
+    "@rollup/rollup-linux-x64-gnu": "4.70.2"
   }
 }
