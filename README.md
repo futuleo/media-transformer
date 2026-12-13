@@ -96,6 +96,9 @@ npm run eval:gate
 requires explicit opt-in environment variables; see `docs/provider-adapters.md`
 and `evals/README.md`.
 
+To track offline gate results locally, see
+[optional MLflow tracking](evals/README.md#optional-local-mlflow-tracking).
+
 ## Technical documentation
 
 - [Prompt, pipeline, and evaluation architecture](docs/architecture/README.md)
