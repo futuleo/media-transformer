@@ -62,6 +62,13 @@ export interface Workspace {
   updatedAt: string;
 }
 
+export interface IndexingStatus {
+  workspaceId: string;
+  sourceCount: number;
+  documentChunkCount: number;
+  processingSourceCount: number;
+}
+
 export interface Source {
   id: string;
   workspaceId: string;
@@ -94,11 +101,4 @@ export interface JobDetail extends Job {
   output: Record<string, unknown> | null;
   segments: TranscriptSegment[];
   evidence: Evidence[];
-}
-
-export interface Provider {
-  name: string;
-  local: boolean;
-  external: boolean;
-  endpointHost?: string;
 }
