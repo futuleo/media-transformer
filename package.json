@@ -7,7 +7,7 @@
   ],
   "scripts": {
     "build": "cd packages/core && npm run build && cd ../../packages/adapters && npm run build && cd ../../apps/api && npm run build && cd ../cli && npm run build && cd ../admin && npm run build",
-    "pretest": "npm run build --workspace @media-transformer/core && npm run build --workspace @media-transformer/adapters",
+    "pretest": "npm run build --workspace @media-transformer/core && npm run build --workspace @media-transformer/adapters && npm run build --workspace @media-transformer/api",
     "test": "npm test --workspaces --if-present",
     "eval": "promptfoo eval -c evals/promptfoo.yaml",
     "dev:api": "npm run start:dev -w @media-transformer/api",
