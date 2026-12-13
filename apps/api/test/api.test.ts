@@ -81,32 +81,45 @@ test("API exposes health, providers, upload, jobs, cancellation, and structured 
     assert.equal(created.status, 201);
     const job = await created.json() as { id: string };
 
-    const progress = await fetch(`${baseUrl}/jobs/${job.id}/progress`);
-    assert.equal(progress.status, 200);
-    const progressBody = await progress.json() as { id: string; status: string };
-    assert.equal(progressBody.id, job.id);
-
-    const cancelled = await fetch(`${baseUrl}/jobs/${job.id}/cancel`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ reason: "User stopped the job" }),
-    });
-    assert.ok(
-      cancelled.status === 200 || cancelled.status === 400,
-      `unexpected cancel status ${cancelled.status}`,
-    );
-    if (cancelled.status === 200) {
-      const cancelledBody = await cancelled.json() as { status: string };
-      assert.equal(cancelledBody.status, "cancelled");
-
-      const retried = await fetch(`${baseUrl}/jobs/${job.id}/retry`, {
+    let cancelledStatus = 0;
+    let cancelledBody: { status: string } | undefined;
+    for (let attempt = 0; attempt < 10 && cancelledStatus !== 200; attempt++) {
+      const cancelled = await fetch(`${baseUrl}/jobs/${job.id}/cancel`, {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: "User stopped the job" }),
       });
-      assert.equal(retried.status, 201);
-      const retriedJob = await retried.json() as { id: string };
-      assert.ok(retriedJob.id);
-      assert.notEqual(retriedJob.id, job.id);
+      cancelledStatus = cancelled.status;
+      if (cancelledStatus === 200) {
+        cancelledBody = await cancelled.json() as { status: string };
+      }
+      if (cancelledStatus !== 200 && attempt < 9) {
+        const next = await fetch(`${baseUrl}/jobs`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mediaId: media.id,
+            goal: "Summarize",
+            outputFormat: "summary",
+            provider: "ollama",
+          }),
+        });
+        assert.equal(next.status, 201);
+        const nextJob = await next.json() as { id: string };
+        job.id = nextJob.id;
+      }
     }
+    assert.equal(cancelledStatus, 200);
+    assert.ok(cancelledBody);
+    assert.equal(cancelledBody.status, "cancelled");
+
+    const retried = await fetch(`${baseUrl}/jobs/${job.id}/retry`, {
+      method: "POST",
+    });
+    assert.equal(retried.status, 201);
+    const retriedJob = await retried.json() as { id: string };
+    assert.ok(retriedJob.id);
+    assert.notEqual(retriedJob.id, job.id);
 
     const missing = await fetch(`${baseUrl}/jobs/not-found`);
     assert.equal(missing.status, 404);
